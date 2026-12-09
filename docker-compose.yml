@@ -1,0 +1,55 @@
+services:
+  mosquitto:
+    image: eclipse-mosquitto:2
+    container_name: magma-mosquitto
+    restart: unless-stopped
+    ports:
+      - "1883:1883"
+      - "9001:9001"
+    environment:
+      MQTT_SERVER_USER: ${MQTT_SERVER_USER:-magma_server}
+      MQTT_SERVER_PASS: ${MQTT_SERVER_PASS:-dev_server_pass_change_me}
+      MQTT_DEVICE_USER: ${MQTT_DEVICE_USER:-magma_device}
+      MQTT_DEVICE_PASS: ${MQTT_DEVICE_PASS:-dev_device_pass_change_me}
+    volumes:
+      - ./mosquitto/mosquitto.conf:/mosquitto/config/mosquitto.conf:ro
+      - ./mosquitto/acl:/mosquitto/config/acl:ro
+      - ./mosquitto/docker-entrypoint.sh:/docker-entrypoint.sh:ro
+      - mosquitto_data:/mosquitto/data
+    entrypoint: ["/bin/sh", "/docker-entrypoint.sh"]
+
+  backend:
+    build:
+      context: ./backend
+    container_name: magma-backend
+    restart: unless-stopped
+    depends_on:
+      - mosquitto
+    ports:
+      - "8000:8000"
+    environment:
+      APP_ENV: ${APP_ENV:-production}
+      DATABASE_URL: sqlite:///./data/db/magma_bridge.db
+      MQTT_HOST: mosquitto
+      MQTT_PORT: 1883
+      MQTT_SERVER_USER: ${MQTT_SERVER_USER:-magma_server}
+      MQTT_SERVER_PASS: ${MQTT_SERVER_PASS:-dev_server_pass_change_me}
+      DEFAULT_VOLCANO_ID: ${DEFAULT_VOLCANO_ID:-merapi}
+      LIVE_POLL_SECONDS: ${LIVE_POLL_SECONDS:-60}
+      CORS_ORIGINS: http://localhost:5173,http://localhost:8080
+    volumes:
+      - backend_db:/app/data/db
+
+  frontend:
+    build:
+      context: ./frontend
+    container_name: magma-frontend
+    restart: unless-stopped
+    depends_on:
+      - backend
+    ports:
+      - "5173:80"
+
+volumes:
+  mosquitto_data:
+  backend_db:

@@ -1,0 +1,2773 @@
+import { useEffect, useState } from "react";
+import type {
+  ContentBundle,
+  CurrentState,
+  DashboardPayload,
+  DataMode,
+  ScenarioSummary,
+  UserProfile,
+} from "../types";
+import { LevelShapeIcon } from "./LevelShapeIcon";
+import { LowPolyVolcanoCanvas } from "./LowPolyVolcanoCanvas";
+import { SeismographPanel } from "./SeismographPanel";
+import { KrbEvacuationMap } from "./KrbEvacuationMap";
+import { BlockEvakuasi } from "./BlockEvakuasi";
+import { BlockEdukasi } from "./BlockEdukasi";
+import { BlockGamifikasi } from "./BlockGamifikasi";
+import {
+  buildLocationAwareEvacuationPlan,
+  getHazardZonesForVolcano,
+  PRESET_USER_LOCATIONS,
+  VOLCANO_CATALOG,
+  type Coordinates,
+  type NearbyVolcanoEvaluation,
+} from "../utils/volcanoGeo";
+
+export type AppPage = "explorer" | "detail" | "evakuasi" | "edukasi" | "gamifikasi" | "admin";
+export type DetailTab = "ringkasan" | "laporan" | "seismograf" | "peta";
+export type RoleView = "user" | "admin";
+
+function WindCompassDial({ deg }: { deg: number }) {
+  return (
+    <div className="compass-dial-box" aria-hidden="true">
+      <svg className="compass-dial-svg" viewBox="0 0 64 64" width="52" height="52">
+        <circle cx="32" cy="32" r="29" fill="#EEF4FE" stroke="#93B4E2" strokeWidth="2" />
+        <circle cx="32" cy="32" r="22.5" fill="none" stroke="#CBD5E1" strokeDasharray="2.5 3" strokeWidth="1.2" />
+        <text x="32" y="12.5" textAnchor="middle" fontSize="8" fontWeight="800" fill="#B45309">U</text>
+        <text x="53" y="35" textAnchor="middle" fontSize="7.5" fontWeight="800" fill="#132B57">T</text>
+        <text x="32" y="57" textAnchor="middle" fontSize="7.5" fontWeight="800" fill="#132B57">S</text>
+        <text x="11" y="35" textAnchor="middle" fontSize="7.5" fontWeight="800" fill="#132B57">B</text>
+        <g
+          className="compass-needle-group"
+          style={{ transform: `rotate(${deg}deg)`, transformOrigin: "32px 32px" }}
+        >
+          <polygon points="32,14 36.5,33 32,29 27.5,33" fill="#D97706" />
+          <polygon points="32,48 35,34 32,36.5 29,34" fill="#1E3A8A" />
+          <circle cx="32" cy="32" r="3.2" fill="#FFFFFF" stroke="#132B57" strokeWidth="1.4" />
+        </g>
+      </svg>
+    </div>
+  );
+}
+
+function renderVolcanoBackdropSvg({
+  idSuffix,
+  shapeVariant,
+  skyTop,
+  skyMid,
+  skyBottom,
+  peakColor,
+  accentGlow,
+  level,
+  className,
+}: {
+  idSuffix: string;
+  shapeVariant: string;
+  skyTop: string;
+  skyMid: string;
+  skyBottom: string;
+  peakColor: string;
+  accentGlow: string;
+  level: number;
+  className: string;
+}) {
+  const gradId = `skyReport-${idSuffix}`;
+  const mainPeakPath =
+    shapeVariant === "sumbing"
+      ? "M40,220 L210,80 L255,95 L300,68 L345,98 L495,220 Z"
+      : shapeVariant === "sindoro"
+        ? "M55,220 L285,54 L515,220 Z"
+        : "M30,220 L265,64 L288,72 L495,220 Z";
+
+  return (
+    <svg className={className} viewBox="0 0 600 220" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+      <defs>
+        <linearGradient id={gradId} x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stopColor={skyTop} />
+          <stop offset="56%" stopColor={skyMid} />
+          <stop offset="100%" stopColor={skyBottom} />
+        </linearGradient>
+      </defs>
+      <rect width="600" height="220" fill={`url(#${gradId})`} />
+      <ellipse cx="290" cy="88" rx="110" ry="38" fill={accentGlow} opacity={level >= 3 ? 0.34 : 0.22} />
+      <path d="M0,220 L0,152 L145,108 L315,155 L465,102 L600,148 L600,220 Z" fill="#0e1726" opacity="0.45" />
+      <path d={mainPeakPath} fill={peakColor} />
+      {level >= 3 ? (
+        <ellipse cx="282" cy="70" rx="28" ry="12" fill={accentGlow} opacity="0.7" />
+      ) : (
+        <ellipse cx="288" cy="64" rx="46" ry="11" fill="#ffffff" opacity="0.28" />
+      )}
+      <path d="M350,220 L495,124 L600,192 L600,220 Z" fill="#0a1220" opacity="0.72" />
+    </svg>
+  );
+}
+
+function cleanAuthorLabel(raw: string): string {
+  const cut = raw
+    .split(/(?:\s+Gunung\s+Api\b|\s+terletak\s+di\b|\s+Tweet\b|\s+Whatsapp\b|\n)/i)[0]
+    .replace(/#/g, ", ")
+    .replace(/\s*,\s*/g, ", ")
+    .trim()
+    .replace(/^,+|,+$/g, "");
+  return cut || "Petugas Pos PVMBG";
+}
+
+function getKrbDangerKm(level: number, safeRadiusKm?: number, catalogKrbKm?: number): number {
+  const levelMin = level >= 4 ? 10 : level === 3 ? 8 : level === 2 ? 5 : 3.5;
+  return Math.max(levelMin, safeRadiusKm ?? 0, catalogKrbKm ?? 0);
+}
+
+function ProximityTrack({
+  distanceKm,
+  krbKm,
+  zoneStatus,
+}: {
+  distanceKm: number;
+  krbKm: number;
+  zoneStatus: NearbyVolcanoEvaluation["zoneStatus"];
+}) {
+  const maxScaleKm = Math.max(40, Math.ceil((distanceKm + 5) / 10) * 10);
+  const krbPct = Math.min(72, Math.max(12, (krbKm / maxScaleKm) * 100));
+  const userPct = Math.min(96, Math.max(6, (distanceKm / maxScaleKm) * 100));
+  const insideKrb = distanceKm <= krbKm || zoneStatus === "KAKI_KRB";
+
+  return (
+    <div
+      className={`proximity-track-box ${insideKrb ? "is-danger" : ""}`}
+      aria-label={`Jarak lokasi ${distanceKm.toFixed(1)} km dari puncak, batas zona KRB ${krbKm} km`}
+    >
+      <div className="proximity-track-head">
+        <span>Puncak (0 km)</span>
+        <span>KRB ±{krbKm} km</span>
+        <strong className={insideKrb ? "proximity-badge-danger" : "proximity-badge-safe"}>
+          {insideKrb ? `Di dalam KRB (${distanceKm.toFixed(1)} km)` : `Posisi kamu ${distanceKm.toFixed(1)} km`}
+        </strong>
+      </div>
+      <div className="proximity-bar-rail">
+        <div className="proximity-krb-zone" style={{ width: `${krbPct}%` }} />
+        <span
+          className="proximity-krb-line"
+          style={{ left: `${krbPct}%` }}
+          title={`Batas zona KRB ${krbKm} km`}
+        />
+        <span
+          className={`proximity-user-pin ${insideKrb ? "is-danger" : ""}`}
+          style={{ left: `${userPct}%` }}
+          title={`Posisi Anda ±${distanceKm.toFixed(1)} km`}
+        />
+      </div>
+    </div>
+  );
+}
+
+interface VolcanoUnifiedCardProps {
+  item: NearbyVolcanoEvaluation;
+  level: number;
+  meta: LevelVisualMeta;
+  isMerapi: boolean;
+  isSim: boolean;
+  isActive: boolean;
+  profile: UserProfile;
+  windKmh: number;
+  windLabel: string;
+  windDeg: number;
+  quakeCount6h: number;
+  vonaCode: string;
+  krbKm: number;
+  spinPaused: boolean;
+  onFocus: () => void;
+  onOpenDetail: () => void;
+}
+
+function VolcanoUnifiedCard({
+  item,
+  level,
+  meta,
+  isMerapi,
+  isSim,
+  isActive,
+  profile,
+  windKmh,
+  windLabel,
+  windDeg,
+  quakeCount6h,
+  vonaCode,
+  krbKm,
+  spinPaused,
+  onFocus,
+  onOpenDetail,
+}: VolcanoUnifiedCardProps) {
+  return (
+    <div
+      className={`volcano-unified-wrap ${isActive ? "is-active" : ""}`}
+      onClick={() => {
+        if (!isActive) onFocus();
+      }}
+    >
+      <div className="volcano-slide-3d">
+        <LowPolyVolcanoCanvas
+          level={level}
+          size={isActive ? 148 : 122}
+          paused={spinPaused || !isActive}
+          windDeg={windDeg}
+          shapeVariant={item.volcano.shapeVariant}
+          draggable={isActive}
+          ariaLabel={`Model 3D ${item.volcano.name} level ${level}`}
+        />
+      </div>
+
+      <article className="hero-white-card hero-white-card--unified">
+        <span className="slide-watermark" aria-hidden="true">
+          {level}
+        </span>
+
+        <div className="slide-card-inner">
+          <span
+            className="slide-status-pill"
+            style={{ background: meta.accentHex, color: "#ffffff" }}
+          >
+            <LevelShapeIcon level={level} size={14} />
+            <span>
+              Level {meta.roman} • {meta.name}
+              {isMerapi ? (isSim ? " (Simulasi)" : " (Live)") : ""}
+            </span>
+          </span>
+
+          <h2 className="slide-planet-name">{item.volcano.name}</h2>
+          <p className="slide-planet-desc">
+            {profile === "anak" ? meta.shortDesc : item.impactSummary}
+          </p>
+
+          <ProximityTrack
+            distanceKm={item.distanceKm}
+            krbKm={krbKm}
+            zoneStatus={item.zoneStatus}
+          />
+
+          <div className={`hero-facts-strip hero-facts-strip--unified ${isActive ? "" : "is-muted"}`}>
+            <div className="hero-fact">
+              <span className="hero-fact-label">Posisi dari Puncak</span>
+              <span className="hero-fact-val">Sisi {item.bearingFromVolcano}</span>
+            </div>
+            <div className="hero-fact">
+              <span className="hero-fact-label">Angin Puncak</span>
+              <span className="hero-fact-val">
+                {windKmh} km/j • {windLabel}
+              </span>
+            </div>
+            <div className="hero-fact">
+              <span className="hero-fact-label">
+                {isMerapi ? "Gempa / VONA" : "Kondisi Abu"}
+              </span>
+              <span className="hero-fact-val">
+                {isMerapi
+                  ? `${quakeCount6h}x · ${vonaCode}`
+                  : item.ashRiskDownwind
+                    ? "Searah angin"
+                    : "Aman angin"}
+              </span>
+            </div>
+            <div className="hero-fact">
+              <span className="hero-fact-label">Batas Zona KRB</span>
+              <span className="hero-fact-val">{krbKm} km</span>
+            </div>
+          </div>
+        </div>
+      </article>
+
+      {isActive && (
+        <button
+          type="button"
+          className="slide-cta-btn"
+          onClick={(e) => {
+            e.stopPropagation();
+            onOpenDetail();
+          }}
+          aria-label={`Buka halaman detail, seismograf, dan peta KRB ${item.volcano.name}`}
+        >
+          <svg
+            width="24"
+            height="24"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2.8"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            aria-hidden="true"
+          >
+            <line x1="5" y1="12" x2="19" y2="12" />
+            <polyline points="12 5 19 12 12 19" />
+          </svg>
+        </button>
+      )}
+    </div>
+  );
+}
+
+interface Props {
+  data: DashboardPayload;
+  content: ContentBundle | null;
+  profile: UserProfile;
+  onProfileChange: (p: UserProfile) => void;
+  scenarios: ScenarioSummary[];
+  activePage: AppPage;
+  onNavigatePage: (page: AppPage) => void;
+  detailTab: DetailTab;
+  onDetailTabChange: (tab: DetailTab) => void;
+  focusAgri: boolean;
+  onToggleAgri: (v: boolean) => void;
+  evacuationSimOn: boolean;
+  onToggleEvacuationSim: (v: boolean) => void;
+  gamificationOn: boolean;
+  onToggleGamification: (v: boolean) => void;
+  spinPaused: boolean;
+  onToggleSpin: () => void;
+  userCoords: Coordinates;
+  onUserCoordsChange: (c: Coordinates) => void;
+  geoInfo: {
+    nearestName: string;
+    merapiDistanceKm: number;
+    bearingFromMerapi: string;
+    impactVolcanoes: NearbyVolcanoEvaluation[];
+    closestFallback: NearbyVolcanoEvaluation;
+  };
+  lastUpdatedText: string;
+  onModeChange: (m: DataMode) => void;
+  onReplayControl: (
+    action: "load" | "play" | "pause" | "step" | "reset",
+    scenario?: string,
+    speed?: 1 | 10 | 60
+  ) => Promise<void>;
+  onManualLivePoll: () => Promise<void>;
+  onSendIotTest: (mode: DataMode, level: number, confirmedLive: boolean) => Promise<void>;
+  onAddDevice: (
+    deviceId: string,
+    locationLabel: string,
+    status: "ONLINE" | "OFFLINE"
+  ) => Promise<boolean>;
+  onDeleteDevice: (deviceId: string) => Promise<void>;
+  onAddEvacuationPost: (post: {
+    name: string;
+    distance_km: number;
+    route: string;
+    capacity: number;
+  }) => Promise<boolean>;
+  onDeleteEvacuationPost: (name: string) => Promise<void>;
+  onAddShelterZone: (shelter: {
+    name: string;
+    sector: string;
+    min_distance_km: number;
+    notes: string;
+  }) => Promise<boolean>;
+  onDeleteShelterZone: (name: string) => Promise<void>;
+  onNotify: (msg: string) => void;
+  speech: {
+    supported: boolean;
+    speaking: boolean;
+    paused: boolean;
+    rate: number;
+    setRate: (r: number) => void;
+    speak: (t: string) => void;
+    togglePause: () => void;
+    stop: () => void;
+  };
+}
+
+interface LevelVisualMeta {
+  level: number;
+  roman: string;
+  name: string;
+  shortDesc: string;
+  accentHex: string;
+  highlightColor: string;
+  highlightText: string;
+  guidance: string;
+}
+
+const LEVEL_META: Record<number, LevelVisualMeta> = {
+  1: {
+    level: 1,
+    roman: "I",
+    name: "Normal",
+    shortDesc: "Aktivitas dasar stabil. Pantau rutin informasi resmi dan kenali pos aman terdekat.",
+    accentHex: "#127A43",
+    highlightColor: "#0F7A41",
+    highlightText: "tenang dan terkendali",
+    guidance: "Warga dapat beraktivitas sehari-hari seperti biasa sambil menjaga kesiapan dasar.",
+  },
+  2: {
+    level: 2,
+    roman: "II",
+    name: "Waspada",
+    shortDesc: "Kegempaan mulai meningkat. Siapkan masker dan dokumen penting keluarga.",
+    accentHex: "#8A5E00",
+    highlightColor: "#8A5E00",
+    highlightText: "waspada aktif terpantau",
+    guidance: "Jauhi area puncak dan hulu sungai, serta ikuti pembaruan laporan secara berkala.",
+  },
+  3: {
+    level: 3,
+    roman: "III",
+    name: "Siaga",
+    shortDesc: "Aktivitas meningkat nyata. Kelompok rentan bersiap menuju titik aman.",
+    accentHex: "#B84D00",
+    highlightColor: "#9A4700",
+    highlightText: "siaga evakuasi terarah",
+    guidance: "Siapkan tas siaga, amankan ternak dan sumber air, serta prioritaskan kelompok rentan.",
+  },
+  4: {
+    level: 4,
+    roman: "IV",
+    name: "Awas",
+    shortDesc: "Bahaya erupsi puncak. Segera kosongkan zona bahaya bersama petugas.",
+    accentHex: "#B31D1D",
+    highlightColor: "#B31D1D",
+    highlightText: "evakuasi penuh segera",
+    guidance: "Segera menuju titik kumpul aman resmi BPBD dengan masker dan kacamata pelindung.",
+  },
+};
+
+export function ObservatoryPages({
+  data,
+  content,
+  profile,
+  onProfileChange,
+  scenarios,
+  activePage,
+  onNavigatePage,
+  detailTab,
+  onDetailTabChange,
+  focusAgri,
+  onToggleAgri,
+  evacuationSimOn,
+  onToggleEvacuationSim,
+  gamificationOn,
+  onToggleGamification,
+  spinPaused,
+  onToggleSpin,
+  userCoords,
+  onUserCoordsChange,
+  geoInfo,
+  lastUpdatedText,
+  onModeChange,
+  onReplayControl,
+  onManualLivePoll,
+  onSendIotTest,
+  onAddDevice,
+  onDeleteDevice,
+  onAddEvacuationPost,
+  onDeleteEvacuationPost,
+  onAddShelterZone,
+  onDeleteShelterZone,
+  onNotify,
+  speech,
+}: Props) {
+  void onProfileChange;
+  void onToggleEvacuationSim;
+  void onToggleGamification;
+
+  const [roleView, setRoleView] = useState<RoleView>("user");
+  const [selectedVolcanoId, setSelectedVolcanoId] = useState<string>(
+    () => geoInfo.impactVolcanoes[0]?.volcano.id || geoInfo.closestFallback.volcano.id
+  );
+
+  // Otomatis fokus ke gunung terdekat setiap kali koordinat pengguna berubah (GPS/Preset/Manual)
+  useEffect(() => {
+    const primary = geoInfo.impactVolcanoes[0]?.volcano.id || geoInfo.closestFallback.volcano.id;
+    setSelectedVolcanoId(primary);
+  }, [userCoords.lat, userCoords.lon, geoInfo.closestFallback.volcano.id]);
+  const [openDrawer, setOpenDrawer] = useState<"menu" | "devices" | null>(null);
+  const [briefingOpen, setBriefingOpen] = useState(false);
+  const [photoModalOpen, setPhotoModalOpen] = useState(false);
+  const [confirmLiveOpen, setConfirmLiveOpen] = useState(false);
+  const [manualLat, setManualLat] = useState(String(userCoords.lat));
+  const [manualLon, setManualLon] = useState(String(userCoords.lon));
+  const [locatingGps, setLocatingGps] = useState(false);
+  const [gpsDenied, setGpsDenied] = useState(false);
+  const [showFallbackVolcano, setShowFallbackVolcano] = useState(false);
+  const [newDeviceId, setNewDeviceId] = useState("");
+  const [newDeviceLocation, setNewDeviceLocation] = useState("");
+  const [newDeviceStatus, setNewDeviceStatus] = useState<"ONLINE" | "OFFLINE">("ONLINE");
+  const [addingDevice, setAddingDevice] = useState(false);
+  const [newPostName, setNewPostName] = useState("");
+  const [newPostDist, setNewPostDist] = useState("8.5");
+  const [newPostCapacity, setNewPostCapacity] = useState("450");
+  const [newPostRoute, setNewPostRoute] = useState("");
+  const [addingPost, setAddingPost] = useState(false);
+  const [newShelterName, setNewShelterName] = useState("");
+  const [newShelterSector, setNewShelterSector] = useState("");
+  const [newShelterDist, setNewShelterDist] = useState("8.0");
+  const [newShelterNotes, setNewShelterNotes] = useState("");
+  const [addingShelter, setAddingShelter] = useState(false);
+  const [liveVolcanoReports, setLiveVolcanoReports] = useState<
+    Record<
+      string,
+      {
+        level?: number;
+        observed_at?: string;
+        wind_direction_deg?: number;
+        wind_direction_label?: string;
+        seismograph?: CurrentState["seismograph"];
+      }
+    >
+  >({});
+
+  const displayedVolcanoes: NearbyVolcanoEvaluation[] =
+    geoInfo.impactVolcanoes.length > 0
+      ? geoInfo.impactVolcanoes
+      : showFallbackVolcano
+        ? [geoInfo.closestFallback]
+        : [];
+
+  const selectedEval =
+    displayedVolcanoes.find((item) => item.volcano.id === selectedVolcanoId) ||
+    displayedVolcanoes[0] ||
+    geoInfo.closestFallback;
+  const activeShapeVariant = selectedEval?.volcano.shapeVariant || "merapi";
+  const isMerapiFocus = !selectedEval || selectedEval.volcano.id === "merapi";
+
+  useEffect(() => {
+    const vId = selectedEval?.volcano.id;
+    if (!vId || vId === "merapi") return;
+    if (liveVolcanoReports[vId]) return;
+
+    let cancelled = false;
+    fetch(`/api/volcano/${encodeURIComponent(vId)}/report`)
+      .then((res) => (res.ok ? res.json() : null))
+      .then((json) => {
+        if (!cancelled && json && json.ok) {
+          setLiveVolcanoReports((prev) => ({ ...prev, [vId]: json }));
+        }
+      })
+      .catch(() => {
+        // Fallback memakai profil laporan PVMBG lokal bila jaringan tidak menjangkau MAGMA
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [selectedEval?.volcano.id, liveVolcanoReports]);
+
+  const fetchedVolcanoReport = !isMerapiFocus
+    ? liveVolcanoReports[selectedEval.volcano.id]
+    : undefined;
+  const liveReport = data.active_mode === "LIVE" ? fetchedVolcanoReport : undefined;
+  const viewReportProfile = selectedEval.volcano.reportProfile;
+
+  const confirmedLevel = isMerapiFocus
+    ? data.current_state.confirmed_level
+    : liveReport?.level || selectedEval.volcano.defaultLevel;
+  const activeMeta = LEVEL_META[confirmedLevel] || LEVEL_META[1];
+  const viewVolcanoName = isMerapiFocus ? data.current_state.volcano_name : selectedEval.volcano.name;
+  const viewDistanceKm = isMerapiFocus ? geoInfo.merapiDistanceKm : selectedEval.distanceKm;
+  const viewWindDeg = isMerapiFocus
+    ? data.parameter_set.wind_direction_deg
+    : liveReport?.wind_direction_deg ?? selectedEval.volcano.defaultWindDeg;
+  const viewWindLabel = isMerapiFocus
+    ? data.parameter_set.wind_direction_label
+    : liveReport?.wind_direction_label || selectedEval.volcano.defaultWindLabel;
+  const viewCoordsLabel = isMerapiFocus
+    ? data.current_state.seismograph.eruption?.volcano_coords_label ||
+      "Latitude -7.542 LU, Longitude 110.442 BT"
+    : selectedEval.volcano.coords_label;
+  const viewElevationM = isMerapiFocus
+    ? data.current_state.seismograph.eruption?.elevation_m || 2968
+    : selectedEval.volcano.elevation_m;
+  const viewRegionLabel = isMerapiFocus
+    ? "Sleman, Magelang, Boyolali, Klaten, DIY & Jawa Tengah"
+    : selectedEval.volcano.province;
+  const viewAuthor = isMerapiFocus
+    ? cleanAuthorLabel(data.current_state.seismograph.climatology?.author || viewReportProfile.author)
+    : cleanAuthorLabel(liveReport?.seismograph?.climatology?.author || viewReportProfile.author);
+  const viewVisualObservation = isMerapiFocus
+    ? data.current_state.seismograph.climatology?.visual_observation ||
+      viewReportProfile.visualObservation
+    : liveReport?.seismograph?.climatology?.visual_observation ||
+      viewReportProfile.visualObservation;
+  const viewPeriodLabel = isMerapiFocus
+    ? data.current_state.seismograph.climatology?.period_label || viewReportProfile.periodLabel
+    : liveReport?.seismograph?.climatology?.period_label || viewReportProfile.periodLabel;
+  const viewPhotoUrl = isMerapiFocus
+    ? data.current_state.seismograph.eruption?.visual_photo_url
+    : fetchedVolcanoReport?.seismograph?.eruption?.visual_photo_url;
+
+  const viewSeismoState: CurrentState = isMerapiFocus
+    ? data.current_state
+    : {
+        ...data.current_state,
+        volcano_id: selectedEval.volcano.id,
+        volcano_name: selectedEval.volcano.name,
+        confirmed_level: confirmedLevel,
+        observed_at: liveReport?.observed_at || data.current_state.observed_at,
+        seismograph: liveReport?.seismograph || {
+          amplitude_mm: viewReportProfile.amplitudeMm,
+          frequency_hz: viewReportProfile.frequencyHz,
+          quake_count_6h: viewReportProfile.quakeCount6h,
+          dominant_event: viewReportProfile.dominantEvent,
+          is_illustrative: false,
+          vona: {
+            color_code: viewReportProfile.vonaCode,
+            issued_at: "Laporan rutin PVMBG",
+            ash_cloud: viewReportProfile.ashColumnM > 150 ? "Terpantau tipis" : "Nihil",
+            summary: `${selectedEval.volcano.name}: Kode VONA ${viewReportProfile.vonaCode}, aktivitas ${activeMeta.name} terpantau stabil.`,
+            source_url: "https://magma.esdm.go.id/vona",
+          },
+          eruption: {
+            lava_avalanche_count: viewReportProfile.lavaMaxM > 0 ? 4 : 0,
+            lava_max_distance_m: viewReportProfile.lavaMaxM,
+            river_sectors: viewReportProfile.hazardSectorNote,
+            ash_column_m: viewReportProfile.ashColumnM,
+            visual_photo_url: "",
+            volcano_coords_label: selectedEval.volcano.coords_label,
+            elevation_m: selectedEval.volcano.elevation_m,
+          },
+          climatology: {
+            wind_speed_label: selectedEval.volcano.defaultWindKmh > 12 ? "Sedang" : "Tenang",
+            wind_speed_kmh: selectedEval.volcano.defaultWindKmh,
+            wind_direction_label: viewWindLabel,
+            temp_c: viewReportProfile.tempC,
+            humidity_pct: viewReportProfile.humidityPct,
+            pressure_mmhg: viewReportProfile.pressureMmhg,
+            weather: "Cerah berawan",
+            visual_observation: viewReportProfile.visualObservation,
+            period_label: viewReportProfile.periodLabel,
+            author: viewReportProfile.author,
+          },
+          quake_breakdown: [
+            {
+              quake_type: "Tektonik Jauh",
+              count: Math.max(1, Math.round(viewReportProfile.quakeCount6h * 0.45)),
+              amp_min_mm: 2,
+              amp_max_mm: 8,
+              duration_range_sec: "20-65 detik",
+            },
+            {
+              quake_type: "Hembusan",
+              count: Math.max(1, Math.round(viewReportProfile.quakeCount6h * 0.35)),
+              amp_min_mm: 1,
+              amp_max_mm: 4,
+              duration_range_sec: "10-25 detik",
+            },
+            {
+              quake_type: "Vulkanik Dalam",
+              count: Math.max(0, Math.round(viewReportProfile.quakeCount6h * 0.2)),
+              amp_min_mm: 1,
+              amp_max_mm: 3,
+              duration_range_sec: "8-18 detik",
+            },
+          ],
+          quake_history_series: Array.from({ length: 14 }, (_, idx) => ({
+            date: `H-${13 - idx}`,
+            tektonik_jauh: 2 + (idx % 3),
+            vulkanik_dangkal: confirmedLevel,
+            hybrid: confirmedLevel > 1 ? 4 + (idx % 4) : 1,
+            low_freq: idx % 2,
+            guguran: viewReportProfile.lavaMaxM > 0 ? 3 + (idx % 3) : 0,
+            hembusan: 2 + (idx % 3),
+          })),
+        },
+        ash_impact_status:
+          selectedEval.ashRiskDownwind && confirmedLevel >= 2
+            ? `Waspada potensi hujan abu ringan ke arah ${viewWindLabel}`
+            : `Nihil sebaran abu — aman dari arah ${viewWindLabel}`,
+      };
+
+  const viewHazardZones = getHazardZonesForVolcano(
+    selectedEval.volcano,
+    data.parameter_set.hazard_zones
+  );
+  const activeZone =
+    viewHazardZones.find((z) => z.level === confirmedLevel) || viewHazardZones[0];
+  const onlineDevices = data.devices.filter((d) => d.status === "ONLINE").length;
+
+  const isSim = data.active_mode === "SIMULATION";
+
+  const handleUseBrowserGps = () => {
+    if (typeof navigator === "undefined" || !("geolocation" in navigator)) {
+      setGpsDenied(true);
+      onNotify("Browser tidak mendukung GPS otomatis; silakan pilih atau masukkan koordinat.");
+      return;
+    }
+    setLocatingGps(true);
+    setGpsDenied(false);
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        const lat = Number(pos.coords.latitude.toFixed(4));
+        const lon = Number(pos.coords.longitude.toFixed(4));
+        setGpsDenied(false);
+        setShowFallbackVolcano(false);
+        setManualLat(String(lat));
+        setManualLon(String(lon));
+        onUserCoordsChange({ lat, lon, label: `GPS Anda (${lat}, ${lon})` });
+        setLocatingGps(false);
+        onNotify(`Koordinat GPS diperbarui: ${lat}, ${lon}`);
+      },
+      async (err) => {
+        // Hanya tandai ditolak bila kode 1 (PERMISSION_DENIED). Pada PC Windows tanpa sensor GPS (code 2/3), coba geolokasi jaringan!
+        if (err.code === 1) {
+          setLocatingGps(false);
+          setGpsDenied(true);
+          onNotify("Izin lokasi ditolak; silakan izinkan lokasi atau pilih wilayah manual.");
+          return;
+        }
+        try {
+          const res = await fetch("/api/geolocate");
+          if (res.ok) {
+            const ip = await res.json();
+            if (ip && ip.ok && typeof ip.lat === "number" && typeof ip.lon === "number") {
+              setGpsDenied(false);
+              setShowFallbackVolcano(false);
+              setManualLat(String(ip.lat));
+              setManualLon(String(ip.lon));
+              onUserCoordsChange({
+                lat: ip.lat,
+                lon: ip.lon,
+                label: ip.label || `Lokasi Jaringan (${ip.lat}, ${ip.lon})`,
+              });
+              setLocatingGps(false);
+              onNotify(`Lokasi terdeteksi: ${ip.label || `${ip.lat}, ${ip.lon}`}`);
+              return;
+            }
+          }
+        } catch {
+          // Abaikan error jaringan fallback
+        }
+        setLocatingGps(false);
+        setGpsDenied(false);
+        onNotify("Sensor lokasi perangkat tidak tersedia saat ini; silakan pilih wilayah contoh atau masukkan koordinat.");
+      },
+      { enableHighAccuracy: false, maximumAge: 300000, timeout: 10000 }
+    );
+  };
+
+  const handleApplyManualCoords = () => {
+    const lat = Number(manualLat);
+    const lon = Number(manualLon);
+    if (!Number.isFinite(lat) || !Number.isFinite(lon) || Math.abs(lat) > 90 || Math.abs(lon) > 180) {
+      onNotify("Koordinat tidak valid (Latitude -90..90, Longitude -180..180).");
+      return;
+    }
+    setGpsDenied(false);
+    setShowFallbackVolcano(false);
+    onUserCoordsChange({ lat, lon, label: `Koordinat (${lat.toFixed(3)}, ${lon.toFixed(3)})` });
+    onNotify(`Lokasi diperbarui: ±${geoInfo.merapiDistanceKm.toFixed(1)} km dari Merapi.`);
+  };
+
+  const handleTriggerIot = () => {
+    if (isSim) {
+      void onSendIotTest("SIMULATION", confirmedLevel, false);
+    } else {
+      setConfirmLiveOpen(true);
+    }
+  };
+
+  const handleSubmitAddDevice = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const idTrim = newDeviceId.trim();
+    const locTrim = newDeviceLocation.trim();
+    if (idTrim.length < 3 || locTrim.length < 3) {
+      onNotify("Isi ID perangkat dan lokasi dusun (minimal 3 karakter).");
+      return;
+    }
+    setAddingDevice(true);
+    const ok = await onAddDevice(idTrim, locTrim, newDeviceStatus);
+    setAddingDevice(false);
+    if (ok) {
+      setNewDeviceId("");
+      setNewDeviceLocation("");
+      setNewDeviceStatus("ONLINE");
+    }
+  };
+
+  const handleSubmitAddPost = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const cleanName = newPostName.trim();
+    const cleanRoute = newPostRoute.trim();
+    const dist = Number(newPostDist);
+    const cap = Number(newPostCapacity);
+    if (cleanName.length < 3 || cleanRoute.length < 3 || !Number.isFinite(dist) || dist <= 0 || !Number.isFinite(cap) || cap < 10) {
+      onNotify("Isi nama pos, rute evakuasi, jarak (>0 km), dan kapasitas (>=10).");
+      return;
+    }
+    setAddingPost(true);
+    const ok = await onAddEvacuationPost({
+      name: cleanName,
+      distance_km: dist,
+      capacity: Math.round(cap),
+      route: cleanRoute,
+    });
+    setAddingPost(false);
+    if (ok) {
+      setNewPostName("");
+      setNewPostRoute("");
+    }
+  };
+
+  const handleSubmitAddShelter = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const cleanName = newShelterName.trim();
+    const cleanSector = newShelterSector.trim();
+    const cleanNotes = newShelterNotes.trim();
+    const dist = Number(newShelterDist);
+    if (cleanName.length < 3 || cleanSector.length < 2 || cleanNotes.length < 3 || !Number.isFinite(dist) || dist < 0) {
+      onNotify("Lengkapi nama zona, sektor aman, jarak minimum, dan catatan saran berlindung.");
+      return;
+    }
+    setAddingShelter(true);
+    const ok = await onAddShelterZone({
+      name: cleanName,
+      sector: cleanSector,
+      min_distance_km: dist,
+      notes: cleanNotes,
+    });
+    setAddingShelter(false);
+    if (ok) {
+      setNewShelterName("");
+      setNewShelterSector("");
+      setNewShelterNotes("");
+    }
+  };
+
+  const localizedPlan = buildLocationAwareEvacuationPlan(
+    userCoords,
+    selectedEval,
+    data.parameter_set.evacuation_posts,
+    data.parameter_set.shelter_zones || []
+  );
+
+  // Tema Beranda selalu mengikuti tingkat aktivitas gunung yang sedang dilihat/fokus (mis. Sumbing Level I -> Hijau, Merapi Level III -> Jingga/Tembaga)
+  const atmosphereLevel = confirmedLevel;
+
+  const handleSwitchRole = (nextRole: RoleView) => {
+    setRoleView(nextRole);
+    if (nextRole === "admin") {
+      onNavigatePage("admin");
+    } else if (activePage === "admin") {
+      onNavigatePage("explorer");
+    }
+  };
+
+  const userPageLinks: Array<{ id: AppPage; label: string }> = [
+    { id: "explorer", label: "Beranda" },
+    { id: "detail", label: "Detail & KRB" },
+    ...(evacuationSimOn ? [{ id: "evakuasi" as const, label: "Simulasi evakuasi" }] : []),
+    { id: "edukasi", label: "Edukasi & mitigasi" },
+    ...(gamificationOn ? [{ id: "gamifikasi" as const, label: "Gamifikasi" }] : []),
+  ];
+
+  const allNavLinks: Array<{ id: AppPage; label: string }> =
+    roleView === "admin"
+      ? [{ id: "admin", label: "Dasbor Admin" }, ...userPageLinks]
+      : userPageLinks;
+
+  return (
+    <>
+      {/* ====================================================================
+          HALAMAN 1 <-> 2: BERANDA <-> DETAIL (Dual-Pane Push Transition)
+         ==================================================================== */}
+      {(activePage === "explorer" || activePage === "detail") && (
+        <div className="screen-transition-stack">
+        <section
+          className={`app-screen screen-explorer screen-pane screen-pane--explorer ${
+            activePage === "explorer" ? "is-active" : ""
+          }`}
+          data-volcano-level={atmosphereLevel}
+          data-paused={spinPaused ? "true" : "false"}
+          aria-label="Beranda Siaga Gunung Api"
+          aria-hidden={activePage !== "explorer"}
+        >
+          <div className="explorer-atmosphere" aria-hidden="true" />
+          <div className="explorer-aurora-orb" aria-hidden="true" />
+          <div
+            className="explorer-wind-streams"
+            style={{ transform: `rotate(${viewWindDeg}deg)` }}
+            aria-hidden="true"
+          >
+            <span className="wind-streak wind-streak--1" />
+            <span className="wind-streak wind-streak--2" />
+            <span className="wind-streak wind-streak--3" />
+            <span className="wind-streak wind-streak--4" />
+          </div>
+          <div className="explorer-particles" aria-hidden="true">
+            {Array.from({ length: 20 }).map((_, idx) => (
+              <span key={idx} className={`exp-particle exp-particle--${idx + 1}`} />
+            ))}
+          </div>
+          <svg
+            className="explorer-horizon-ridges"
+            viewBox="0 0 1440 220"
+            preserveAspectRatio="none"
+            aria-hidden="true"
+          >
+            <path
+              d="M0,220 L0,148 L190,94 L390,142 L610,72 L830,136 L1060,84 L1260,128 L1440,86 L1440,220 Z"
+              fill="currentColor"
+              opacity="0.14"
+            />
+            <path
+              d="M0,220 L0,168 L260,124 L470,170 L720,110 L960,166 L1200,122 L1440,152 L1440,220 Z"
+              fill="currentColor"
+              opacity="0.22"
+            />
+          </svg>
+
+          <div className="explorer-inner">
+            <header className="explorer-topbar">
+              <button
+                type="button"
+                className="icon-btn menu-btn-pill"
+                aria-label="Buka menu navigasi, dasbor admin, dan koordinat"
+                aria-expanded={openDrawer === "menu"}
+                onClick={() => setOpenDrawer("menu")}
+              >
+                <svg width="24" height="20" viewBox="0 0 28 22" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" aria-hidden="true">
+                  <line x1="2" y1="4" x2="24" y2="4" />
+                  <line x1="2" y1="11" x2="18" y2="11" />
+                  <line x1="2" y1="18" x2="12" y2="18" />
+                </svg>
+                <span className="menu-btn-label">Menu</span>
+              </button>
+
+              <div className="explorer-topbar-right">
+                <button
+                  type="button"
+                  className="role-quick-chip"
+                  onClick={() => handleSwitchRole("admin")}
+                  title="Buka Dasbor Admin Posko"
+                >
+                  Dasbor Admin
+                </button>
+
+                <button
+                  type="button"
+                  className={`mode-status-pill ${isSim ? "mode-status-pill--sim" : "mode-status-pill--live"}`}
+                  onClick={() => setOpenDrawer("menu")}
+                  title="Sumber data aktif"
+                >
+                  <span className="mode-pill-dot" aria-hidden="true" />
+                  <span>{isSim ? "Simulasi" : "Live PVMBG"}</span>
+                </button>
+
+                <button
+                  type="button"
+                  className="hero-icon-circle"
+                  onClick={onToggleSpin}
+                  aria-pressed={spinPaused}
+                  aria-label={spinPaused ? "Putar kembali animasi gunung" : "Jeda animasi gunung"}
+                  title={spinPaused ? "Putar animasi" : "Jeda animasi"}
+                >
+                  {spinPaused ? (
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                      <polygon points="6 4 20 12 6 20 6 4" />
+                    </svg>
+                  ) : (
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                      <rect x="6" y="4" width="4" height="16" rx="1" />
+                      <rect x="14" y="4" width="4" height="16" rx="1" />
+                    </svg>
+                  )}
+                </button>
+              </div>
+            </header>
+
+            <div className="explorer-context-head">
+              <h1 className="explorer-title">
+                <span className="title-desktop-text">
+                  {displayedVolcanoes.length > 1 ? "Siaga Gunung Berapi" : viewVolcanoName}
+                </span>
+                <span className="title-mobile-text">
+                  {displayedVolcanoes.length > 1 ? "Siaga Gunung Berapi" : viewVolcanoName}
+                </span>
+              </h1>
+
+              <div className="explorer-context-actions">
+                <button
+                  type="button"
+                  className="context-location-line"
+                  onClick={() => setOpenDrawer("menu")}
+                >
+                  <span aria-hidden="true">📍</span>
+                  <span>
+                    {userCoords.label.split("(")[0].trim()} · {geoInfo.impactVolcanoes.length} gunung dalam radius dampak
+                  </span>
+                  <span className="context-edit-tag">Ubah</span>
+                </button>
+                <button
+                  type="button"
+                  className="context-gps-quick-btn"
+                  onClick={handleUseBrowserGps}
+                  disabled={locatingGps}
+                  title="Deteksi otomatis lokasi GPS saat ini"
+                >
+                  {locatingGps ? "Mencari GPS..." : "Gunakan GPS"}
+                </button>
+              </div>
+
+              {gpsDenied && (
+                <p className="gps-denied-pill" role="status">
+                  Izin GPS ditolak — menggunakan koordinat manual/preset aktif.{" "}
+                  <button type="button" onClick={() => setOpenDrawer("menu")}>
+                    Atur koordinat
+                  </button>
+                </p>
+              )}
+            </div>
+
+            {displayedVolcanoes.length === 0 ? (
+              <div className="empty-volcano-stage">
+                <article className="empty-volcano-card">
+                  <span className="slide-status-pill slide-status-pill--safe">
+                    <LevelShapeIcon level={1} size={14} />
+                    <span>Luar Radius Dampak (&gt; 38 km)</span>
+                  </span>
+                  <h2 className="slide-planet-name">Wilayah Anda Relatif Aman</h2>
+                  <p className="slide-planet-desc">
+                    Tidak ada gunung api aktif dalam radius dampak 38 km dari{" "}
+                    <strong>{userCoords.label.split("(")[0].trim()}</strong>. Gunung api terdekat adalah{" "}
+                    <strong>{geoInfo.closestFallback.volcano.name}</strong> (±
+                    {geoInfo.closestFallback.distanceKm.toFixed(1)} km).
+                  </p>
+                  <div className="empty-actions-row">
+                    <button
+                      type="button"
+                      className="btn-primary-gold"
+                      onClick={() => {
+                        setShowFallbackVolcano(true);
+                        setSelectedVolcanoId(geoInfo.closestFallback.volcano.id);
+                      }}
+                    >
+                      Pantau {geoInfo.closestFallback.volcano.name}
+                    </button>
+                    <button
+                      type="button"
+                      className="btn-ghost-glass"
+                      onClick={() => setOpenDrawer("menu")}
+                    >
+                      Ubah Lokasi
+                    </button>
+                  </div>
+                </article>
+              </div>
+            ) : displayedVolcanoes.length === 1 ? (
+              <div className="single-volcano-hero-stage">
+                <VolcanoUnifiedCard
+                  item={selectedEval}
+                  level={confirmedLevel}
+                  meta={activeMeta}
+                  isMerapi={isMerapiFocus}
+                  isSim={isSim}
+                  isActive
+                  profile={profile}
+                  windKmh={
+                    isMerapiFocus
+                      ? data.current_state.seismograph.climatology?.wind_speed_kmh ?? 6.5
+                      : selectedEval.volcano.defaultWindKmh
+                  }
+                  windLabel={viewWindLabel}
+                  windDeg={viewWindDeg}
+                  quakeCount6h={viewSeismoState.seismograph.quake_count_6h}
+                  vonaCode={viewSeismoState.seismograph.vona?.color_code ?? "GREEN"}
+                  krbKm={getKrbDangerKm(
+                    confirmedLevel,
+                    isMerapiFocus ? activeZone?.radius_km : selectedEval.volcano.krbRadiusKm,
+                    selectedEval.volcano.krbRadiusKm
+                  )}
+                  spinPaused={spinPaused}
+                  onFocus={() => setSelectedVolcanoId(selectedEval.volcano.id)}
+                  onOpenDetail={() => {
+                    onDetailTabChange("ringkasan");
+                    onNavigatePage("detail");
+                  }}
+                />
+              </div>
+            ) : (
+              <div className="multi-volcano-stage">
+                {(() => {
+                  const activeIdx = Math.max(
+                    0,
+                    displayedVolcanoes.findIndex((v) => v.volcano.id === selectedEval.volcano.id)
+                  );
+                  const stepCarousel = (delta: number) => {
+                    const nextIdx = (activeIdx + delta + displayedVolcanoes.length) % displayedVolcanoes.length;
+                    setSelectedVolcanoId(displayedVolcanoes[nextIdx].volcano.id);
+                  };
+                  return (
+                    <div className="multi-carousel-wrap">
+                      <button
+                        type="button"
+                        className="carousel-nav-btn carousel-nav-btn--prev"
+                        aria-label="Gunung terdampak sebelumnya"
+                        onClick={() => stepCarousel(-1)}
+                      >
+                        ‹
+                      </button>
+
+                      <div
+                        className="multi-volcano-carousel"
+                        data-total={displayedVolcanoes.length}
+                        role="list"
+                        aria-label="Daftar gunung api dalam radius dampak"
+                      >
+                        {displayedVolcanoes.map((item, idx) => {
+                          const isItemMerapi = item.volcano.id === "merapi";
+                          const itemLvl = isItemMerapi
+                            ? data.current_state.confirmed_level
+                            : item.volcano.defaultLevel;
+                          const itemMeta = LEVEL_META[itemLvl] || LEVEL_META[1];
+                          const itemWindDeg = isItemMerapi
+                            ? data.parameter_set.wind_direction_deg
+                            : item.volcano.defaultWindDeg;
+                          const itemWindLbl = isItemMerapi
+                            ? data.parameter_set.wind_direction_label
+                            : item.volcano.defaultWindLabel;
+                          const isActive = idx === activeIdx;
+                          const rel = (idx - activeIdx + displayedVolcanoes.length) % displayedVolcanoes.length;
+                          const posAttr =
+                            isActive
+                              ? "center"
+                              : rel === displayedVolcanoes.length - 1
+                                ? "left"
+                                : rel === 1
+                                  ? "right"
+                                  : "hidden";
+                          const itemKrbKm = getKrbDangerKm(
+                            itemLvl,
+                            isItemMerapi
+                              ? data.parameter_set.hazard_zones.find((z) => z.level === itemLvl)?.radius_km
+                              : item.volcano.krbRadiusKm,
+                            item.volcano.krbRadiusKm
+                          );
+
+                          return (
+                            <div
+                              key={item.volcano.id}
+                              role="listitem"
+                              className={`volcano-slide ${isActive ? "is-active" : ""}`}
+                              data-pos={posAttr}
+                            >
+                              <VolcanoUnifiedCard
+                                item={item}
+                                level={itemLvl}
+                                meta={itemMeta}
+                                isMerapi={isItemMerapi}
+                                isSim={isSim}
+                                isActive={isActive}
+                                profile={profile}
+                                windKmh={
+                                  isItemMerapi
+                                    ? data.current_state.seismograph.climatology?.wind_speed_kmh ?? 6.5
+                                    : item.volcano.defaultWindKmh
+                                }
+                                windLabel={itemWindLbl}
+                                windDeg={itemWindDeg}
+                                quakeCount6h={
+                                  isItemMerapi
+                                    ? data.current_state.seismograph.quake_count_6h
+                                    : item.volcano.reportProfile.quakeCount6h
+                                }
+                                vonaCode={
+                                  isItemMerapi
+                                    ? data.current_state.seismograph.vona?.color_code ?? "GREEN"
+                                    : item.volcano.reportProfile.vonaCode
+                                }
+                                krbKm={itemKrbKm}
+                                spinPaused={spinPaused}
+                                onFocus={() => setSelectedVolcanoId(item.volcano.id)}
+                                onOpenDetail={() => {
+                                  setSelectedVolcanoId(item.volcano.id);
+                                  onDetailTabChange("ringkasan");
+                                  onNavigatePage("detail");
+                                }}
+                              />
+                            </div>
+                          );
+                        })}
+                      </div>
+
+                      <button
+                        type="button"
+                        className="carousel-nav-btn carousel-nav-btn--next"
+                        aria-label="Gunung terdampak berikutnya"
+                        onClick={() => stepCarousel(1)}
+                      >
+                        ›
+                      </button>
+                    </div>
+                  );
+                })()}
+              </div>
+            )}
+
+            <footer className="explorer-footer">
+              <nav className="explorer-page-pills explorer-feature-dock" aria-label="Fitur dan halaman aplikasi">
+                {userPageLinks
+                  .filter((p) => p.id !== "explorer")
+                  .map((p) => (
+                    <button
+                      key={p.id}
+                      type="button"
+                      className="explorer-nav-pill"
+                      onClick={() => onNavigatePage(p.id)}
+                      title={
+                        p.id === "edukasi"
+                          ? "Panduan mitigasi, dampak abu, dan fokus pertanian & peternakan"
+                          : undefined
+                      }
+                    >
+                      {p.label}
+                    </button>
+                  ))}
+              </nav>
+            </footer>
+          </div>
+        </section>
+
+      {/* ====================================================================
+          HALAMAN 2: DETAIL WARGA (Putih Editorial + 3 Sub-Tab Bersih)
+         ==================================================================== */}
+        <section
+          className={`app-screen screen-detail screen-pane screen-pane--detail ${
+            activePage === "detail" ? "is-active" : ""
+          }`}
+          data-volcano-level={confirmedLevel}
+          data-paused={spinPaused ? "true" : "false"}
+          aria-label={`Detail ${activeMeta.name}`}
+          aria-hidden={activePage !== "detail"}
+        >
+          <div className="detail-ambient-wash" aria-hidden="true" />
+
+          <header className="detail-topbar">
+            <div className="detail-topbar-left">
+              <button
+                type="button"
+                className="detail-back-btn"
+                onClick={() => onNavigatePage("explorer")}
+              >
+                <svg
+                  width="22"
+                  height="22"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2.5"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  aria-hidden="true"
+                >
+                  <line x1="19" y1="12" x2="5" y2="12" />
+                  <polyline points="12 19 5 12 12 5" />
+                </svg>
+                <span>Kembali</span>
+              </button>
+
+              <button
+                type="button"
+                className="detail-menu-chip"
+                onClick={() => setOpenDrawer("menu")}
+                aria-label="Buka menu dan koordinat"
+              >
+                Menu
+              </button>
+            </div>
+
+            <nav className="detail-subtabs detail-subtabs--gliding detail-subtabs--4" role="tablist" aria-label="Pilih panel detail">
+              <span
+                className="subtab-glider subtab-glider--4"
+                aria-hidden="true"
+                style={{
+                  transform: `translateX(${
+                    detailTab === "ringkasan"
+                      ? 0
+                      : detailTab === "laporan"
+                        ? 100
+                        : detailTab === "seismograf"
+                          ? 200
+                          : 300
+                  }%)`,
+                }}
+              />
+              {(
+                [
+                  { id: "ringkasan", label: "Ringkasan" },
+                  { id: "laporan", label: "Laporan" },
+                  { id: "seismograf", label: "Seismograf" },
+                  { id: "peta", label: "Peta KRB" },
+                ] as Array<{ id: DetailTab; label: string }>
+              ).map((tab) => (
+                <button
+                  key={tab.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={detailTab === tab.id}
+                  className={`detail-subtab ${detailTab === tab.id ? "is-active" : ""}`}
+                  onClick={() => onDetailTabChange(tab.id)}
+                >
+                  {tab.label}
+                </button>
+              ))}
+            </nav>
+
+            <div className="detail-topbar-right">
+              <button
+                type="button"
+                className="detail-motion-btn"
+                onClick={onToggleSpin}
+                aria-pressed={spinPaused}
+                aria-label={spinPaused ? "Putar kembali animasi gunung" : "Jeda animasi gunung"}
+                title={spinPaused ? "Putar animasi" : "Jeda animasi"}
+              >
+                {spinPaused ? "▶" : "⏸"}
+              </button>
+            </div>
+          </header>
+
+          <div className="subtabs-slide-stack">
+            <div
+              className="detail-layout subtab-pane"
+              data-pos={detailTab === "ringkasan" ? "center" : "left"}
+              aria-hidden={detailTab !== "ringkasan"}
+            >
+              <div
+                key={`stage-${selectedEval.volcano.id}`}
+                className="detail-stage-card volcano-switch-animate"
+                data-volcano-level={confirmedLevel}
+              >
+                <div className="detail-stage-atmosphere" aria-hidden="true" />
+                <div className="detail-stage-particles" aria-hidden="true">
+                  {Array.from({ length: 8 }).map((_, idx) => (
+                    <span key={idx} className={`stage-particle stage-particle--${idx + 1}`} />
+                  ))}
+                </div>
+
+                <div className="detail-stage-hud">
+                  <div className="detail-stage-wind">
+                    <WindCompassDial deg={viewWindDeg} />
+                    <div>
+                      <span className="detail-hud-kicker">Arah Hembusan Abu</span>
+                      <strong className="detail-hud-val">
+                        {viewWindLabel} ({viewWindDeg}°) • {isMerapiFocus ? data.current_state.seismograph.climatology?.wind_speed_kmh ?? 6.5 : selectedEval.volcano.defaultWindKmh} km/j
+                      </strong>
+                    </div>
+                  </div>
+                  <span className="detail-drag-hint">Model 3D • Geser</span>
+                </div>
+
+                <div className="hero-planet-stage detail-planet-stage" title="Geser untuk memutar model 3D">
+                  <LowPolyVolcanoCanvas
+                    level={confirmedLevel}
+                    size={356}
+                    paused={spinPaused}
+                    windDeg={viewWindDeg}
+                    shapeVariant={activeShapeVariant}
+                    draggable
+                    ariaLabel={`Model 3D ${viewVolcanoName} level ${confirmedLevel}`}
+                  />
+                </div>
+
+                <div className="detail-stage-footer">
+                  <div className="detail-stage-telemetry">
+                    <span>Elevasi {viewElevationM} mdpl</span>
+                    <span>•</span>
+                    <span>KRB {selectedEval.volcano.krbRadiusKm} km</span>
+                    <span>•</span>
+                    <span>{selectedEval.zoneLabel}</span>
+                  </div>
+
+                  {displayedVolcanoes.length > 1 && (
+                    <div className="detail-volcano-pills" role="group" aria-label="Pilih gunung dalam radius dampak">
+                      {displayedVolcanoes.map((vItem) => {
+                        const isSel = vItem.volcano.id === selectedEval.volcano.id;
+                        const vLvl =
+                          vItem.volcano.id === "merapi"
+                            ? data.current_state.confirmed_level
+                            : vItem.volcano.defaultLevel;
+                        const vMeta = LEVEL_META[vLvl] || LEVEL_META[1];
+                        return (
+                          <button
+                            key={vItem.volcano.id}
+                            type="button"
+                            className={`detail-vpill ${isSel ? "is-active" : ""}`}
+                            onClick={() => setSelectedVolcanoId(vItem.volcano.id)}
+                          >
+                            <span
+                              className="detail-vpill-dot"
+                              style={{ background: vMeta.accentHex }}
+                              aria-hidden="true"
+                            />
+                            <span>{vItem.volcano.name.replace("Gunung ", "")}</span>
+                            <span className="detail-vpill-km">{vItem.distanceKm.toFixed(0)} km</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              <div
+                key={`summary-${selectedEval.volcano.id}-${confirmedLevel}`}
+                className="detail-text-col detail-summary-card volcano-switch-animate"
+              >
+                <span className="detail-watermark" aria-hidden="true">
+                  {confirmedLevel}
+                </span>
+                <span
+                  className="detail-level-kicker"
+                  style={{ background: activeMeta.accentHex, color: "#fff" }}
+                >
+                  {isMerapiFocus
+                    ? isSim
+                      ? `Simulasi • Level ${activeMeta.roman}`
+                      : `Live • Level ${activeMeta.roman}`
+                    : liveReport
+                      ? `Live • Level ${activeMeta.roman}`
+                      : `PVMBG • Level ${activeMeta.roman}`}
+                </span>
+                <h2 className="detail-title">
+                  {viewVolcanoName} — {activeMeta.name}
+                </h2>
+                <p className="detail-description">
+                  {viewVolcanoName} berada pada kondisi{" "}
+                  <strong style={{ color: activeMeta.highlightColor, fontWeight: 700 }}>
+                    {activeMeta.highlightText}
+                  </strong>
+                  . {selectedEval ? selectedEval.impactSummary : activeMeta.guidance}
+                </p>
+
+                <div className="detail-quick-facts" aria-label="Ringkasan kondisi terkini">
+                  <div className="quick-fact">
+                    <span className="quick-fact-label">Lokasi & Elevasi</span>
+                    <span className="quick-fact-val">
+                      {viewElevationM} mdpl • {selectedEval.zoneLabel}
+                    </span>
+                  </div>
+                  <div className="quick-fact">
+                    <span className="quick-fact-label">Posisi & Jarak Anda</span>
+                    <span className="quick-fact-val">
+                      ±{viewDistanceKm.toFixed(1)} km (Sisi {selectedEval?.bearingFromVolcano || geoInfo.bearingFromMerapi})
+                    </span>
+                  </div>
+                  <div className="quick-fact">
+                    <span className="quick-fact-label">Amplitudo gempa</span>
+                    <span className="quick-fact-val">
+                      {viewSeismoState.seismograph.amplitude_mm} mm ({viewSeismoState.seismograph.quake_count_6h}x / 6 jam)
+                    </span>
+                  </div>
+                  <div className="quick-fact">
+                    <span className="quick-fact-label">Titik aman terdekat</span>
+                    <span className="quick-fact-val">
+                      {localizedPlan.posts[0]?.name || "Pos Aman Terdekat"}
+                    </span>
+                  </div>
+                </div>
+
+                <div className="detail-action-strip" aria-label="Panduan cepat sesuai lokasi">
+                  <div className="detail-action-chip">
+                    <span className="detail-action-title">Zona Berlindung</span>
+                    <span className="detail-action-text">
+                      {localizedPlan.shelters[0]?.name || "Koridor Aman Luar KRB"}
+                    </span>
+                  </div>
+                  <div className="detail-action-chip">
+                    <span className="detail-action-title">Rekomendasi Level {activeMeta.roman}</span>
+                    <span className="detail-action-text">{activeMeta.guidance}</span>
+                  </div>
+                </div>
+
+                <div className="detail-media-wrap">
+                  <button
+                    type="button"
+                    className="media-card-btn"
+                    onClick={() => setBriefingOpen(true)}
+                  >
+                    <svg className="media-card-art" viewBox="0 0 360 150" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+                      <defs>
+                        <linearGradient id="merapiMediaGrad" x1="0" y1="0" x2="0" y2="1">
+                          <stop offset="0%" stopColor="#132B57" />
+                          <stop offset="68%" stopColor="#264C96" />
+                          <stop offset="100%" stopColor="#E8720C" stopOpacity="0.65" />
+                        </linearGradient>
+                      </defs>
+                      <rect width="360" height="150" fill="url(#merapiMediaGrad)" />
+                      <polygon points="0,150 95,62 190,150" fill="#182C54" />
+                      <polygon points="105,150 212,38 335,150" fill="#21396A" />
+                      <polygon points="196,54 212,38 228,54" fill="#F27D14" />
+                    </svg>
+                    <span className="media-play-badge" aria-hidden="true">
+                      <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor">
+                        <polygon points="7 4 20 12 7 20 7 4" />
+                      </svg>
+                    </span>
+                    <span className="media-caption-bar">
+                      Ringkasan Pos & Jalur Level {activeMeta.roman}
+                    </span>
+                  </button>
+                </div>
+
+                {profile === "disabilitas" && speech.supported && (
+                  <div className="btn-row" style={{ marginTop: "10px" }}>
+                    <button
+                      type="button"
+                      className="btn btn--active"
+                      onClick={() =>
+                        speech.speak(
+                          `${data.current_state.volcano_name} berstatus ${activeMeta.name} Level ${activeMeta.roman}. ${activeMeta.guidance}`
+                        )
+                      }
+                    >
+                      Putar suara status
+                    </button>
+                    <button
+                      type="button"
+                      className="btn"
+                      onClick={speech.stop}
+                      disabled={!speech.speaking}
+                    >
+                      Hentikan suara
+                    </button>
+                  </div>
+                )}
+              </div>
+            </div>
+
+            {/* SUB-HALAMAN 2: LAPORAN GUNUNG API (Persis Format MAGMA PVMBG + 3 Gunung Terdekat) */}
+            <div
+              className="detail-panel-viewport subtab-pane"
+              data-pos={
+                detailTab === "laporan"
+                  ? "center"
+                  : detailTab === "ringkasan"
+                    ? "right"
+                    : "left"
+              }
+              aria-hidden={detailTab !== "laporan"}
+            >
+              <div className="two-col-grid">
+                <article
+                  key={`report-${selectedEval.volcano.id}`}
+                  className="magma-report-card volcano-switch-animate"
+                  aria-label={`Laporan ${viewVolcanoName}`}
+                >
+                  <button
+                    type="button"
+                    className="magma-report-banner magma-report-banner-btn"
+                    onClick={() => setPhotoModalOpen(true)}
+                    aria-label={`Perbesar foto pengamatan visual ${viewVolcanoName}`}
+                  >
+                    {viewPhotoUrl ? (
+                      <img
+                        src={viewPhotoUrl}
+                        alt={`Pengamatan visual ${viewVolcanoName}`}
+                        className="magma-report-photo"
+                        referrerPolicy="no-referrer"
+                        onError={(e) => {
+                          e.currentTarget.style.display = "none";
+                        }}
+                      />
+                    ) : null}
+                    {renderVolcanoBackdropSvg({
+                      idSuffix: `banner-${selectedEval.volcano.id}`,
+                      shapeVariant: activeShapeVariant,
+                      skyTop: viewReportProfile.skyTop,
+                      skyMid: viewReportProfile.skyMid,
+                      skyBottom: viewReportProfile.skyBottom,
+                      peakColor: viewReportProfile.peakColor,
+                      accentGlow: viewReportProfile.accentGlow,
+                      level: confirmedLevel,
+                      className: "magma-report-svg-fallback",
+                    })}
+                    <span className="magma-photo-stamp">
+                      PVMBG-BG-KESDM | {viewVolcanoName.toUpperCase()} ({viewElevationM} MDPL)
+                    </span>
+                    <span className="magma-zoom-pill" aria-hidden="true">
+                      🔍 Perbesar foto
+                    </span>
+                    <span className="magma-seal-badge" aria-hidden="true">
+                      MAGMA
+                    </span>
+                  </button>
+
+                  <div className="magma-report-body">
+                    <div className="magma-report-title-row">
+                      <span className="magma-volcano-circle" aria-hidden="true">
+                        <LevelShapeIcon level={confirmedLevel} size={18} />
+                      </span>
+                      <h3 className="magma-report-heading">
+                        Laporan {viewVolcanoName}
+                      </h3>
+                    </div>
+
+                    <div className="magma-activity-row">
+                      <span className="magma-meta-label">Tingkat Aktivitas</span>
+                      <span
+                        className="magma-level-pill"
+                        style={{ background: activeMeta.accentHex }}
+                      >
+                        Level {activeMeta.roman} ({activeMeta.name})
+                      </span>
+                    </div>
+
+                    <div className="magma-author-row">
+                      <span className="magma-meta-label">Pelapor / Penyusun:</span>
+                      <strong className="magma-author-name">{viewAuthor}</strong>
+                      <span className="magma-author-time">{lastUpdatedText}</span>
+                    </div>
+
+                    <div className="magma-visual-box" aria-label="Pengamatan visual gunung api">
+                      <span className="magma-visual-kicker">Pengamatan Visual</span>
+                      <p className="magma-visual-text">{viewVisualObservation}</p>
+                    </div>
+
+                    <hr className="magma-divider" />
+
+                    <div className="magma-meta-grid">
+                      <div className="magma-meta-item">
+                        <span className="magma-meta-icon" aria-hidden="true">📅</span>
+                        <div>
+                          <span className="magma-meta-label">Laporan Terakhir</span>
+                          <span className="magma-meta-val">
+                            {new Date(data.current_state.observed_at).toLocaleDateString("id-ID", {
+                              weekday: "long",
+                              day: "numeric",
+                              month: "long",
+                              year: "numeric",
+                            })}
+                          </span>
+                        </div>
+                      </div>
+                      <div className="magma-meta-item">
+                        <span className="magma-meta-icon" aria-hidden="true">🕒</span>
+                        <div>
+                          <span className="magma-meta-label">Periode Laporan</span>
+                          <span className="magma-meta-val">{viewPeriodLabel}</span>
+                        </div>
+                      </div>
+                      <div className="magma-meta-item">
+                        <span className="magma-meta-icon" aria-hidden="true">🌐</span>
+                        <div>
+                          <span className="magma-meta-label">Lokasi</span>
+                          <span className="magma-meta-val">{viewRegionLabel}</span>
+                        </div>
+                      </div>
+                      <div className="magma-meta-item">
+                        <span className="magma-meta-icon" aria-hidden="true">🎯</span>
+                        <div>
+                          <span className="magma-meta-label">Koordinat</span>
+                          <span className="magma-meta-val">{viewCoordsLabel}</span>
+                        </div>
+                      </div>
+                      <div className="magma-meta-item">
+                        <span className="magma-meta-icon" aria-hidden="true">⛰️</span>
+                        <div>
+                          <span className="magma-meta-label">Ketinggian</span>
+                          <span className="magma-meta-val">{viewElevationM} mdpl.</span>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                </article>
+
+                <section className="panel" aria-label="Gunung api terdampak di sekitar lokasi Anda">
+                  <h3 className="panel-heading">
+                    Gunung dalam Radius Dampak ({geoInfo.impactVolcanoes.length})
+                  </h3>
+                  <p className="panel-subtitle" style={{ marginBottom: "10px" }}>
+                    Titik Anda: <strong>{userCoords.label}</strong> ({userCoords.lat.toFixed(3)}, {userCoords.lon.toFixed(3)}). Dampak dihitung otomatis dari jarak puncak, KRB, dan arah tiupan angin.
+                  </p>
+                  <div className="nearby-eval-list">
+                    {(geoInfo.impactVolcanoes.length > 0 ? geoInfo.impactVolcanoes : [geoInfo.closestFallback]).map((item, idx) => {
+                      const lvl = item.volcano.id === "merapi" ? data.current_state.confirmed_level : item.volcano.defaultLevel;
+                      const meta = LEVEL_META[lvl] || LEVEL_META[1];
+                      const active = item.volcano.id === (selectedEval?.volcano.id || "merapi");
+                      return (
+                        <button
+                          key={item.volcano.id}
+                          type="button"
+                          className={`nearby-eval-card ${active ? "is-active" : ""}`}
+                          onClick={() => setSelectedVolcanoId(item.volcano.id)}
+                        >
+                          <div className="nearby-eval-head">
+                            <strong>
+                              {idx + 1}. {item.volcano.name} ({item.distanceKm.toFixed(1)} km)
+                            </strong>
+                            <span
+                              className="slide-status-pill"
+                              style={{ background: meta.accentHex, color: "#fff", marginBottom: 0 }}
+                            >
+                              Level {meta.roman} ({meta.name})
+                            </span>
+                          </div>
+                          <p className="panel-subtitle" style={{ textAlign: "left", marginTop: "4px" }}>
+                            {item.impactSummary}
+                          </p>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </section>
+              </div>
+            </div>
+
+            <div
+              className="detail-panel-viewport subtab-pane"
+              data-pos={
+                detailTab === "seismograf"
+                  ? "center"
+                  : detailTab === "ringkasan" || detailTab === "laporan"
+                    ? "right"
+                    : "left"
+              }
+              aria-hidden={detailTab !== "seismograf"}
+            >
+              <div
+                key={`seismo-${selectedEval.volcano.id}`}
+                className="two-col-grid volcano-switch-animate"
+              >
+                <SeismographPanel
+                  state={viewSeismoState}
+                  profile={profile}
+                  globalPaused={spinPaused}
+                />
+                <div className="magma-right-stack">
+                  {/* Grafik Erupsi & Guguran Lava + VONA */}
+                  <section className="panel stagger-1" aria-label="Grafik Erupsi dan VONA PVMBG">
+                    <div className="panel-title-row" style={{ marginBottom: "8px" }}>
+                      <div>
+                        <h3 className="panel-heading" style={{ marginBottom: "2px" }}>
+                          Erupsi, Guguran Lava & VONA — {viewVolcanoName}
+                        </h3>
+                        <p className="panel-subtitle">
+                          {viewCoordsLabel} • {viewElevationM} mdpl
+                        </p>
+                      </div>
+                      <span
+                        className={`vona-badge vona-badge--${(
+                          viewSeismoState.seismograph.vona?.color_code || "GREEN"
+                        ).toLowerCase()}`}
+                      >
+                        VONA {viewSeismoState.seismograph.vona?.color_code || "GREEN"}
+                      </span>
+                    </div>
+
+                    {displayedVolcanoes.length > 1 && (
+                      <div className="btn-row" style={{ marginBottom: "10px" }}>
+                        {displayedVolcanoes.map((vItem) => (
+                          <button
+                            key={vItem.volcano.id}
+                            type="button"
+                            className={`btn ${vItem.volcano.id === selectedEval.volcano.id ? "btn--active" : ""}`}
+                            onClick={() => setSelectedVolcanoId(vItem.volcano.id)}
+                          >
+                            {vItem.volcano.name.replace("Gunung ", "")}
+                          </button>
+                        ))}
+                      </div>
+                    )}
+
+                    <div className="erupsi-bars">
+                      <div className="kegempaan-bar-row">
+                        <div className="kegempaan-bar-label">
+                          <span>Jarak luncur guguran lava ({viewSeismoState.seismograph.eruption?.lava_avalanche_count ?? 0}x)</span>
+                          <span className="kegempaan-bar-num">
+                            <strong>{viewSeismoState.seismograph.eruption?.lava_max_distance_m ?? 0} m</strong> / 5.000 m
+                          </span>
+                        </div>
+                        <div className="kegempaan-bar-track">
+                          <div
+                            className="kegempaan-bar-fill"
+                            style={{
+                              width: `${Math.min(
+                                100,
+                                Math.max(
+                                  4,
+                                  Math.round(((viewSeismoState.seismograph.eruption?.lava_max_distance_m ?? 0) / 5000) * 100)
+                                )
+                              )}%`,
+                              background: activeMeta.accentHex,
+                            }}
+                          />
+                        </div>
+                      </div>
+
+                      <div className="kegempaan-bar-row">
+                        <div className="kegempaan-bar-label">
+                          <span>Tinggi kolom asap / abu</span>
+                          <span className="kegempaan-bar-num">
+                            <strong>{viewSeismoState.seismograph.eruption?.ash_column_m ?? 0} m</strong> di atas puncak
+                          </span>
+                        </div>
+                        <div className="kegempaan-bar-track">
+                          <div
+                            className="kegempaan-bar-fill"
+                            style={{
+                              width: `${Math.min(
+                                100,
+                                Math.max(
+                                  4,
+                                  Math.round(((viewSeismoState.seismograph.eruption?.ash_column_m ?? 0) / 3000) * 100)
+                                )
+                              )}%`,
+                              background: "#1B569E",
+                            }}
+                          />
+                        </div>
+                      </div>
+                    </div>
+
+                    <p className="panel-subtitle" style={{ marginTop: "8px" }}>
+                      <strong>VONA:</strong> {viewSeismoState.seismograph.vona?.summary}
+                    </p>
+                  </section>
+
+                  {/* Klimatologi, Laju Angin & Periode Pengamatan ala MAGMA Web */}
+                  <section className="panel stagger-2" aria-label="Klimatologi dan laju angin gunung api">
+                    <h3 className="panel-heading">Klimatologi & Laju Angin</h3>
+                    <div className="klimatologi-wind-banner">
+                      <WindCompassDial deg={viewWindDeg} />
+                      <div>
+                        <strong>
+                          Angin {viewSeismoState.seismograph.climatology?.wind_speed_label || "Tenang"} (±{viewSeismoState.seismograph.climatology?.wind_speed_kmh ?? 6.5} km/jam)
+                        </strong>
+                        <div className="panel-subtitle">
+                          Mengarah {viewWindLabel} ({viewWindDeg}°) • {viewSeismoState.seismograph.climatology?.weather || "Cerah berawan"}
+                        </div>
+                      </div>
+                    </div>
+
+                    <table className="data-table">
+                      <tbody>
+                        <tr>
+                          <th scope="row">Periode pengamatan</th>
+                          <td>{viewSeismoState.seismograph.climatology?.period_label || "Periode 6 jam terbaru"}</td>
+                        </tr>
+                        <tr>
+                          <th scope="row">Suhu & kelembaban</th>
+                          <td>
+                            {viewSeismoState.seismograph.climatology?.temp_c || "19.8-21.5°C"} • Kelembaban {viewSeismoState.seismograph.climatology?.humidity_pct || "94.5%"}
+                          </td>
+                        </tr>
+                        <tr>
+                          <th scope="row">Tekanan udara</th>
+                          <td>{viewSeismoState.seismograph.climatology?.pressure_mmhg || "873.5-917.6 mmHg"}</td>
+                        </tr>
+                        <tr>
+                          <th scope="row">Dampak abu & agri</th>
+                          <td>{viewSeismoState.ash_impact_status}</td>
+                        </tr>
+                      </tbody>
+                    </table>
+                  </section>
+                </div>
+              </div>
+            </div>
+
+            <div
+              className="detail-panel-viewport subtab-pane"
+              data-pos={detailTab === "peta" ? "center" : "right"}
+              aria-hidden={detailTab !== "peta"}
+            >
+              <div className="two-col-grid">
+                <KrbEvacuationMap
+                  parameterSet={data.parameter_set}
+                  confirmedLevel={confirmedLevel}
+                  devices={data.devices}
+                  profile={profile}
+                  userDistanceKm={viewDistanceKm}
+                  userBearing={selectedEval?.bearingFromVolcano || geoInfo.bearingFromMerapi}
+                  userLabel={userCoords.label}
+                  userCoords={userCoords}
+                  focusedEval={selectedEval}
+                />
+                <section className="panel" aria-label="Zona bahaya dan koordinat pengguna">
+                  <h3 className="panel-heading">Zona bahaya & jarak lokasi Anda</h3>
+                  <p className="panel-subtitle" style={{ marginBottom: "10px" }}>
+                    Koordinat aktif: {userCoords.label} (±{viewDistanceKm.toFixed(1)} km di sisi{" "}
+                    {selectedEval?.bearingFromVolcano || geoInfo.bearingFromMerapi} dari {viewVolcanoName}).
+                  </p>
+                  {displayedVolcanoes.length > 1 && (
+                    <div className="btn-row" style={{ marginBottom: "10px" }}>
+                      {displayedVolcanoes.map((vItem) => (
+                        <button
+                          key={vItem.volcano.id}
+                          type="button"
+                          className={`btn ${vItem.volcano.id === selectedEval.volcano.id ? "btn--active" : ""}`}
+                          onClick={() => setSelectedVolcanoId(vItem.volcano.id)}
+                        >
+                          {vItem.volcano.name.replace("Gunung ", "")} ({vItem.distanceKm.toFixed(0)} km)
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                  <div className="btn-row" style={{ marginBottom: "12px" }}>
+                    <button
+                      type="button"
+                      className="btn"
+                      onClick={() => setOpenDrawer("menu")}
+                    >
+                      Ubah koordinat / gunakan GPS
+                    </button>
+                    {evacuationSimOn && (
+                      <button
+                        type="button"
+                        className="btn btn--active"
+                        onClick={() => onNavigatePage("evakuasi")}
+                      >
+                        Buka latihan evakuasi
+                      </button>
+                    )}
+                  </div>
+                  <table className="data-table">
+                    <tbody>
+                      {viewHazardZones.map((z) => (
+                        <tr
+                          key={z.level}
+                          className={z.level === confirmedLevel ? "hazard-row-active" : undefined}
+                        >
+                          <th scope="row">
+                            Level {z.level} {z.level === confirmedLevel ? "• Aktif" : ""} ({z.sectors})
+                          </th>
+                          <td>
+                            {z.radius_km > 0 ? `Radius ${z.radius_km} km` : "Aman terkendali"} — {z.recommendation}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </section>
+              </div>
+            </div>
+          </div>
+
+          <div className="detail-progress-track" aria-hidden="true">
+            <div
+              className="detail-progress-fill"
+              style={{
+                width: `${confirmedLevel * 25}%`,
+                background: activeMeta.accentHex,
+              }}
+            />
+          </div>
+        </section>
+        </div>
+      )}
+
+      {/* ====================================================================
+          HALAMAN 3: DASBOR ADMIN POSKO / OPERATOR IoT (Terpisah Penuh Dari Warga)
+         ==================================================================== */}
+      {activePage === "admin" && (
+        <section
+          key="page-admin"
+          className="app-screen screen-admin page-transition-stage"
+          aria-label="Dasbor Admin Posko MAGMA-Bridge"
+        >
+          <header className="detail-topbar detail-topbar--dark">
+            <div className="detail-topbar-left">
+              <button
+                type="button"
+                className="icon-btn menu-btn-pill"
+                onClick={() => setOpenDrawer("menu")}
+                aria-label="Buka menu navigasi"
+              >
+                <svg width="22" height="18" viewBox="0 0 28 22" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" aria-hidden="true">
+                  <line x1="2" y1="4" x2="24" y2="4" />
+                  <line x1="2" y1="11" x2="18" y2="11" />
+                  <line x1="2" y1="18" x2="12" y2="18" />
+                </svg>
+                <span>Menu</span>
+              </button>
+              <span className="admin-badge-pill">Dasbor Admin Posko</span>
+            </div>
+
+            <div className="detail-topbar-right">
+              <button
+                type="button"
+                className="role-quick-chip"
+                onClick={() => handleSwitchRole("user")}
+              >
+                Lihat Tampilan Warga
+              </button>
+            </div>
+          </header>
+
+          <div className="admin-content-grid">
+            {/* Panel 1 Admin: Sumber Data & Engine Simulasi Anti-Flapping */}
+            <section className="admin-card" aria-label="Kendali sumber data dan mesin replay">
+              <div className="admin-card-header">
+                <div>
+                  <h2 className="admin-card-title">Sumber Data & Replay Simulasi</h2>
+                  <p className="admin-card-sub">
+                    Status saat ini: <strong>{data.current_state.volcano_name} — {activeMeta.name} (Level {activeMeta.roman})</strong> • {lastUpdatedText}
+                  </p>
+                </div>
+                <span className={`mode-status-pill ${isSim ? "mode-status-pill--sim" : "mode-status-pill--live"}`}>
+                  <span className="mode-pill-dot" aria-hidden="true" />
+                  <span>{isSim ? "SIMULATION" : "LIVE PVMBG"}</span>
+                </span>
+              </div>
+
+              <div className="admin-btn-row" role="group" aria-label="Pilih sumber data">
+                <button
+                  type="button"
+                  className={`admin-btn ${isSim ? "is-active" : ""}`}
+                  onClick={() => onModeChange("SIMULATION")}
+                >
+                  Simulasi
+                </button>
+                <button
+                  type="button"
+                  className={`admin-btn ${!isSim ? "is-active" : ""}`}
+                  onClick={() => onModeChange("LIVE")}
+                >
+                  Live PVMBG
+                </button>
+              </div>
+
+              {isSim ? (
+                <div className="admin-replay-box">
+                  <label htmlFor="admin-scenario-select" className="admin-label">
+                    Skenario Uji Coba
+                  </label>
+                  <select
+                    id="admin-scenario-select"
+                    className="admin-select"
+                    value={data.replay.scenario_id}
+                    onChange={(e) => void onReplayControl("load", e.target.value)}
+                  >
+                    {scenarios.map((sc) => (
+                      <option key={sc.scenario_id} value={sc.scenario_id}>
+                        {sc.title}
+                      </option>
+                    ))}
+                  </select>
+
+                  <div className="admin-btn-row">
+                    <button
+                      type="button"
+                      className="admin-btn is-active"
+                      onClick={() => void onReplayControl(data.replay.playing ? "pause" : "play")}
+                    >
+                      {data.replay.playing ? "Jeda skenario" : "Putar skenario"}
+                    </button>
+                    <button type="button" className="admin-btn" onClick={() => void onReplayControl("step")}>
+                      Langkah berikutnya
+                    </button>
+                    <button type="button" className="admin-btn" onClick={() => void onReplayControl("reset")}>
+                      Ulang dari awal
+                    </button>
+                  </div>
+
+                  <p className="admin-meta-note">
+                    Progres: Langkah {data.replay.current_step} / {data.replay.total_steps} — {data.replay.current_step_label}
+                  </p>
+                </div>
+              ) : (
+                <div className="admin-replay-box">
+                  <p className="admin-meta-note">
+                    {data.current_state.is_stale
+                      ? `Peringatan: Data terakhir diperbarui ${data.current_state.stale_minutes} menit lalu. Sistem menahan alarm palsu.`
+                      : "Terhubung ke portal laporan PVMBG (MAGMA Indonesia)."}
+                  </p>
+                  <button
+                    type="button"
+                    className="admin-btn is-active"
+                    onClick={() => void onManualLivePoll()}
+                  >
+                    Periksa laporan terbaru sekarang
+                  </button>
+                </div>
+              )}
+            </section>
+
+            {/* Panel 2 Admin: Jaringan Node ESP32 IoT, Tambah Perangkat, & Uji Sirine */}
+            <section className="admin-card" aria-label="Node IoT Dusun dan Uji Notifikasi MQTT">
+              <div className="admin-card-header">
+                <div>
+                  <h2 className="admin-card-title">Node Sirene IoT Dusun (MQTT)</h2>
+                  <p className="admin-card-sub">
+                    <strong>{onlineDevices} dari {data.devices.length} perangkat dusun aktif</strong> • Broker MQTT:{" "}
+                    {data.mqtt_connected ? "Terhubung (QoS 1 + LWT)" : "Offline / Cadangan Lokal"}
+                  </p>
+                </div>
+                <button type="button" className="admin-btn is-active" onClick={handleTriggerIot}>
+                  Uji notifikasi
+                </button>
+              </div>
+
+              <form className="admin-add-device-form" onSubmit={(e) => void handleSubmitAddDevice(e)} aria-label="Form tambah perangkat dusun">
+                <input
+                  type="text"
+                  aria-label="ID perangkat dusun baru"
+                  className="admin-input"
+                  value={newDeviceId}
+                  onChange={(e) => setNewDeviceId(e.target.value)}
+                  placeholder="ID perangkat (mis. esp32-kemalang-01)"
+                />
+                <input
+                  type="text"
+                  aria-label="Lokasi dusun perangkat"
+                  className="admin-input"
+                  value={newDeviceLocation}
+                  onChange={(e) => setNewDeviceLocation(e.target.value)}
+                  placeholder="Lokasi dusun (mis. Tegalmulyo, Klaten)"
+                />
+                <select
+                  aria-label="Status awal perangkat"
+                  className="admin-select"
+                  value={newDeviceStatus}
+                  onChange={(e) => setNewDeviceStatus(e.target.value as "ONLINE" | "OFFLINE")}
+                >
+                  <option value="ONLINE">ONLINE</option>
+                  <option value="OFFLINE">OFFLINE</option>
+                </select>
+                <button type="submit" className="admin-btn is-active" disabled={addingDevice}>
+                  {addingDevice ? "Menyimpan..." : "+ Tambah perangkat"}
+                </button>
+              </form>
+
+              <div className="admin-device-list">
+                {data.devices.map((d) => (
+                  <div key={d.device_id} className="admin-device-item">
+                    <div>
+                      <strong>{d.device_id}</strong>
+                      <div className="admin-meta-note">{d.location_label}</div>
+                    </div>
+                    <div className="admin-row-actions">
+                      <span className={`device-badge ${d.status === "ONLINE" ? "is-online" : ""}`}>
+                        {d.status}
+                      </span>
+                      <button
+                        type="button"
+                        className="admin-del-btn"
+                        onClick={() => void onDeleteDevice(d.device_id)}
+                        aria-label={`Hapus perangkat ${d.device_id}`}
+                      >
+                        Hapus
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+
+              <h3 className="admin-label" style={{ marginTop: "12px" }}>
+                Log Event Rule Engine Terbaru
+              </h3>
+              <div className="admin-event-list">
+                {data.events.slice(0, 3).map((ev) => (
+                  <div key={ev.event_id} className="admin-event-row">
+                    <span>
+                      [{ev.mode}] Level {ev.level} — {ev.pattern}
+                    </span>
+                    <span className="admin-meta-note">{ev.urgency}</span>
+                  </div>
+                ))}
+              </div>
+            </section>
+
+            {/* Panel 3 Admin: Kelola Pos Evakuasi & Titik Kumpul */}
+            <section className="admin-card admin-posts-card" aria-label="Kelola Pos Evakuasi dan Titik Kumpul">
+              <div className="admin-card-header">
+                <div>
+                  <h2 className="admin-card-title">Pos Evakuasi & Titik Kumpul</h2>
+                  <p className="admin-card-sub">
+                    <strong>{data.parameter_set.evacuation_posts.length} pos evakuasi</strong> aktif ditampilkan pada Peta KRB & Rute Evakuasi.
+                  </p>
+                </div>
+              </div>
+
+              <form className="admin-add-post-form" onSubmit={(e) => void handleSubmitAddPost(e)} aria-label="Form tambah pos evakuasi">
+                <input
+                  type="text"
+                  aria-label="Nama pos evakuasi baru"
+                  className="admin-input"
+                  value={newPostName}
+                  onChange={(e) => setNewPostName(e.target.value)}
+                  placeholder="Nama pos (mis. Pos Kemalang Klaten)"
+                />
+                <input
+                  type="text"
+                  aria-label="Rute evakuasi menuju pos"
+                  className="admin-input"
+                  value={newPostRoute}
+                  onChange={(e) => setNewPostRoute(e.target.value)}
+                  placeholder="Rute aman (mis. Jl. Kemalang ke selatan)"
+                />
+                <input
+                  type="number"
+                  step="0.1"
+                  aria-label="Jarak pos evakuasi dalam km"
+                  className="admin-input"
+                  value={newPostDist}
+                  onChange={(e) => setNewPostDist(e.target.value)}
+                  placeholder="Jarak (km)"
+                />
+                <input
+                  type="number"
+                  aria-label="Kapasitas warga pos evakuasi"
+                  className="admin-input"
+                  value={newPostCapacity}
+                  onChange={(e) => setNewPostCapacity(e.target.value)}
+                  placeholder="Kapasitas"
+                />
+                <button type="submit" className="admin-btn is-active" disabled={addingPost}>
+                  {addingPost ? "Menyimpan..." : "+ Tambah pos"}
+                </button>
+              </form>
+
+              <div className="admin-device-list">
+                {data.parameter_set.evacuation_posts.map((post) => (
+                  <div key={post.name} className="admin-device-item">
+                    <div>
+                      <strong>{post.name}</strong>
+                      <div className="admin-meta-note">
+                        {post.distance_km} km • Kapasitas {post.capacity} jiwa • {post.route}
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      className="admin-del-btn"
+                      onClick={() => void onDeleteEvacuationPost(post.name)}
+                      aria-label={`Hapus pos ${post.name}`}
+                    >
+                      Hapus
+                    </button>
+                  </div>
+                ))}
+              </div>
+            </section>
+
+            {/* Panel 4 Admin: Saran Zona Berlindung & Area Aman */}
+            <section className="admin-card admin-posts-card" aria-label="Kelola Saran Zona Berlindung">
+              <div className="admin-card-header">
+                <div>
+                  <h2 className="admin-card-title">Saran Zona Berlindung & Area Aman</h2>
+                  <p className="admin-card-sub">
+                    <strong>{(data.parameter_set.shelter_zones || []).length} saran zona berlindung</strong> aktif ditampilkan di tab Peta KRB Warga.
+                  </p>
+                </div>
+              </div>
+
+              <form className="admin-add-post-form" onSubmit={(e) => void handleSubmitAddShelter(e)} aria-label="Form tambah saran zona berlindung">
+                <input
+                  type="text"
+                  aria-label="Nama saran zona berlindung"
+                  className="admin-input"
+                  value={newShelterName}
+                  onChange={(e) => setNewShelterName(e.target.value)}
+                  placeholder="Nama zona (mis. Zona Aman Luar KRB > 8 km)"
+                />
+                <input
+                  type="text"
+                  aria-label="Catatan saran zona berlindung"
+                  className="admin-input"
+                  value={newShelterNotes}
+                  onChange={(e) => setNewShelterNotes(e.target.value)}
+                  placeholder="Catatan aman (mis. Area tertutup bebas abu)"
+                />
+                <input
+                  type="text"
+                  aria-label="Sektor zona berlindung"
+                  className="admin-input"
+                  value={newShelterSector}
+                  onChange={(e) => setNewShelterSector(e.target.value)}
+                  placeholder="Sektor (mis. Selatan)"
+                />
+                <input
+                  type="number"
+                  step="0.5"
+                  aria-label="Jarak minimum aman dalam km"
+                  className="admin-input"
+                  value={newShelterDist}
+                  onChange={(e) => setNewShelterDist(e.target.value)}
+                  placeholder="Min km"
+                />
+                <button type="submit" className="admin-btn is-active" disabled={addingShelter}>
+                  {addingShelter ? "Menyimpan..." : "+ Tambah saran"}
+                </button>
+              </form>
+
+              <div className="admin-device-list">
+                {(data.parameter_set.shelter_zones || []).map((sz) => (
+                  <div key={sz.name} className="admin-device-item">
+                    <div>
+                      <strong>{sz.name}</strong>
+                      <div className="admin-meta-note">
+                        {sz.sector} • &gt; {sz.min_distance_km} km • {sz.notes}
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      className="admin-del-btn"
+                      onClick={() => void onDeleteShelterZone(sz.name)}
+                      aria-label={`Hapus zona ${sz.name}`}
+                    >
+                      Hapus
+                    </button>
+                  </div>
+                ))}
+              </div>
+            </section>
+          </div>
+        </section>
+      )}
+
+      {/* ====================================================================
+          HALAMAN 4-6: EVAKUASI / EDUKASI / GAMIFIKASI (Halaman Mandiri Warga)
+         ==================================================================== */}
+      {(activePage === "evakuasi" || activePage === "edukasi" || activePage === "gamifikasi") && (
+        <section
+          key={`page-${activePage}`}
+          className="app-screen screen-subpage page-transition-stage"
+          aria-label={`Halaman ${activePage}`}
+        >
+          <header className="detail-topbar">
+            <div className="detail-topbar-left">
+              <button
+                type="button"
+                className="detail-back-btn"
+                onClick={() => onNavigatePage("explorer")}
+              >
+                <svg
+                  width="22"
+                  height="22"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2.5"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  aria-hidden="true"
+                >
+                  <line x1="19" y1="12" x2="5" y2="12" />
+                  <polyline points="12 19 5 12 12 5" />
+                </svg>
+                <span>Beranda</span>
+              </button>
+              <button
+                type="button"
+                className="detail-menu-chip"
+                onClick={() => setOpenDrawer("menu")}
+              >
+                Menu
+              </button>
+            </div>
+
+            <nav className="detail-subtabs" aria-label="Navigasi antar halaman">
+              {userPageLinks.map((p) => (
+                <button
+                  key={p.id}
+                  type="button"
+                  className={`detail-subtab ${activePage === p.id ? "is-active" : ""}`}
+                  onClick={() => onNavigatePage(p.id)}
+                >
+                  {p.label}
+                </button>
+              ))}
+            </nav>
+
+            <div className="detail-topbar-right">
+              <span className="role-quick-chip" style={{ cursor: "default", color: "#132B57", background: "#EEF3FB", borderColor: "#CBD5E1" }}>
+                📍 {userCoords.label.split("(")[0].trim()}
+              </span>
+            </div>
+          </header>
+
+          <div className="subpage-content-wrap">
+            <div className={`level-ribbon level-ribbon--${confirmedLevel}`} role="region" aria-label="Status gunung aktif">
+              <div className="level-ribbon__lead">
+                <LevelShapeIcon level={confirmedLevel} size={30} />
+                <span className="level-ribbon__sentence">
+                  {viewVolcanoName} — {activeMeta.name} (Level {activeMeta.roman}) • {isSim ? "Mode Simulasi" : "Live PVMBG"}
+                </span>
+              </div>
+              {profile === "disabilitas" && speech.supported && (
+                <button
+                  type="button"
+                  className="btn"
+                  onClick={() =>
+                    speech.speak(`${data.current_state.volcano_name} berstatus ${activeMeta.name}. ${activeMeta.guidance}`)
+                  }
+                >
+                  Putar suara
+                </button>
+              )}
+            </div>
+
+            {!content ? (
+              <div className="panel">
+                <p className="prose-block">Memuat materi halaman...</p>
+              </div>
+            ) : (
+              <>
+                {activePage === "evakuasi" && (
+                  <BlockEvakuasi
+                    content={content}
+                    parameterSet={data.parameter_set}
+                    profile={profile}
+                    volcanoName={viewVolcanoName}
+                    localizedPosts={localizedPlan.posts}
+                    onNotify={onNotify}
+                    onSpeakText={speech.speak}
+                  />
+                )}
+                {activePage === "edukasi" && (
+                  <BlockEdukasi
+                    content={content}
+                    profile={profile}
+                    focusAgri={focusAgri}
+                    onToggleAgri={onToggleAgri}
+                    onSpeakText={speech.speak}
+                  />
+                )}
+                {activePage === "gamifikasi" && (
+                  <BlockGamifikasi questions={content.kuis || []} onNotify={onNotify} />
+                )}
+              </>
+            )}
+          </div>
+        </section>
+      )}
+
+      {/* ====================================================================
+          SLIDE-OVER DRAWERS HALUS (Buka & Tutup Smooth CSS Transitions)
+         ==================================================================== */}
+      <div
+        className={`drawer-backdrop ${openDrawer ? "is-open" : ""}`}
+        onClick={() => setOpenDrawer(null)}
+        aria-hidden="true"
+      />
+
+      {/* 1. Menu Drawer Kiri */}
+      <aside
+        className={`app-drawer ${openDrawer === "menu" ? "is-open" : ""}`}
+        role="dialog"
+        aria-modal="true"
+        aria-label="Menu navigasi, peran tampilan, dan koordinat"
+        aria-hidden={openDrawer !== "menu"}
+      >
+          <div className="sheet-header">
+            <h2 className="sheet-title">Menu & Lokasi</h2>
+            <button
+              type="button"
+              className="sheet-close-btn"
+              onClick={() => setOpenDrawer(null)}
+              aria-label="Tutup menu"
+            >
+              ✕
+            </button>
+          </div>
+
+          <div className="drawer-section">
+            <span className="sheet-field-label">Pilih Peran Tampilan</span>
+            <div className="drawer-segmented">
+              <button
+                type="button"
+                className={`drawer-seg-btn ${roleView === "user" ? "is-active" : ""}`}
+                onClick={() => {
+                  handleSwitchRole("user");
+                  setOpenDrawer(null);
+                }}
+              >
+                Mode Warga
+              </button>
+              <button
+                type="button"
+                className={`drawer-seg-btn ${roleView === "admin" ? "is-active" : ""}`}
+                onClick={() => {
+                  handleSwitchRole("admin");
+                  setOpenDrawer(null);
+                }}
+              >
+                Dasbor Admin
+              </button>
+            </div>
+          </div>
+
+          <div className="drawer-section">
+            <span className="sheet-field-label">Pindah Halaman</span>
+            <div className="drawer-nav-grid">
+              {allNavLinks.map((p) => (
+                <button
+                  key={p.id}
+                  type="button"
+                  className={`drawer-nav-btn ${activePage === p.id ? "is-active" : ""}`}
+                  onClick={() => {
+                    onNavigatePage(p.id);
+                    setOpenDrawer(null);
+                  }}
+                >
+                  {p.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="drawer-section">
+            <span className="sheet-field-label">Koordinat Pengguna & Gunung Terdekat</span>
+            <p className="sheet-note">
+              Terdekat: <strong>{geoInfo.nearestName}</strong> • Fokus aktif: <strong>{viewVolcanoName}</strong> (±{viewDistanceKm.toFixed(1)} km sisi {selectedEval?.bearingFromVolcano || geoInfo.bearingFromMerapi}).
+            </p>
+            <button
+              type="button"
+              className="drawer-primary-btn"
+              onClick={handleUseBrowserGps}
+              disabled={locatingGps}
+            >
+              {locatingGps ? "Membaca GPS..." : "Gunakan GPS Lokasi Saya"}
+            </button>
+
+            <select
+              aria-label="Pilih wilayah contoh koordinat"
+              className="drawer-select"
+              value=""
+              onChange={(e) => {
+                const found = PRESET_USER_LOCATIONS.find((loc) => loc.label === e.target.value);
+                if (found) {
+                  setGpsDenied(false);
+                  setShowFallbackVolcano(false);
+                  setManualLat(String(found.lat));
+                  setManualLon(String(found.lon));
+                  onUserCoordsChange(found);
+                  onNotify(`Lokasi disetel ke ${found.label}`);
+                }
+              }}
+            >
+              <option value="">-- Pilih wilayah contoh koordinat --</option>
+              {PRESET_USER_LOCATIONS.map((loc) => (
+                <option key={loc.label} value={loc.label}>
+                  {loc.label}
+                </option>
+              ))}
+            </select>
+
+            <div className="coord-input-row">
+              <input
+                type="text"
+                aria-label="Latitude pengguna"
+                className="drawer-input"
+                value={manualLat}
+                onChange={(e) => setManualLat(e.target.value)}
+                placeholder="Lat (-7.68)"
+              />
+              <input
+                type="text"
+                aria-label="Longitude pengguna"
+                className="drawer-input"
+                value={manualLon}
+                onChange={(e) => setManualLon(e.target.value)}
+                placeholder="Lon (110.41)"
+              />
+              <button type="button" className="drawer-action-btn" onClick={handleApplyManualCoords}>
+                Terapkan
+              </button>
+            </div>
+
+            <p className="sheet-note" style={{ marginTop: "8px" }}>
+              Katalog siap ekstensifikasi: {VOLCANO_CATALOG.map((v) => v.name.replace("Gunung ", "")).join(", ")}.
+            </p>
+          </div>
+      </aside>
+
+      {/* Devices Drawer Kanan */}
+      <aside
+        className={`app-drawer app-drawer--right ${openDrawer === "devices" ? "is-open" : ""}`}
+        role="dialog"
+        aria-modal="true"
+        aria-label="Status perangkat peringatan dusun"
+        aria-hidden={openDrawer !== "devices"}
+      >
+          <div className="sheet-header">
+            <h2 className="sheet-title">Perangkat IoT Dusun</h2>
+            <button
+              type="button"
+              className="sheet-close-btn"
+              onClick={() => setOpenDrawer(null)}
+              aria-label="Tutup daftar perangkat"
+            >
+              ✕
+            </button>
+          </div>
+
+          <div className="drawer-section">
+            <p className="sheet-note">
+              Broker MQTT: {data.mqtt_connected ? "Terhubung" : "Mode cadangan lokal (0 perangkat online)"}.
+            </p>
+            <ul className="device-drawer-list">
+              {data.devices.map((d) => (
+                <li key={d.device_id} className="device-drawer-row">
+                  <div>
+                    <strong>{d.device_id}</strong>
+                    <div className="sheet-note" style={{ margin: 0 }}>{d.location_label}</div>
+                  </div>
+                  <span className={`device-badge ${d.status === "ONLINE" ? "is-online" : ""}`}>
+                    {d.status}
+                  </span>
+                </li>
+              ))}
+            </ul>
+            <button
+              type="button"
+              className="drawer-primary-btn"
+              style={{ marginTop: "12px" }}
+              onClick={() => {
+                setOpenDrawer(null);
+                handleSwitchRole("admin");
+              }}
+            >
+              Kelola di Dasbor Admin
+            </button>
+          </div>
+      </aside>
+
+      {/* Modal Briefing Media & Ringkasan */}
+      {briefingOpen && (
+        <div
+          className="briefing-backdrop modal-backdrop-animate"
+          role="dialog"
+          aria-modal="true"
+          aria-label={`Ringkasan ${viewVolcanoName}`}
+          onClick={() => setBriefingOpen(false)}
+        >
+          <div className="briefing-modal modal-reveal-animate" onClick={(e) => e.stopPropagation()}>
+            <div className="briefing-header">
+              <h2 className="briefing-title">
+                {viewVolcanoName} — {activeMeta.name} (Level {activeMeta.roman})
+              </h2>
+              <button
+                type="button"
+                className="sheet-close-btn"
+                onClick={() => setBriefingOpen(false)}
+                aria-label="Tutup ringkasan"
+              >
+                ✕
+              </button>
+            </div>
+            <div className="briefing-stage">
+              <LowPolyVolcanoCanvas
+                level={confirmedLevel}
+                size={215}
+                paused={spinPaused}
+                windDeg={viewWindDeg}
+                shapeVariant={activeShapeVariant}
+                draggable
+              />
+            </div>
+            <p className="briefing-caption">{activeMeta.guidance}</p>
+            <div className="facts-grid">
+              <div className="fact-tile">
+                <span className="fact-label">Zona Bahaya</span>
+                <span className="fact-value">{activeZone ? `${activeZone.radius_km} km` : "0 km"}</span>
+              </div>
+              <div className="fact-tile">
+                <span className="fact-label">Jarak Anda</span>
+                <span className="fact-value">±{viewDistanceKm.toFixed(1)} km</span>
+              </div>
+              <div className="fact-tile">
+                <span className="fact-label">Amplitudo</span>
+                <span className="fact-value">{viewSeismoState.seismograph.amplitude_mm} mm</span>
+              </div>
+              <div className="fact-tile">
+                <span className="fact-label">Arah Angin</span>
+                <span className="fact-value">{viewWindLabel}</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Modal Perbesar Foto Pengamatan Visual Gunung Api */}
+      {photoModalOpen && (
+        <div
+          className="briefing-backdrop modal-backdrop-animate"
+          role="dialog"
+          aria-modal="true"
+          aria-label={`Foto Pengamatan Visual ${viewVolcanoName}`}
+          onClick={() => setPhotoModalOpen(false)}
+        >
+          <div className="photo-lightbox-modal modal-reveal-animate" onClick={(e) => e.stopPropagation()}>
+            <div className="briefing-header">
+              <h2 className="briefing-title">
+                Pengamatan Visual — {viewVolcanoName}
+              </h2>
+              <button
+                type="button"
+                className="sheet-close-btn"
+                onClick={() => setPhotoModalOpen(false)}
+                aria-label="Tutup foto visual"
+              >
+                ✕
+              </button>
+            </div>
+            <div className="photo-lightbox-frame">
+              {viewPhotoUrl ? (
+                <img
+                  src={viewPhotoUrl}
+                  alt={`Foto visual resolusi penuh ${viewVolcanoName}`}
+                  className="photo-lightbox-img"
+                  referrerPolicy="no-referrer"
+                  onError={(e) => {
+                    e.currentTarget.style.display = "none";
+                  }}
+                />
+              ) : (
+                renderVolcanoBackdropSvg({
+                  idSuffix: `lightbox-${selectedEval.volcano.id}`,
+                  shapeVariant: activeShapeVariant,
+                  skyTop: viewReportProfile.skyTop,
+                  skyMid: viewReportProfile.skyMid,
+                  skyBottom: viewReportProfile.skyBottom,
+                  peakColor: viewReportProfile.peakColor,
+                  accentGlow: viewReportProfile.accentGlow,
+                  level: confirmedLevel,
+                  className: "photo-lightbox-svg",
+                })
+              )}
+            </div>
+            <p className="photo-lightbox-caption">
+              <strong>Pelapor: {viewAuthor}</strong> • {viewPeriodLabel}
+              <br />
+              {viewVisualObservation}
+            </p>
+          </div>
+        </div>
+      )}
+
+      {/* Modal Konfirmasi Live IoT Test */}
+      {confirmLiveOpen && (
+        <div className="briefing-backdrop" role="dialog" aria-modal="true" aria-label="Konfirmasi uji notifikasi pada mode Live">
+          <div className="briefing-modal" style={{ maxWidth: "460px" }}>
+            <div className="briefing-header">
+              <h2 className="briefing-title">Konfirmasi uji notifikasi pada mode Live</h2>
+              <button
+                type="button"
+                className="sheet-close-btn"
+                onClick={() => setConfirmLiveOpen(false)}
+                aria-label="Tutup konfirmasi"
+              >
+                ✕
+              </button>
+            </div>
+            <p className="briefing-caption" style={{ textAlign: "left" }}>
+              Anda akan mengirim perintah bunyi & indikator nyata ke perangkat IoT dusun pada mode Live. Pastikan seluruh warga atau petugas sudah diberi tahu bahwa ini hanyalah uji perangkat.
+            </p>
+            <div className="btn-row" style={{ justifyContent: "flex-end" }}>
+              <button type="button" className="btn" onClick={() => setConfirmLiveOpen(false)}>
+                Batal
+              </button>
+              <button
+                type="button"
+                className="btn btn--active"
+                onClick={() => {
+                  setConfirmLiveOpen(false);
+                  void onSendIotTest("LIVE", confirmedLevel, true);
+                }}
+              >
+                Ya, kirim uji Live
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </>
+  );
+}

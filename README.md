@@ -1,1 +1,104 @@
-# Magnovac
+# MAGMA-Bridge — Platform Edukasi & Kesiapsiagaan Erupsi Gunung Api dengan Notifikasi IoT
+
+Aplikasi web dan middleware IoT untuk membantu warga sekitar gunung api memahami status terkini, melakukan latihan evakuasi, mempelajari mitigasi kesehatan dan pertanian/peternakan, serta menerima peringatan melalui perangkat ESP32 berbasis MQTT.
+
+> **Keterangan resmi:** Aplikasi ini adalah alat edukasi dan simulasi. Keputusan evakuasi resmi selalu mengikuti **PVMBG**, **BNPB**, dan **BPBD** setempat.
+
+---
+
+## Arsitektur & Fitur Utama
+- **Sumber Data & Ketahanan (`VolcanoDataSource`):**
+  - `MagmaSource`: mengambil laporan publik terbaru dari portal resmi MAGMA Indonesia (`https://magma.esdm.go.id/v1/gunung-api/laporan`). Jika gagal atau timeout, state terakhir dipertahankan dengan label `"Data terakhir diperbarui X menit lalu"` tanpa memicu alarm palsu.
+  - `ReplaySource`: memutar skenario `normal.json`, `eskalasi_bertahap.json`, dan `darurat.json` dengan kontrol putar/jeda/langkah dan kecepatan `1x`, `10x`, `60x`.
+  - **Anti-alarm palsu:** kenaikan level wajib terbaca konsisten pada 2 siklus berturut-turut; penurunan level memakai histeresis; lonjakan tunggal dicatat sebagai anomali.
+  - **Pemisahan data `LIVE` vs `SIMULATION`:** terpisah pada tingkat basis data dan setiap payload MQTT.
+- **Notifikasi IoT (MQTT + Mosquitto Auth/ACL):**
+  - Topik: `gunung/{id}/notif`, `gunung/{id}/device/{device_id}/status` (retained + LWT `OFFLINE`), `gunung/{id}/device/{device_id}/ack`.
+  - Autentikasi user/password dan pembatasan ACL per topik di `mosquitto/acl`.
+- **Tiga Profil Pengguna (`Anak`, `Dewasa`, `Disabilitas`):**
+  - Profil `Anak` memakai huruf *Andika*, kalimat pendek maksimal ~12 kata, langkah satu per layar.
+  - Profil `Disabilitas` mendukung target sentuh minimum `56 px`, ikon geometris per level, ARIA live region, navigasi keyboard penuh, Web Speech API (`id-ID` dengan jeda & kecepatan), getar (`Vibration API`), dan takarir ringkas video.
+- **Fokus Agri, Simulasi Evakuasi, dan Gamifikasi Opsional:**
+  - Sakelar khusus untuk dampak pertanian/ternak/pompa irigasi, latihan evakuasi berurutan, dan kuis lokal tanpa papan peringkat publik.
+
+---
+
+## Cara Menjalankan
+
+### 1. Dengan Satu Perintah (`docker compose up`)
+1. Salin berkas lingkungan dan isi kredensial MQTT Anda:
+   ```bash
+   cp .env.example .env
+   ```
+2. Jalankan Mosquitto, Backend FastAPI, dan Frontend React/Nginx:
+   ```bash
+   docker compose up --build
+   ```
+3. Buka browser ke `http://localhost:5173`.
+
+### 2. Menjalankan Secara Lokal Tanpa Docker (Mode Pengembangan)
+1. **Backend:**
+   ```bash
+   cd backend
+   python -m venv .venv
+   # Windows: .venv\Scripts\activate | Linux/macOS: source .venv/bin/activate
+   pip install -r requirements.txt
+   uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
+   ```
+2. **Frontend:**
+   ```bash
+   cd frontend
+   npm install
+   npm run dev
+   ```
+3. Buka `http://localhost:5173`.
+
+---
+
+## Cara Mengganti ke Data Live MAGMA PVMBG
+1. Pastikan variabel `MAGMA_BASE_URL=https://magma.esdm.go.id` aktif di `.env`.
+2. Pada bilah kontrol global di dashboard, klik **Live PVMBG**.
+3. Scheduler backend akan memeriksa `https://magma.esdm.go.id/v1/gunung-api/laporan` setiap `LIVE_POLL_SECONDS` detik (default `60`), atau klik **Periksa laporan terbaru sekarang** pada Blok 1.
+4. Untuk mengganti ke API JSON resmi PVMBG di masa depan, cukup ubah implementasi `MagmaSource` di `backend/app/sources/magma.py` tanpa mengubah `RuleEngine` maupun frontend.
+
+---
+
+## Cara Merakit Perangkat ESP32 & Simulasi Tanpa Hardware
+
+### Opsi A: Simulator Perangkat Virtual (Python)
+Jika broker Mosquitto berjalan, jalankan perangkat virtual di terminal baru:
+```bash
+python firmware/virtual_device.py --device-id esp32-dusun-01 --auto-ack
+```
+
+### Opsi B: Simulasi Wokwi / Hardware ESP32
+- Proyek PlatformIO tersedia di `firmware/platformio.ini` dan `firmware/src/main.cpp`.
+- Proyek Wokwi tersedia di `firmware/wokwi/diagram.json` dan `firmware/wokwi/wokwi.toml`.
+- **Pinout:**
+  - `GPIO 16, 17, 18, 19`: LED Level I (Hijau), II (Kuning), III (Oranye), IV (Merah)
+  - `GPIO 2`: LED indikator koneksi MQTT
+  - `GPIO 25`: Driver MOSFET / Relay sirine eksternal
+  - `GPIO 26`: Buzzer PWM lokal
+  - `GPIO 27`: Tombol `ACK` (ke GND, `INPUT_PULLUP`)
+  - `GPIO 14`: Tombol `TEST` lokal (ke GND, `INPUT_PULLUP`)
+- **Peringatan Keselamatan Catu Daya:** Jangan menghubungkan sirine 12V/220V langsung ke pin GPIO 3.3V ESP32. Gunakan modul MOSFET N-channel atau relay berisolasi optocoupler dengan catu daya eksternal terpisah.
+
+---
+
+## Pengujian Otomatis
+- **Backend (`pytest`):**
+  ```bash
+  backend\.venv\Scripts\pytest.exe backend\tests -v
+  ```
+- **Frontend E2E & Aksesibilitas (`Playwright` + `axe-core`):**
+  ```bash
+  cd frontend
+  npx playwright test
+  ```
+
+---
+
+## Batasan yang Diketahui
+- MAGMA Indonesia (`magma.esdm.go.id`) tidak mengekspos REST JSON publik pada `/api/v1/home/vona` (mengembalikan `404`); adapter `MagmaSource` mem-parsing halaman HTML `/v1/gunung-api/laporan` dan dapat terpengaruh bila struktur HTML portal berubah.
+- Angka radius zona bahaya khusus, nama pos pengungsian, rute dusun, dan nomor darurat adalah **contoh data** yang wajib diganti sesuai dokumen BPBD setempat sebelum dipakai di lapangan.
+- Web Speech API (`id-ID`) dan Vibration API bergantung pada dukungan suara bahasa Indonesia pada sistem operasi dan peramban pengguna.

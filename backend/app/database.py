@@ -1,0 +1,195 @@
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+from sqlalchemy import create_engine, text
+from sqlalchemy.orm import Session, sessionmaker
+
+from app.config import get_settings
+from app.models import (
+    AgriThreshold,
+    Base,
+    CurrentStateRow,
+    DataMode,
+    DeviceRow,
+    EvacuationPost,
+    HazardZone,
+    ParameterSet,
+    ParameterSetRow,
+    ShelterSuggestion,
+    SystemSettingRow,
+    utc_now,
+)
+
+settings = get_settings()
+
+# Ensure parent directory exists for SQLite files
+if settings.database_url.startswith("sqlite:///"):
+    db_rel = settings.database_url.replace("sqlite:///", "", 1)
+    db_path = Path(db_rel)
+    if db_path.parent and str(db_path.parent) != ".":
+        db_path.parent.mkdir(parents=True, exist_ok=True)
+
+engine = create_engine(
+    settings.database_url,
+    connect_args={"check_same_thread": False} if settings.database_url.startswith("sqlite") else {},
+    echo=False,
+)
+SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
+
+
+def default_parameter_set(volcano_id: str = "merapi") -> ParameterSet:
+    return ParameterSet(
+        id=f"{volcano_id}-default",
+        volcano_id=volcano_id,
+        volcano_name="Gunung Merapi",
+        region="DI Yogyakarta & Jawa Tengah (contoh data)",
+        level=1,
+        level_label="Normal",
+        hazard_zones=[
+            HazardZone(
+                level=1,
+                radius_km=0.0,
+                sectors="Kawah puncak",
+                recommendation="Aktivitas normal. Tetap ikuti informasi resmi PVMBG dan BPBD setempat.",
+            ),
+            HazardZone(
+                level=2,
+                radius_km=3.0,
+                sectors="Puncak dan hulu sungai (contoh data)",
+                recommendation="Warga menjauhi radius 3 km dari puncak.",
+            ),
+            HazardZone(
+                level=3,
+                radius_km=5.0,
+                sectors="Sektor selatan dan barat daya (contoh data)",
+                recommendation="Siapkan tas siaga, amankan kelompok rentan dan ternak.",
+            ),
+            HazardZone(
+                level=4,
+                radius_km=7.0,
+                sectors="Sektor selatan, barat daya, dan tenggara (contoh data)",
+                recommendation="Segera evakuasi ke titik kumpul resmi BPBD setempat.",
+            ),
+        ],
+        evacuation_posts=[
+            EvacuationPost(
+                name="Balai Desa Glagaharjo (contoh data)",
+                distance_km=8.5,
+                route="Jalan Raya Cangkringan ke selatan (contoh data)",
+                capacity=450,
+            ),
+            EvacuationPost(
+                name="Lapangan Wukirsari (contoh data)",
+                distance_km=10.2,
+                route="Jalur evakuasi utama Cangkringan (contoh data)",
+                capacity=800,
+            ),
+        ],
+        shelter_zones=[
+            ShelterSuggestion(
+                name="Zona Aman Luar KRB (> 8 km)",
+                sector="Selatan, Barat Daya, & Tenggara",
+                min_distance_km=8.0,
+                notes="Area aman dari guguran lava & awan panas langsung.",
+            ),
+            ShelterSuggestion(
+                name="Ruang Tertutup Tahan Abu",
+                sector="Sleman Timur & Klaten Luar KRB",
+                min_distance_km=10.0,
+                notes="Pilih gedung berventilasi tertutup jika terjadi hujan abu terbawa angin.",
+            ),
+        ],
+        wind_direction_deg=135,
+        wind_direction_label="Tenggara",
+        ash_dispersion_sectors=["Belum ada sebaran abu"],
+        agri_thresholds=AgriThreshold(ash_mm=0.0, water_turbidity_risk="Rendah", warning_active=False),
+    )
+
+
+def init_db() -> None:
+    Base.metadata.create_all(bind=engine)
+    # Pastikan kolom seismograph_json tersedia pada database yang sudah ada
+    with engine.begin() as conn:
+        cols = [row[1] for row in conn.execute(text("PRAGMA table_info(current_states)")).fetchall()]
+        if "seismograph_json" not in cols:
+            conn.execute(text("ALTER TABLE current_states ADD COLUMN seismograph_json TEXT"))
+    now = utc_now()
+    with SessionLocal() as db:
+        if not db.query(SystemSettingRow).filter(SystemSettingRow.key == "active_mode").first():
+            db.add(SystemSettingRow(key="active_mode", value=DataMode.SIMULATION.value, updated_at=now))
+
+        base_param = default_parameter_set(settings.default_volcano_id)
+        for mode in (DataMode.LIVE.value, DataMode.SIMULATION.value):
+            has_param = (
+                db.query(ParameterSetRow)
+                .filter(ParameterSetRow.volcano_id == base_param.volcano_id, ParameterSetRow.mode == mode)
+                .first()
+            )
+            if not has_param:
+                db.add(
+                    ParameterSetRow(
+                        volcano_id=base_param.volcano_id,
+                        mode=mode,
+                        payload_json=base_param.model_dump_json(),
+                        updated_at=now,
+                    )
+                )
+
+            has_state = (
+                db.query(CurrentStateRow)
+                .filter(CurrentStateRow.volcano_id == base_param.volcano_id, CurrentStateRow.mode == mode)
+                .first()
+            )
+            if not has_state:
+                db.add(
+                    CurrentStateRow(
+                        volcano_id=base_param.volcano_id,
+                        volcano_name=base_param.volcano_name,
+                        mode=mode,
+                        report_id=f"{mode}-INIT-001",
+                        confirmed_level=1,
+                        pending_level=None,
+                        pending_streak=0,
+                        previous_level=None,
+                        level_delta=0,
+                        observed_at=now,
+                        fetched_at=now,
+                        is_stale=False,
+                        fetch_error=None,
+                        activity_summary="Pemantauan awal aktif. Menunggu pembaruan laporan sumber.",
+                        wind_status="Angin tenang menuju tenggara.",
+                        ash_impact_status="Tidak ada hujan abu teramati.",
+                        iot_trigger_active=False,
+                        agri_warning_active=False,
+                        anomaly_flag=False,
+                        updated_at=now,
+                    )
+                )
+
+        default_devices = [
+            ("esp32-dusun-01", "Pos Dusun Kaliadem (contoh data)"),
+            ("esp32-dusun-02", "Pos Dusun Petung (contoh data)"),
+        ]
+        for dev_id, label in default_devices:
+            if not db.query(DeviceRow).filter(DeviceRow.device_id == dev_id).first():
+                db.add(
+                    DeviceRow(
+                        device_id=dev_id,
+                        volcano_id=settings.default_volcano_id,
+                        location_label=label,
+                        status="OFFLINE",
+                        last_mode=DataMode.SIMULATION.value,
+                        last_level=1,
+                    )
+                )
+        db.commit()
+
+
+def get_db():
+    db: Session = SessionLocal()
+    try:
+        yield db
+    finally:
+        db.close()

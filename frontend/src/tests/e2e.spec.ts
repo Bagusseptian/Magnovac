@@ -1,0 +1,373 @@
+import { expect, test } from "@playwright/test";
+import AxeBuilder from "@axe-core/playwright";
+
+const SCREENSHOT_DIR = "../docs/screenshots";
+
+test.describe("MAGMA-Bridge Mode Warga, Dasbor Admin, & Animasi Vulkanik", () => {
+  test("Alur lengkap Mode Warga vs Dasbor Admin, font tanpa TNR, abu vulkanik bergerak, multi-halaman I-IV, dan audit axe-core", async ({
+    page,
+  }) => {
+    test.setTimeout(90_000);
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.goto("/");
+
+    // 1. Skip-link keyboard navigation
+    await page.keyboard.press("Tab");
+    await expect(page.locator(".skip-link")).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect(page.locator("#main-content")).toBeFocused();
+
+    // Verifikasi font body bukan Times New Roman
+    const bodyFont = await page.evaluate(() => getComputedStyle(document.body).fontFamily);
+    expect(bodyFont.toLowerCase()).not.toContain("times new roman");
+
+    // 2. Buka Menu Drawer (☰) -> tunggu transisi slide selesai -> uji Menu Drawer & pilih Cangkringan
+    await page.getByRole("button", { name: /Buka menu navigasi/i }).click();
+    await page.waitForTimeout(420);
+    const drawerAxe = await new AxeBuilder({ page }).analyze();
+    expect(
+      drawerAxe.violations.filter((v) => v.impact === "serious" || v.impact === "critical")
+    ).toEqual([]);
+    await page.screenshot({ path: `${SCREENSHOT_DIR}/desktop-menu-drawer.png` });
+
+    await page
+      .getByLabel("Pilih wilayah contoh koordinat")
+      .selectOption("Desa Tegalmulyo, Kemalang, Klaten (Kaki Merapi)");
+
+    // Beralih ke Dasbor Admin untuk menyetel Mode Simulasi ke Level I
+    await page.getByRole("dialog").getByRole("button", { name: "Dasbor Admin", exact: true }).click();
+    await expect(page.locator(".admin-badge-pill")).toContainText("Dasbor Admin Posko");
+    await page.getByRole("button", { name: "Simulasi", exact: true }).click();
+    await page.getByLabel("Skenario Uji Coba").selectOption("eskalasi_bertahap");
+    await page.getByRole("button", { name: "Ulang dari awal" }).click();
+
+    // Verifikasi Admin dapat melihat status perangkat dusun, menambah & menghapus perangkat serta menambah & menghapus Pos Evakuasi
+    await expect(page.locator(".screen-admin")).toContainText("perangkat dusun aktif");
+    const uniqueDevId = `esp32-test-${Date.now().toString().slice(-4)}`;
+    await page.getByLabel("ID perangkat dusun baru").fill(uniqueDevId);
+    await page.getByLabel("Lokasi dusun perangkat").fill("Dusun Tegalmulyo, Kemalang");
+    await page.getByRole("button", { name: "+ Tambah perangkat" }).click();
+    await expect(page.locator(".admin-device-list").first()).toContainText(uniqueDevId);
+
+    const uniquePosName = `Pos Uji ${Date.now().toString().slice(-4)}`;
+    await page.getByLabel("Nama pos evakuasi baru").fill(uniquePosName);
+    await page.getByLabel("Rute evakuasi menuju pos").fill("Jalur aman selatan Kemalang");
+    await page.getByRole("button", { name: "+ Tambah pos" }).click();
+    await expect(page.locator(".admin-posts-card").first()).toContainText(uniquePosName);
+
+    const uniqueShelterName = `Zona Aman ${Date.now().toString().slice(-4)}`;
+    await page.getByLabel("Nama saran zona berlindung").fill(uniqueShelterName);
+    await page.getByLabel("Catatan saran zona berlindung").fill("Area aman bebas abu di selatan");
+    await page.getByLabel("Sektor zona berlindung").fill("Selatan");
+    await page.getByRole("button", { name: "+ Tambah saran" }).click();
+    await expect(page.locator("body")).toContainText(uniqueShelterName);
+    await page.screenshot({ path: `${SCREENSHOT_DIR}/desktop-admin-panel.png` });
+
+    // Hapus kembali perangkat, pos uji & zona berlindung agar data tetap bersih
+    await page.getByRole("button", { name: `Hapus perangkat ${uniqueDevId}` }).click();
+    await expect(page.locator(".admin-device-list").first()).not.toContainText(uniqueDevId);
+    await page.getByRole("button", { name: `Hapus pos ${uniquePosName}` }).click();
+    await expect(page.locator(".admin-posts-card").first()).not.toContainText(uniquePosName);
+    await page.getByRole("button", { name: `Hapus zona ${uniqueShelterName}` }).click();
+    await expect(page.locator("body")).not.toContainText(uniqueShelterName);
+
+    // Kembali ke Mode Warga (Beranda)
+    await page.getByRole("button", { name: "Lihat Tampilan Warga" }).click();
+
+    // Verifikasi Beranda Warga pada Desa Tegalmulyo (Kaki Merapi): otomatis HANYA 1 gunung (Merapi) + tidak ada titik dekoratif atau Arah Puncak ambigu
+    await expect(page.locator("h1")).toContainText("Gunung Merapi");
+    await expect(page.locator(".context-location-line")).toContainText("Desa Tegalmulyo, Kemalang, Klaten · 1 gunung dalam radius dampak");
+    await expect(page.locator(".hero-white-card .slide-planet-name")).toContainText("Gunung Merapi");
+    await expect(page.locator(".hero-white-card")).toContainText("Posisi dari Puncak");
+    await expect(page.locator(".hero-white-card")).not.toContainText("Arah Puncak");
+    await expect(page.locator(".title-accent-dot")).toHaveCount(0);
+    await expect(page.locator(".space-sky-decor")).toHaveCount(0);
+    await expect(page.locator(".proximity-track-box")).toContainText("Di dalam KRB");
+    await expect(page.locator(".multi-volcano-carousel")).toHaveCount(0);
+    await expect(page.locator(".screen-explorer .friends-trigger")).toHaveCount(0);
+    await expect(page.locator("body")).not.toContainText("Curen");
+    await expect(page.getByRole("button", { name: "Level sebelumnya" })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Level berikutnya" })).toHaveCount(0);
+    await expect(page.locator(".site-footer")).toContainText("PVMBG, BNPB, dan BPBD setempat");
+
+    // Verifikasi animasi Gunung Merapi & abu vulkanik bergerak nyata antar frame
+    const canvasLocator = page.locator(".single-volcano-hero-stage canvas, .multi-volcano-carousel canvas").first();
+    const frameA = await canvasLocator.evaluate((el) => (el as HTMLCanvasElement).toDataURL());
+    await page.waitForTimeout(320);
+    const frameB = await canvasLocator.evaluate((el) => (el as HTMLCanvasElement).toDataURL());
+    expect(frameA).not.toBe(frameB);
+
+    // Uji Lokasi Kota Magelang -> otomatis 3 gunung terdampak (Sumbing, Merapi, Sindoro) + Radar Jarak + Carousel
+    await page.locator(".context-location-line").click();
+    await page.waitForTimeout(420);
+    await page
+      .getByLabel("Pilih wilayah contoh koordinat")
+      .selectOption("Kota Magelang (Dekat Sumbing, Merapi, Sindoro)");
+    await page.getByRole("button", { name: "Tutup menu" }).click();
+    await page.waitForTimeout(420);
+
+    await expect(page.locator(".context-location-line")).toContainText("3 gunung dalam radius dampak");
+    await expect(page.locator(".screen-explorer .osm-radar-shell")).toHaveCount(0);
+    await expect(page.locator(".screen-explorer .multi-wind-selector-bar")).toHaveCount(0);
+    await expect(page.locator(".multi-volcano-carousel .volcano-slide")).toHaveCount(3);
+    await page.screenshot({ path: `${SCREENSHOT_DIR}/desktop-magelang-3gunung.png` });
+
+    // Klik kartu Gunung Merapi di carousel -> carousel bertransisi halus ke Gunung Merapi
+    await page.locator(".multi-volcano-carousel .volcano-slide").filter({ hasText: "Gunung Merapi" }).click();
+    await page.waitForTimeout(560);
+    await expect(page.locator(".volcano-slide.is-active .slide-planet-name")).toContainText("Gunung Merapi");
+
+    // Uji tampilan HP 360px pada mode 3 gunung (1 utama + 2 mengintip) tanpa overflow horizontal
+    await page.setViewportSize({ width: 360, height: 800 });
+    await page.waitForTimeout(300);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
+    await page.screenshot({ path: `${SCREENSHOT_DIR}/mobile-360-magelang.png` });
+    await page.setViewportSize({ width: 1280, height: 800 });
+
+    // Uji Empty UI state (Jakarta, di luar radius dampak) lalu kembali ke Tegalmulyo
+    await page.locator(".context-location-line").click();
+    await page.waitForTimeout(420);
+    await page
+      .getByLabel("Pilih wilayah contoh koordinat")
+      .selectOption("Jakarta (±430 km — Luar radius gunung)");
+    await page.getByRole("button", { name: "Tutup menu" }).click();
+    await page.waitForTimeout(420);
+    await expect(page.locator(".context-location-line")).toContainText("0 gunung dalam radius dampak");
+    await expect(page.locator(".empty-volcano-card")).toContainText("Wilayah Anda Relatif Aman");
+
+    // Uji Lokasi Bandung / Lembang -> otomatis fokus Gunung Tangkuban Parahu di Beranda, Laporan, Seismograf, dan Peta KRB pada layar lebar 1600x920
+    await page.setViewportSize({ width: 1600, height: 920 });
+    await page.getByRole("button", { name: /Ubah Lokasi/i }).click();
+    await page.waitForTimeout(420);
+    await page
+      .getByLabel("Pilih wilayah contoh koordinat")
+      .selectOption("Bandung / Lembang (±13 km selatan Tangkuban Parahu)");
+    await page.getByRole("button", { name: "Tutup menu" }).click();
+    await page.waitForTimeout(420);
+
+    await expect(page.locator("h1")).toContainText("Gunung Tangkuban Parahu");
+    await expect(page.locator(".screen-explorer")).toHaveAttribute("data-volcano-level", "1");
+    await page.locator(".slide-cta-btn").click();
+    await page.waitForTimeout(540);
+    await expect(page.locator(".detail-title")).toContainText("Gunung Tangkuban Parahu");
+
+    await page.getByRole("tab", { name: "Laporan" }).click();
+    await page.waitForTimeout(900);
+    await expect(page.locator(".magma-report-card")).toContainText("Laporan Gunung Tangkuban Parahu");
+    await expect(page.locator(".magma-report-card")).toContainText("2084 mdpl");
+    await page.screenshot({ path: `${SCREENSHOT_DIR}/desktop-wide-tangkuban-laporan.png` });
+
+    await page.getByRole("tab", { name: "Seismograf" }).click();
+    await page.waitForTimeout(420);
+    await expect(page.locator("body")).toContainText("Pembacaan seismograf — Gunung Tangkuban Parahu");
+    await expect(page.locator("body")).toContainText("Erupsi, Guguran Lava & VONA — Gunung Tangkuban Parahu");
+    await page.screenshot({ path: `${SCREENSHOT_DIR}/desktop-wide-tangkuban-seismograf.png` });
+
+    await page.getByRole("tab", { name: "Peta KRB" }).click();
+    await page.waitForTimeout(420);
+    await expect(page.locator("body")).toContainText("Alun-Alun Lembang");
+    await page.screenshot({ path: `${SCREENSHOT_DIR}/desktop-wide-tangkuban-krb.png` });
+
+    await page.getByRole("button", { name: "Kembali" }).click();
+    await page.waitForTimeout(450);
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.locator(".context-location-line").click();
+    await page.waitForTimeout(420);
+    await page
+      .getByLabel("Pilih wilayah contoh koordinat")
+      .selectOption("Desa Tegalmulyo, Kemalang, Klaten (Kaki Merapi)");
+    await page.getByRole("button", { name: "Tutup menu" }).click();
+    await page.waitForTimeout(420);
+
+    // 3. Verifikasi drawer Profil & Tampilan serta tombol membingungkan Mode Agri sudah dihapus dari Beranda + tanpa panel samping tambahan + audit axe-core
+    await expect(page.locator(".avatar-btn")).toHaveCount(0);
+    await expect(page.getByRole("button", { name: /Mode Agri:/i })).toHaveCount(0);
+    await expect(page.locator(".hero-citizen-guide-card")).toHaveCount(0);
+    await expect(page.locator(".screen-explorer .hero-wind-live-widget")).toHaveCount(0);
+    await expect(page.locator(".screen-explorer .hero-map-shortcut-btn")).toHaveCount(0);
+    await expect(page.locator(".explorer-wind-streams")).toHaveCount(1);
+
+    const homeAxe = await new AxeBuilder({ page }).analyze();
+    expect(
+      homeAxe.violations.filter((v) => v.impact === "serious" || v.impact === "critical")
+    ).toEqual([]);
+    await page.screenshot({
+      path: `${SCREENSHOT_DIR}/desktop-dewasa-l1.png`,
+      fullPage: false,
+    });
+
+    // 4. Dari Dasbor Admin, naikkan simulasi ke Level II, III, IV lalu inspeksi halaman Detail Warga
+    await page.getByRole("button", { name: "Dasbor Admin", exact: true }).click();
+    await page.getByRole("button", { name: "Langkah berikutnya" }).click();
+    await page.getByRole("button", { name: "Langkah berikutnya" }).click(); // Level II
+    await page.getByRole("button", { name: "Lihat Tampilan Warga" }).click();
+    await page.locator(".slide-cta-btn").click();
+    await page.waitForTimeout(540);
+    await expect(page.locator(".detail-title")).toContainText("Waspada");
+    await page.screenshot({ path: `${SCREENSHOT_DIR}/desktop-level2.png` });
+
+    // Naik ke Level III (Siaga)
+    await page.getByRole("button", { name: "Buka menu dan koordinat" }).click();
+    await page.getByRole("dialog").getByRole("button", { name: "Dasbor Admin", exact: true }).click();
+    await page.getByRole("button", { name: "Langkah berikutnya" }).click();
+    await page.getByRole("button", { name: "Langkah berikutnya" }).click(); // Level III
+    await page.getByRole("button", { name: "Lihat Tampilan Warga" }).click();
+    await page.locator(".slide-cta-btn").click();
+    await page.getByRole("tab", { name: "Laporan" }).click();
+    await page.waitForTimeout(480);
+    await expect(page.locator("body")).toContainText("Laporan Gunung Merapi");
+    await expect(page.locator("body")).toContainText("Pengamatan Visual");
+    await expect(page.locator(".magma-author-name")).not.toContainText("Tweet");
+    await expect(page.locator(".magma-author-name")).not.toContainText("Gunung Api");
+    await expect(page.locator("body")).toContainText("Gunung dalam Radius Dampak");
+    await page.getByRole("button", { name: /Perbesar foto pengamatan visual/i }).click();
+    await expect(page.getByRole("dialog", { name: /Foto Pengamatan Visual/i })).toBeVisible();
+    await page.getByRole("button", { name: "Tutup foto visual" }).click();
+    await page.screenshot({ path: `${SCREENSHOT_DIR}/desktop-laporan-magma.png` });
+
+    await page.getByRole("tab", { name: "Seismograf" }).click();
+    await expect(page.locator("body")).toContainText("Pembacaan seismograf");
+    await expect(page.locator("body")).toContainText("Grafik Kegempaan");
+    await expect(page.locator(".stacked-svg-wrap")).toBeVisible();
+    await expect(page.locator("body")).toContainText("Tektonik Jauh");
+    await expect(page.locator("body")).toContainText("VONA ORANGE");
+    await expect(page.locator("body")).toContainText("Klimatologi & Laju Angin");
+    await page.waitForTimeout(420);
+    await page.screenshot({ path: `${SCREENSHOT_DIR}/desktop-level3.png` });
+
+    await page.getByRole("tab", { name: "Peta KRB" }).click();
+    await expect(page.locator("body")).toContainText("Zona KRB dan rute evakuasi");
+    await expect(page.locator(".screen-detail .osm-radar-shell .osm-map-canvas.leaflet-container")).toBeVisible();
+    await expect(page.locator(".screen-detail .shelter-advice-box")).toContainText("Saran Zona Berlindung");
+    await expect(page.locator(".screen-detail")).not.toContainText("OpenStreetMap");
+    await expect(page.locator(".screen-detail")).not.toContainText("Google Maps");
+    await expect(page.locator("body")).toContainText("Posisi Anda");
+    await page.waitForTimeout(450);
+    await expect(page.locator(".screen-detail")).toContainText("Pos Pengungsian Dompol, Kemalang");
+    await page.screenshot({ path: `${SCREENSHOT_DIR}/desktop-peta-krb.png` });
+
+    // Naik ke Level IV (Awas) & uji Mode LIVE di Dasbor Admin
+    await page.getByRole("button", { name: "Buka menu dan koordinat" }).click();
+    await page.waitForTimeout(360);
+    await page.getByRole("dialog").getByRole("button", { name: "Dasbor Admin", exact: true }).click();
+    await page.waitForTimeout(260);
+    await page.getByRole("button", { name: "Simulasi", exact: true }).click();
+    await page.getByRole("button", { name: "Langkah berikutnya" }).click();
+    await page.getByRole("button", { name: "Langkah berikutnya" }).click(); // Level IV
+
+    // Uji Mode LIVE (konfirmasi dialog uji notifikasi + ketahanan fetch gagal is_stale)
+    await page.getByRole("button", { name: "Live PVMBG", exact: true }).click();
+    await page.getByRole("button", { name: "Uji notifikasi" }).click();
+    await expect(page.getByRole("dialog")).toContainText("Konfirmasi uji notifikasi pada mode Live");
+    await page.getByRole("button", { name: "Batal" }).click();
+
+    await page.route("**/api/live/poll", async (route) => {
+      const currRes = await page.request.get("/api/dashboard?mode=LIVE");
+      const json = await currRes.json();
+      json.current_state.is_stale = true;
+      json.current_state.stale_minutes = 7;
+      json.current_state.fetch_error = "Koneksi ke portal MAGMA PVMBG melewati batas waktu.";
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify(json),
+      });
+    });
+    await page.getByRole("button", { name: "Periksa laporan terbaru sekarang" }).click();
+    await expect(page.locator("body")).toContainText("Data terakhir diperbarui 7 menit lalu");
+    await page.unroute("**/api/live/poll");
+
+    // Kembalikan Mode Simulasi & tampilkan Beranda Warga pada Level IV Awas
+    await page.getByRole("button", { name: "Simulasi", exact: true }).click();
+    await page.getByRole("button", { name: "Lihat Tampilan Warga" }).click();
+
+    // Verifikasi saat di Kota Magelang (Level IV Merapi vs Level I Sumbing), tema Beranda ikut berubah sesuai gunung yang dilihat
+    await page.locator(".context-location-line").click();
+    await page.waitForTimeout(360);
+    await page
+      .getByLabel("Pilih wilayah contoh koordinat")
+      .selectOption("Kota Magelang (Dekat Sumbing, Merapi, Sindoro)");
+    await page.getByRole("button", { name: "Tutup menu" }).click();
+    await page.waitForTimeout(420);
+
+    await page.locator(".multi-volcano-carousel .volcano-slide").filter({ hasText: "Gunung Sumbing" }).click();
+    await page.waitForTimeout(420);
+    await expect(page.locator(".screen-explorer")).toHaveAttribute("data-volcano-level", "1");
+
+    // Cek Detail & Laporan/Seismograf/Peta KRB untuk Gunung Sumbing di Kota Magelang
+    await page.locator(".slide-cta-btn").click();
+    await page.waitForTimeout(540);
+    await expect(page.locator(".detail-orbit-decor")).toHaveCount(0);
+    await expect(page.locator(".detail-dot")).toHaveCount(0);
+    await page.getByRole("tab", { name: "Laporan" }).click();
+    await page.waitForTimeout(420);
+    await expect(page.locator(".magma-report-card")).toContainText("Laporan Gunung Sumbing");
+    await expect(page.locator(".magma-report-card")).toContainText("Sunarno, Pos Pengamatan G. Sumbing");
+    await expect(page.locator(".magma-report-card")).toContainText("3371 mdpl");
+    await page.screenshot({ path: `${SCREENSHOT_DIR}/desktop-laporan-sumbing.png` });
+
+    await page.getByRole("tab", { name: "Seismograf" }).click();
+    await page.waitForTimeout(420);
+    await expect(page.locator("body")).toContainText("Erupsi, Guguran Lava & VONA — Gunung Sumbing");
+
+    await page.getByRole("tab", { name: "Peta KRB" }).click();
+    await page.waitForTimeout(420);
+    await expect(page.locator("body")).toContainText("GOR Samapta Kota Magelang");
+    await expect(page.locator("body")).toContainText("Wilayah Magelang Aman dari KRB Langsung");
+    await expect(page.locator(".hazard-row-active")).toContainText("Level 1 • Aktif");
+    await page.screenshot({ path: `${SCREENSHOT_DIR}/desktop-magelang-peta-krb.png` });
+
+    // Kembali ke Merapi & Desa Tegalmulyo untuk verifikasi Level IV Awas + screenshot Detail
+    await page.getByRole("button", { name: "Kembali" }).click();
+    await page.waitForTimeout(450);
+    await page.locator(".context-location-line").click();
+    await page.waitForTimeout(360);
+    await page
+      .getByLabel("Pilih wilayah contoh koordinat")
+      .selectOption("Desa Tegalmulyo, Kemalang, Klaten (Kaki Merapi)");
+    await page.getByRole("button", { name: "Tutup menu" }).click();
+    await page.waitForTimeout(420);
+    await expect(page.locator(".screen-explorer")).toHaveAttribute("data-volcano-level", "4");
+
+    await page.locator(".slide-cta-btn").click();
+    await page.waitForTimeout(540);
+    await expect(page.locator(".detail-title")).toContainText("Awas");
+    await expect(page.locator(".detail-orbit-decor")).toHaveCount(0);
+    await expect(page.locator(".detail-dot")).toHaveCount(0);
+    await page.screenshot({ path: `${SCREENSHOT_DIR}/desktop-level4.png` });
+
+    // Uji halaman mandiri Evakuasi, Edukasi (Agri), Gamifikasi
+    await page.getByRole("button", { name: "Kembali" }).click();
+    await page.waitForTimeout(540);
+    await page.getByRole("button", { name: "Simulasi evakuasi" }).click();
+    await page.getByRole("button", { name: "Mulai latihan" }).click();
+    await expect(page.locator(".toast-bar")).toContainText("Latihan dimulai");
+
+    await page.getByRole("button", { name: "Edukasi & mitigasi" }).click();
+    await expect(page.locator("body")).toContainText("Fokus pertanian dan peternakan");
+
+    await page.getByRole("button", { name: "Gamifikasi" }).click();
+    await expect(page.locator("body")).toContainText("Tantangan kesiapsiagaan");
+
+    // 5. Uji tampilan HP (360x800) Screen 1 & Screen 2 tanpa overflow
+    await page.getByRole("button", { name: "Beranda" }).first().click();
+    await page.setViewportSize({ width: 360, height: 800 });
+    await page.waitForTimeout(300);
+    const homeScrollW = await page.evaluate(() => document.documentElement.scrollWidth);
+    const homeScrollH = await page.evaluate(() => document.documentElement.scrollHeight);
+    expect(homeScrollW).toBeLessThanOrEqual(360);
+    expect(homeScrollH).toBeLessThanOrEqual(1050);
+    await page.screenshot({ path: `${SCREENSHOT_DIR}/mobile-360-dewasa.png` });
+
+    await page.locator(".slide-cta-btn").click();
+    await page.waitForTimeout(540);
+    const detailScrollW = await page.evaluate(() => document.documentElement.scrollWidth);
+    expect(detailScrollW).toBeLessThanOrEqual(360);
+    await page.screenshot({ path: `${SCREENSHOT_DIR}/mobile-360-detail.png` });
+
+    const detailAxe = await new AxeBuilder({ page }).analyze();
+    expect(
+      detailAxe.violations.filter((v) => v.impact === "serious" || v.impact === "critical")
+    ).toEqual([]);
+  });
+});

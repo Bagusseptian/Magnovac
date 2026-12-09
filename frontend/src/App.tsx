@@ -1,0 +1,428 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import type {
+  ContentBundle,
+  DashboardPayload,
+  DataMode,
+  ScenarioSummary,
+  UserProfile,
+} from "./types";
+import { useSpeech } from "./hooks/useSpeech";
+import {
+  ObservatoryPages,
+  type AppPage,
+  type DetailTab,
+} from "./components/ObservatoryPages";
+import {
+  evaluateImpactVolcanoes,
+  PRESET_USER_LOCATIONS,
+  type Coordinates,
+} from "./utils/volcanoGeo";
+
+const API_BASE = "";
+
+export default function App() {
+  const [dashboard, setDashboard] = useState<DashboardPayload | null>(null);
+  const [content, setContent] = useState<ContentBundle | null>(null);
+  const [scenarios, setScenarios] = useState<ScenarioSummary[]>([]);
+  const [profile, setProfile] = useState<UserProfile>("dewasa");
+  const [activePage, setActivePage] = useState<AppPage>("explorer");
+  const [detailTab, setDetailTab] = useState<DetailTab>("ringkasan");
+  const [focusAgri, setFocusAgri] = useState(true);
+  const [evacuationSimOn, setEvacuationSimOn] = useState(true);
+  const [gamificationOn, setGamificationOn] = useState(true);
+  const [spinPaused, setSpinPaused] = useState(false);
+  const [userCoords, setUserCoords] = useState<Coordinates>(PRESET_USER_LOCATIONS[0]);
+  const [toast, setToast] = useState<string | null>(null);
+  const [liveAnnouncement, setLiveAnnouncement] = useState("");
+  const prevLevelRef = useRef<number | null>(null);
+  const speech = useSpeech();
+
+  const geoInfo = useMemo(() => {
+    const merapiLvl = dashboard?.current_state.confirmed_level ?? 3;
+    const merapiWind = dashboard?.parameter_set.wind_direction_deg ?? 0;
+    const res = evaluateImpactVolcanoes(userCoords, merapiLvl, merapiWind);
+    return {
+      nearestName: res.closestFallback.volcano.name,
+      merapiDistanceKm: res.merapiEval.distanceKm,
+      bearingFromMerapi: res.merapiEval.bearingFromVolcano,
+      impactVolcanoes: res.impactVolcanoes,
+      closestFallback: res.closestFallback,
+    };
+  }, [userCoords, dashboard]);
+
+  useEffect(() => {
+    document.documentElement.setAttribute("data-profile", profile);
+  }, [profile]);
+
+  const showToast = useCallback((msg: string) => {
+    setToast(msg);
+    setTimeout(() => {
+      setToast((curr) => (curr === msg ? null : curr));
+    }, 3200);
+  }, []);
+
+  const loadContent = useCallback(async (selectedProfile: UserProfile) => {
+    const res = await fetch(`${API_BASE}/api/content?profile=${selectedProfile}`);
+    if (res.ok) {
+      setContent((await res.json()) as ContentBundle);
+    }
+  }, []);
+
+  const loadInitial = useCallback(async () => {
+    const [dashRes, scRes] = await Promise.all([
+      fetch(`${API_BASE}/api/dashboard`),
+      fetch(`${API_BASE}/api/replay/scenarios`),
+    ]);
+    if (dashRes.ok) {
+      setDashboard((await dashRes.json()) as DashboardPayload);
+    }
+    if (scRes.ok) {
+      const json = (await scRes.json()) as ScenarioSummary[];
+      setScenarios(Array.isArray(json) ? json : []);
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadInitial();
+  }, [loadInitial]);
+
+  // Bila izin GPS browser sudah diberikan sebelumnya, otomatis posisikan aplikasi pada lokasi pengguna
+  useEffect(() => {
+    if (typeof navigator === "undefined" || !("geolocation" in navigator)) return;
+    const permApi = (navigator as Navigator & { permissions?: Permissions }).permissions;
+    if (!permApi || typeof permApi.query !== "function") return;
+
+    let cancelled = false;
+    permApi
+      .query({ name: "geolocation" })
+      .then((status) => {
+        if (cancelled || status.state !== "granted") return;
+        navigator.geolocation.getCurrentPosition(
+          (pos) => {
+            if (cancelled) return;
+            const lat = Number(pos.coords.latitude.toFixed(4));
+            const lon = Number(pos.coords.longitude.toFixed(4));
+            setUserCoords({ lat, lon, label: `Lokasi GPS (${lat}, ${lon})` });
+          },
+          (err) => {
+            if (cancelled || err.code === 1) return;
+            fetch(`${API_BASE}/api/geolocate`)
+              .then((res) => (res.ok ? res.json() : null))
+              .then((ip) => {
+                if (!cancelled && ip && ip.ok && typeof ip.lat === "number") {
+                  setUserCoords({ lat: ip.lat, lon: ip.lon, label: ip.label || "Lokasi Jaringan" });
+                }
+              })
+              .catch(() => {});
+          },
+          { enableHighAccuracy: false, maximumAge: 300000, timeout: 10000 }
+        );
+      })
+      .catch(() => {});
+
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  useEffect(() => {
+    void loadContent(profile);
+  }, [loadContent, profile]);
+
+  useEffect(() => {
+    const es = new EventSource(`${API_BASE}/api/stream`);
+    es.onmessage = (event) => {
+      try {
+        const next = JSON.parse(event.data) as DashboardPayload;
+        setDashboard(next);
+      } catch {
+        // Keepalive
+      }
+    };
+    return () => es.close();
+  }, []);
+
+  useEffect(() => {
+    if (!dashboard) return;
+    const lvl = dashboard.current_state.confirmed_level;
+    const label = dashboard.current_state.level_label;
+    if (prevLevelRef.current !== null && prevLevelRef.current !== lvl) {
+      const announcement = `Perubahan status: ${dashboard.current_state.volcano_name} kini berstatus ${label}, Level ${lvl}.`;
+      setLiveAnnouncement(announcement);
+      if (profile === "disabilitas") {
+        speech.speak(announcement);
+        if (typeof navigator !== "undefined" && "vibrate" in navigator) {
+          navigator.vibrate(lvl >= 3 ? [250, 120, 250] : [180]);
+        }
+      }
+    }
+    prevLevelRef.current = lvl;
+  }, [dashboard, profile, speech]);
+
+  const handleModeChange = async (nextMode: DataMode) => {
+    const res = await fetch(`${API_BASE}/api/mode`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ mode: nextMode }),
+    });
+    if (res.ok) {
+      setDashboard((await res.json()) as DashboardPayload);
+      showToast(nextMode === "SIMULATION" ? "Mode Simulasi aktif" : "Mode Live PVMBG aktif");
+    }
+  };
+
+  const handleReplayControl = async (
+    action: "load" | "play" | "pause" | "step" | "reset",
+    scenario?: string,
+    speed?: 1 | 10 | 60
+  ) => {
+    const res = await fetch(`${API_BASE}/api/replay/control`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action, scenario, speed }),
+    });
+    if (res.ok) {
+      setDashboard((await res.json()) as DashboardPayload);
+    }
+  };
+
+  const handleManualLivePoll = async () => {
+    const res = await fetch(`${API_BASE}/api/live/poll`, { method: "POST" });
+    if (res.ok) {
+      const next = (await res.json()) as DashboardPayload;
+      setDashboard(next);
+      showToast(
+        next.current_state.is_stale
+          ? "Data terbaru gagal diambil; kondisi terakhir dipertahankan"
+          : "Laporan terbaru diperbarui"
+      );
+    }
+  };
+
+  const handleSendIotTest = async (mode: DataMode, level: number, confirmedLive: boolean) => {
+    const res = await fetch(`${API_BASE}/api/iot/test`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        mode,
+        level,
+        volcano_id: dashboard?.current_state.volcano_id || "merapi",
+        confirmed_live: confirmedLive,
+      }),
+    });
+    if (res.ok) {
+      showToast(mode === "SIMULATION" ? "Uji notifikasi simulasi dikirim" : "Notifikasi uji mode Live dikirim");
+      void loadInitial();
+    } else {
+      const err = (await res.json()) as { detail?: string };
+      showToast(err.detail || "Gagal mengirim uji notifikasi");
+    }
+  };
+
+  const handleAddDevice = async (
+    deviceId: string,
+    locationLabel: string,
+    status: "ONLINE" | "OFFLINE"
+  ): Promise<boolean> => {
+    const res = await fetch(`${API_BASE}/api/devices`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        device_id: deviceId,
+        location_label: locationLabel,
+        status,
+        volcano_id: dashboard?.current_state.volcano_id || "merapi",
+      }),
+    });
+    if (res.ok) {
+      const next = (await res.json()) as DashboardPayload;
+      setDashboard(next);
+      showToast(`Perangkat ${deviceId} berhasil ditambahkan`);
+      return true;
+    }
+    const err = (await res.json()) as { detail?: string };
+    showToast(err.detail || "Gagal menambahkan perangkat");
+    return false;
+  };
+
+  const handleDeleteDevice = async (deviceId: string) => {
+    const res = await fetch(`${API_BASE}/api/devices/${encodeURIComponent(deviceId)}`, {
+      method: "DELETE",
+    });
+    if (res.ok) {
+      setDashboard((await res.json()) as DashboardPayload);
+      showToast(`Perangkat ${deviceId} dihapus`);
+    } else {
+      const err = (await res.json()) as { detail?: string };
+      showToast(err.detail || "Gagal menghapus perangkat");
+    }
+  };
+
+  const handleAddEvacuationPost = async (post: {
+    name: string;
+    distance_km: number;
+    route: string;
+    capacity: number;
+  }): Promise<boolean> => {
+    const res = await fetch(`${API_BASE}/api/evacuation-posts`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(post),
+    });
+    if (res.ok) {
+      setDashboard((await res.json()) as DashboardPayload);
+      showToast(`Pos evakuasi "${post.name}" ditambahkan`);
+      return true;
+    }
+    const err = (await res.json()) as { detail?: string };
+    showToast(err.detail || "Gagal menambahkan pos evakuasi");
+    return false;
+  };
+
+  const handleDeleteEvacuationPost = async (name: string) => {
+    const res = await fetch(`${API_BASE}/api/evacuation-posts?name=${encodeURIComponent(name)}`, {
+      method: "DELETE",
+    });
+    if (res.ok) {
+      setDashboard((await res.json()) as DashboardPayload);
+      showToast(`Pos evakuasi "${name}" dihapus`);
+    } else {
+      const err = (await res.json()) as { detail?: string };
+      showToast(err.detail || "Gagal menghapus pos evakuasi");
+    }
+  };
+
+  const handleAddShelterZone = async (shelter: {
+    name: string;
+    sector: string;
+    min_distance_km: number;
+    notes: string;
+  }): Promise<boolean> => {
+    const res = await fetch(`${API_BASE}/api/shelter-zones`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(shelter),
+    });
+    if (res.ok) {
+      setDashboard((await res.json()) as DashboardPayload);
+      showToast(`Zona berlindung "${shelter.name}" ditambahkan`);
+      return true;
+    }
+    const err = (await res.json()) as { detail?: string };
+    showToast(err.detail || "Gagal menambahkan saran zona berlindung");
+    return false;
+  };
+
+  const handleDeleteShelterZone = async (name: string) => {
+    const res = await fetch(`${API_BASE}/api/shelter-zones?name=${encodeURIComponent(name)}`, {
+      method: "DELETE",
+    });
+    if (res.ok) {
+      setDashboard((await res.json()) as DashboardPayload);
+      showToast(`Zona berlindung "${name}" dihapus`);
+    } else {
+      const err = (await res.json()) as { detail?: string };
+      showToast(err.detail || "Gagal menghapus zona berlindung");
+    }
+  };
+
+  const handleToggleGamification = (enabled: boolean) => {
+    setGamificationOn(enabled);
+    if (!enabled && activePage === "gamifikasi") {
+      setActivePage("explorer");
+    }
+  };
+
+  const handleToggleEvacuation = (enabled: boolean) => {
+    setEvacuationSimOn(enabled);
+    if (!enabled && activePage === "evakuasi") {
+      setActivePage("explorer");
+    }
+  };
+
+  const lastUpdatedText = dashboard?.current_state.is_stale
+    ? `Data terakhir diperbarui ${dashboard.current_state.stale_minutes} menit lalu`
+    : dashboard?.current_state.fetched_at
+      ? `Diperbarui pukul ${new Date(dashboard.current_state.fetched_at).toLocaleTimeString("id-ID", {
+          hour: "2-digit",
+          minute: "2-digit",
+          hour12: false,
+        })} WIB`
+      : "Memuat pembaruan data";
+
+  return (
+    <div className="app-shell">
+      <a className="skip-link" href="#main-content">
+        Langsung ke isi utama
+      </a>
+
+      <div className="sr-only" aria-live="assertive" aria-atomic="true">
+        {liveAnnouncement}
+      </div>
+
+      <main id="main-content" tabIndex={-1} className="app-main">
+        {!dashboard ? (
+          <div className="loading-screen" role="status" aria-label="Memuat data pemantauan gunung api">
+            <div className="loading-skeleton-card">
+              <div className="skeleton-orb" />
+              <div className="skeleton-line skeleton-line--lg" />
+              <div className="skeleton-line skeleton-line--md" />
+              <p className="prose-block" style={{ color: "#dce7ff", marginTop: "12px" }}>
+                Memuat data pemantauan Siaga Gunung Api...
+              </p>
+            </div>
+          </div>
+        ) : (
+          <ObservatoryPages
+            data={dashboard}
+            content={content}
+            profile={profile}
+            onProfileChange={setProfile}
+            scenarios={scenarios}
+            activePage={activePage}
+            onNavigatePage={(p) => {
+              setActivePage(p);
+              window.scrollTo(0, 0);
+            }}
+            detailTab={detailTab}
+            onDetailTabChange={setDetailTab}
+            focusAgri={focusAgri}
+            onToggleAgri={setFocusAgri}
+            evacuationSimOn={evacuationSimOn}
+            onToggleEvacuationSim={handleToggleEvacuation}
+            gamificationOn={gamificationOn}
+            onToggleGamification={handleToggleGamification}
+            spinPaused={spinPaused}
+            onToggleSpin={() => setSpinPaused((p) => !p)}
+            userCoords={userCoords}
+            onUserCoordsChange={setUserCoords}
+            geoInfo={geoInfo}
+            lastUpdatedText={lastUpdatedText}
+            onModeChange={(m) => void handleModeChange(m)}
+            onReplayControl={handleReplayControl}
+            onManualLivePoll={handleManualLivePoll}
+            onSendIotTest={handleSendIotTest}
+            onAddDevice={handleAddDevice}
+            onDeleteDevice={handleDeleteDevice}
+            onAddEvacuationPost={handleAddEvacuationPost}
+            onDeleteEvacuationPost={handleDeleteEvacuationPost}
+            onAddShelterZone={handleAddShelterZone}
+            onDeleteShelterZone={handleDeleteShelterZone}
+            onNotify={showToast}
+            speech={speech}
+          />
+        )}
+      </main>
+
+      <footer className={`site-footer ${activePage === "explorer" ? "site-footer--explorer" : ""}`}>
+        <strong>Keterangan resmi:</strong> Aplikasi edukasi dan simulasi. Keputusan evakuasi resmi selalu mengikuti PVMBG, BNPB, dan BPBD setempat.
+      </footer>
+
+      {toast && (
+        <div className="toast-bar" role="status" aria-live="polite">
+          {toast}
+        </div>
+      )}
+    </div>
+  );
+}

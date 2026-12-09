@@ -1,0 +1,415 @@
+{
+  "scenario_id": "eskalasi_bertahap",
+  "title": "Eskalasi bertahap (Level I ke Level IV)",
+  "description": "Simulasi kenaikan bertahap dari Normal (I) ke Waspada (II), Siaga (III), hingga Awas (IV) dengan dua siklus konsisten per kenaikan level.",
+  "steps": [
+    {
+      "step": 1,
+      "label": "Level I — Normal (awal pemantauan)",
+      "parameter_set": {
+        "id": "merapi-sim-esk-1",
+        "volcano_id": "merapi",
+        "volcano_name": "Gunung Merapi",
+        "region": "DI Yogyakarta & Jawa Tengah (contoh data)",
+        "level": 1,
+        "level_label": "Normal",
+        "hazard_zones": [
+          {
+            "level": 1,
+            "radius_km": 0.0,
+            "sectors": "Kawah puncak",
+            "recommendation": "Aktivitas normal, tetap ikuti informasi resmi PVMBG dan BPBD setempat."
+          },
+          {
+            "level": 2,
+            "radius_km": 3.0,
+            "sectors": "Radius 3 km puncak (contoh data)",
+            "recommendation": "Warga menjauhi puncak gunung."
+          },
+          {
+            "level": 3,
+            "radius_km": 5.0,
+            "sectors": "Sektor selatan-barat daya 5 km (contoh data)",
+            "recommendation": "Siapkan tas siaga dan amankan ternak."
+          },
+          {
+            "level": 4,
+            "radius_km": 7.0,
+            "sectors": "Sektor selatan-barat daya-tenggara 7 km (contoh data)",
+            "recommendation": "Evakuasi ke titik kumpul resmi BPBD setempat."
+          }
+        ],
+        "evacuation_posts": [
+          {
+            "name": "Balai Desa Glagaharjo (contoh data)",
+            "distance_km": 8.5,
+            "route": "Jalan Raya Cangkringan ke selatan (contoh data)",
+            "capacity": 450
+          },
+          {
+            "name": "Lapangan Wukirsari (contoh data)",
+            "distance_km": 10.2,
+            "route": "Jalur evakuasi utama Cangkringan (contoh data)",
+            "capacity": 800
+          }
+        ],
+        "wind_direction_deg": 135,
+        "wind_direction_label": "Tenggara",
+        "ash_dispersion_sectors": [
+          "Tidak ada abu"
+        ],
+        "agri_thresholds": {
+          "ash_mm": 0.0,
+          "water_turbidity_risk": "Rendah",
+          "warning_active": false
+        }
+      },
+      "current_state": {
+        "report_id": "SIM-ESK-01",
+        "observed_at": "2026-12-08T06:00:00+07:00",
+        "level": 1,
+        "activity_summary": "Kondisi tenang pada Level I (Normal). Tidak ada guguran lava.",
+        "wind_status": "Angin lemah ke arah tenggara, 8 km/jam.",
+        "ash_impact_status": "Nihil.",
+        "agri_warning_active": false,
+        "seismograph": {
+          "amplitude_mm": 4.2,
+          "frequency_hz": 1.6,
+          "quake_count_6h": 4,
+          "dominant_event": "Gempa hembusan ringan",
+          "is_illustrative": true
+        }
+      }
+    },
+    {
+      "step": 2,
+      "label": "Pra-konfirmasi Level II (siklus 1 dari 2)",
+      "parameter_set": {
+        "id": "merapi-sim-esk-2a",
+        "volcano_id": "merapi",
+        "volcano_name": "Gunung Merapi",
+        "region": "DI Yogyakarta & Jawa Tengah (contoh data)",
+        "level": 2,
+        "level_label": "Waspada",
+        "hazard_zones": [
+          {
+            "level": 2,
+            "radius_km": 3.0,
+            "sectors": "Radius 3 km puncak (contoh data)",
+            "recommendation": "Tidak ada aktivitas di radius 3 km dari puncak."
+          }
+        ],
+        "evacuation_posts": [
+          {
+            "name": "Balai Desa Glagaharjo (contoh data)",
+            "distance_km": 8.5,
+            "route": "Jalan Raya Cangkringan ke selatan (contoh data)",
+            "capacity": 450
+          }
+        ],
+        "wind_direction_deg": 135,
+        "wind_direction_label": "Tenggara",
+        "ash_dispersion_sectors": [
+          "Lereng tenggara atas"
+        ],
+        "agri_thresholds": {
+          "ash_mm": 0.5,
+          "water_turbidity_risk": "Sedang",
+          "warning_active": false
+        }
+      },
+      "current_state": {
+        "report_id": "SIM-ESK-02A",
+        "observed_at": "2026-12-08T08:00:00+07:00",
+        "level": 2,
+        "activity_summary": "Peningkatan gempa vulkanik dangkal teramati pada pembacaan pertama.",
+        "wind_status": "Angin ke arah tenggara, 14 km/jam.",
+        "ash_impact_status": "Abu tipis mulai teramati di lereng atas.",
+        "agri_warning_active": false,
+        "seismograph": {
+          "amplitude_mm": 13.5,
+          "frequency_hz": 2.9,
+          "quake_count_6h": 21,
+          "dominant_event": "Vulkanik dangkal & hembusan",
+          "is_illustrative": true
+        }
+      }
+    },
+    {
+      "step": 3,
+      "label": "Konfirmasi Level II — Waspada (siklus 2 dari 2)",
+      "parameter_set": {
+        "id": "merapi-sim-esk-2b",
+        "volcano_id": "merapi",
+        "volcano_name": "Gunung Merapi",
+        "region": "DI Yogyakarta & Jawa Tengah (contoh data)",
+        "level": 2,
+        "level_label": "Waspada",
+        "hazard_zones": [
+          {
+            "level": 2,
+            "radius_km": 3.0,
+            "sectors": "Radius 3 km puncak (contoh data)",
+            "recommendation": "Warga menjauhi radius 3 km dan memantau pembaruan resmi."
+          }
+        ],
+        "evacuation_posts": [
+          {
+            "name": "Balai Desa Glagaharjo (contoh data)",
+            "distance_km": 8.5,
+            "route": "Jalan Raya Cangkringan ke selatan (contoh data)",
+            "capacity": 450
+          }
+        ],
+        "wind_direction_deg": 140,
+        "wind_direction_label": "Tenggara",
+        "ash_dispersion_sectors": [
+          "Dusun Kaliadem dan sekitarnya (contoh data)"
+        ],
+        "agri_thresholds": {
+          "ash_mm": 1.2,
+          "water_turbidity_risk": "Sedang",
+          "warning_active": true
+        }
+      },
+      "current_state": {
+        "report_id": "SIM-ESK-02B",
+        "observed_at": "2026-12-08T10:00:00+07:00",
+        "level": 2,
+        "activity_summary": "Kenaikan ke Level II (Waspada) tervalidasi. Warga sekitar mulai menyiapkan masker dan pelindung ternak.",
+        "wind_status": "Angin menuju tenggara, 18 km/jam.",
+        "ash_impact_status": "Abu tipis (~1,2 mm) turun di sektor tenggara; peringatan pertanian aktif.",
+        "agri_warning_active": true,
+        "seismograph": {
+          "amplitude_mm": 13.5,
+          "frequency_hz": 2.9,
+          "quake_count_6h": 21,
+          "dominant_event": "Vulkanik dangkal & hembusan",
+          "is_illustrative": true
+        }
+      }
+    },
+    {
+      "step": 4,
+      "label": "Pra-konfirmasi Level III (siklus 1 dari 2)",
+      "parameter_set": {
+        "id": "merapi-sim-esk-3a",
+        "volcano_id": "merapi",
+        "volcano_name": "Gunung Merapi",
+        "region": "DI Yogyakarta & Jawa Tengah (contoh data)",
+        "level": 3,
+        "level_label": "Siaga",
+        "hazard_zones": [
+          {
+            "level": 3,
+            "radius_km": 5.0,
+            "sectors": "Sektor selatan dan barat daya 5 km (contoh data)",
+            "recommendation": "Siapkan evakuasi kelompok rentan dan ternak."
+          }
+        ],
+        "evacuation_posts": [
+          {
+            "name": "Balai Desa Glagaharjo (contoh data)",
+            "distance_km": 8.5,
+            "route": "Jalan Raya Cangkringan ke selatan (contoh data)",
+            "capacity": 450
+          }
+        ],
+        "wind_direction_deg": 150,
+        "wind_direction_label": "Selatan Tenggara",
+        "ash_dispersion_sectors": [
+          "Cangkringan bagian atas (contoh data)"
+        ],
+        "agri_thresholds": {
+          "ash_mm": 2.5,
+          "water_turbidity_risk": "Tinggi",
+          "warning_active": true
+        }
+      },
+      "current_state": {
+        "report_id": "SIM-ESK-03A",
+        "observed_at": "2026-12-08T12:00:00+07:00",
+        "level": 3,
+        "activity_summary": "Guguran lava pijar meningkat. Menunggu verifikasi siklus kedua untuk Level III.",
+        "wind_status": "Angin ke selatan tenggara, 22 km/jam.",
+        "ash_impact_status": "Abu sedang mulai menutupi daun tanaman pangan.",
+        "agri_warning_active": true,
+        "seismograph": {
+          "amplitude_mm": 28.4,
+          "frequency_hz": 4.3,
+          "quake_count_6h": 52,
+          "dominant_event": "Guguran lava & multifasa",
+          "is_illustrative": true
+        }
+      }
+    },
+    {
+      "step": 5,
+      "label": "Konfirmasi Level III — Siaga (siklus 2 dari 2)",
+      "parameter_set": {
+        "id": "merapi-sim-esk-3b",
+        "volcano_id": "merapi",
+        "volcano_name": "Gunung Merapi",
+        "region": "DI Yogyakarta & Jawa Tengah (contoh data)",
+        "level": 3,
+        "level_label": "Siaga",
+        "hazard_zones": [
+          {
+            "level": 3,
+            "radius_km": 5.0,
+            "sectors": "Sektor selatan dan barat daya 5 km (contoh data)",
+            "recommendation": "Kosongkan zona 5 km, evakuasi lansia, anak, dan penyandang disabilitas terlebih dahulu."
+          }
+        ],
+        "evacuation_posts": [
+          {
+            "name": "Balai Desa Glagaharjo (contoh data)",
+            "distance_km": 8.5,
+            "route": "Jalan Raya Cangkringan ke selatan (contoh data)",
+            "capacity": 450
+          },
+          {
+            "name": "Lapangan Wukirsari (contoh data)",
+            "distance_km": 10.2,
+            "route": "Jalur evakuasi utama Cangkringan (contoh data)",
+            "capacity": 800
+          }
+        ],
+        "wind_direction_deg": 155,
+        "wind_direction_label": "Selatan Tenggara",
+        "ash_dispersion_sectors": [
+          "Cangkringan dan Pakem (contoh data)"
+        ],
+        "agri_thresholds": {
+          "ash_mm": 3.8,
+          "water_turbidity_risk": "Tinggi",
+          "warning_active": true
+        }
+      },
+      "current_state": {
+        "report_id": "SIM-ESK-03B",
+        "observed_at": "2026-12-08T14:00:00+07:00",
+        "level": 3,
+        "activity_summary": "Level III (Siaga) terkonfirmasi. Perangkat peringatan di dusun menerima sinyal simulasi Level III.",
+        "wind_status": "Angin ke selatan tenggara, 24 km/jam.",
+        "ash_impact_status": "Abu vulkanik 3,8 mm menempel di hijauan pakan dan bak air terbuka.",
+        "agri_warning_active": true,
+        "seismograph": {
+          "amplitude_mm": 28.4,
+          "frequency_hz": 4.3,
+          "quake_count_6h": 52,
+          "dominant_event": "Guguran lava & multifasa",
+          "is_illustrative": true
+        }
+      }
+    },
+    {
+      "step": 6,
+      "label": "Pra-konfirmasi Level IV (siklus 1 dari 2)",
+      "parameter_set": {
+        "id": "merapi-sim-esk-4a",
+        "volcano_id": "merapi",
+        "volcano_name": "Gunung Merapi",
+        "region": "DI Yogyakarta & Jawa Tengah (contoh data)",
+        "level": 4,
+        "level_label": "Awas",
+        "hazard_zones": [
+          {
+            "level": 4,
+            "radius_km": 7.0,
+            "sectors": "Sektor selatan, barat daya, dan tenggara 7 km (contoh data)",
+            "recommendation": "Evakuasi penuh segera keluar radius 7 km."
+          }
+        ],
+        "evacuation_posts": [
+          {
+            "name": "Lapangan Wukirsari (contoh data)",
+            "distance_km": 10.2,
+            "route": "Jalur evakuasi utama Cangkringan (contoh data)",
+            "capacity": 800
+          }
+        ],
+        "wind_direction_deg": 160,
+        "wind_direction_label": "Selatan",
+        "ash_dispersion_sectors": [
+          "Sleman bagian timur dan Klaten barat (contoh data)"
+        ],
+        "agri_thresholds": {
+          "ash_mm": 6.5,
+          "water_turbidity_risk": "Tinggi",
+          "warning_active": true
+        }
+      },
+      "current_state": {
+        "report_id": "SIM-ESK-04A",
+        "observed_at": "2026-12-08T16:00:00+07:00",
+        "level": 4,
+        "activity_summary": "Awan panas guguran berulang. Menunggu konfirmasi siklus kedua Level IV.",
+        "wind_status": "Angin ke selatan, 28 km/jam.",
+        "ash_impact_status": "Abu tebal menurunkan jarak pandang dan menutup kolam/palung ternak.",
+        "agri_warning_active": true,
+        "seismograph": {
+          "amplitude_mm": 51.0,
+          "frequency_hz": 6.4,
+          "quake_count_6h": 98,
+          "dominant_event": "Tremor menerus & awan panas",
+          "is_illustrative": true
+        }
+      }
+    },
+    {
+      "step": 7,
+      "label": "Konfirmasi Level IV — Awas (siklus 2 dari 2)",
+      "parameter_set": {
+        "id": "merapi-sim-esk-4b",
+        "volcano_id": "merapi",
+        "volcano_name": "Gunung Merapi",
+        "region": "DI Yogyakarta & Jawa Tengah (contoh data)",
+        "level": 4,
+        "level_label": "Awas",
+        "hazard_zones": [
+          {
+            "level": 4,
+            "radius_km": 7.0,
+            "sectors": "Sektor selatan, barat daya, dan tenggara 7 km (contoh data)",
+            "recommendation": "Segera menuju titik kumpul aman. Jangan kembali ke zona bahaya sebelum dinyatakan aman oleh BPBD."
+          }
+        ],
+        "evacuation_posts": [
+          {
+            "name": "Lapangan Wukirsari (contoh data)",
+            "distance_km": 10.2,
+            "route": "Jalur evakuasi utama Cangkringan (contoh data)",
+            "capacity": 800
+          }
+        ],
+        "wind_direction_deg": 160,
+        "wind_direction_label": "Selatan",
+        "ash_dispersion_sectors": [
+          "Sleman bagian timur dan Klaten barat (contoh data)"
+        ],
+        "agri_thresholds": {
+          "ash_mm": 8.0,
+          "water_turbidity_risk": "Tinggi",
+          "warning_active": true
+        }
+      },
+      "current_state": {
+        "report_id": "SIM-ESK-04B",
+        "observed_at": "2026-12-08T17:00:00+07:00",
+        "level": 4,
+        "activity_summary": "Level IV (Awas) terkonfirmasi. Evakuasi terpadu aktif dan perangkat IoT menyalakan pola peringatan puncak.",
+        "wind_status": "Angin kencang ke selatan, 30 km/jam.",
+        "ash_impact_status": "Hujan abu tebal (8 mm) berdampak pada pernapasan, jarak pandang, tanaman, dan pakan ternak.",
+        "agri_warning_active": true,
+        "seismograph": {
+          "amplitude_mm": 51.0,
+          "frequency_hz": 6.4,
+          "quake_count_6h": 98,
+          "dominant_event": "Tremor menerus & awan panas",
+          "is_illustrative": true
+        }
+      }
+    }
+  ]
+}
