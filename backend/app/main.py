@@ -15,7 +15,7 @@ from typing import Any, Optional
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
 from fastapi import Depends, FastAPI, HTTPException, Query, Request, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import StreamingResponse
+from fastapi.responses import Response, StreamingResponse
 from sqlalchemy.orm import Session
 
 from app.config import get_settings
@@ -456,9 +456,14 @@ async def lifespan(app: FastAPI):
     _scheduler.add_job(run_live_poll_cycle, "interval", seconds=settings.live_poll_seconds, id="live_magma_poll")
     _scheduler.add_job(replay_scheduler_tick, "interval", seconds=0.3, id="replay_tick")
     _scheduler.start()
+    startup_poll_task: Optional[asyncio.Task[DashboardPayload]] = None
+    if magma_v2_client.has_credentials() and settings.app_env != "test":
+        startup_poll_task = asyncio.create_task(run_live_poll_cycle())
     try:
         yield
     finally:
+        if startup_poll_task and not startup_poll_task.done():
+            startup_poll_task.cancel()
         if _scheduler:
             _scheduler.shutdown(wait=False)
         mqtt_dispatcher.stop()
@@ -917,12 +922,52 @@ async def get_earthquakes(
     start_date: str = Query(default="", max_length=20),
     end_date: str = Query(default="", max_length=20),
     search: str = Query(default="", max_length=80),
+    include_bmkg: bool = Query(default=True),
 ) -> dict[str, Any]:
     return await magma_v2_client.get_earthquakes(
         start_date=start_date.strip(),
         end_date=end_date.strip(),
         search=search.strip(),
+        include_bmkg=include_bmkg,
     )
+
+
+@app.get("/api/proxy/image")
+async def proxy_official_image(url: str = Query(..., min_length=10, max_length=500)) -> Response:
+    fetched = await magma_v2_client.fetch_proxied_image(url)
+    if not fetched:
+        raise HTTPException(status_code=404, detail="Gambar pengamatan tidak tersedia atau host tidak diizinkan.")
+    ctype, raw_bytes = fetched
+    return Response(
+        content=raw_bytes,
+        media_type=ctype,
+        headers={"Cache-Control": "public, max-age=600"},
+    )
+
+
+@app.get("/api/v2/visuals")
+async def get_v2_visuals(volcano_code: str = Query(default="", max_length=12)) -> dict[str, Any]:
+    return await magma_v2_client.get_volcano_visuals(volcano_code=volcano_code)
+
+
+@app.get("/api/v2/helicorders")
+async def get_v2_helicorders(volcano_code: str = Query(default="", max_length=12)) -> dict[str, Any]:
+    return await magma_v2_client.get_volcano_helicorders(volcano_code=volcano_code)
+
+
+@app.get("/api/v2/volcano/notices")
+async def get_v2_volcano_notices() -> dict[str, Any]:
+    return await magma_v2_client.get_volcano_notices()
+
+
+@app.get("/api/v2/ground-movements")
+async def get_v2_ground_movements() -> dict[str, Any]:
+    return await magma_v2_client.get_ground_movements()
+
+
+@app.get("/api/v2/geohazard-overview")
+async def get_v2_geohazard_overview() -> dict[str, Any]:
+    return await magma_v2_client.get_geohazard_overview()
 
 
 @app.get("/api/cap/feed")
@@ -1041,20 +1086,55 @@ async def acknowledge_alert(
     if issued.tzinfo is None:
         issued = issued.replace(tzinfo=timezone.utc)
     resp_sec = max(1, int((now - issued).total_seconds()))
-    ack = AlertAckRow(
-        id=f"ACK-{uuid.uuid4().hex[:8].upper()}",
-        alert_id=row.id,
-        recipient_name=req.recipient_name.strip(),
-        area_label=req.area_label.strip(),
-        condition_status=req.condition_status,
-        notes=req.notes.strip(),
-        acknowledged_at=now,
-        response_time_sec=resp_sec,
-    )
-    db.add(ack)
+    clean_tok = req.client_token.strip() or "anon"
+    clean_name = req.recipient_name.strip()
+    clean_area = req.area_label.strip()
+
+    # Idempotent upsert: 1 perangkat/warga hanya dihitung 1x per alert (klik ulang memperbarui kondisi)
+    existing = None
+    if clean_tok != "anon":
+        existing = (
+            db.query(AlertAckRow)
+            .filter(AlertAckRow.alert_id == row.id, AlertAckRow.client_token == clean_tok)
+            .first()
+        )
+    if existing is None:
+        existing = (
+            db.query(AlertAckRow)
+            .filter(
+                AlertAckRow.alert_id == row.id,
+                AlertAckRow.recipient_name == clean_name,
+                AlertAckRow.area_label == clean_area,
+            )
+            .first()
+        )
+
+    is_updated = existing is not None
+    if existing is not None:
+        existing.client_token = clean_tok
+        existing.recipient_name = clean_name
+        existing.area_label = clean_area
+        existing.condition_status = req.condition_status
+        existing.notes = req.notes.strip()
+        existing.acknowledged_at = now
+    else:
+        ack = AlertAckRow(
+            id=f"ACK-{uuid.uuid4().hex[:8].upper()}",
+            alert_id=row.id,
+            client_token=clean_tok,
+            recipient_name=clean_name,
+            area_label=clean_area,
+            condition_status=req.condition_status,
+            notes=req.notes.strip(),
+            acknowledged_at=now,
+            response_time_sec=resp_sec,
+        )
+        db.add(ack)
     db.commit()
     await broadcast_dashboard_update()
-    return _serialize_alert(db, row).model_dump()
+    res = _serialize_alert(db, row).model_dump()
+    res["already_acknowledged"] = is_updated
+    return res
 
 
 @app.get("/api/mitigation/tasks")

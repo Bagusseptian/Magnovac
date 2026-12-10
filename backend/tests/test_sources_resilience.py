@@ -1,8 +1,11 @@
 from __future__ import annotations
 
 import asyncio
+import os
 import sys
 from pathlib import Path
+
+os.environ.setdefault("APP_ENV", "test")
 
 import httpx
 from fastapi.testclient import TestClient
@@ -153,6 +156,7 @@ def test_api_replay_and_live_test_confirmation():
         ack_res = client.post(
             f"/api/alerts/{alert_id}/ack",
             json={
+                "client_token": "dev-browser-1",
                 "recipient_name": "Budi",
                 "area_label": "Tegalmulyo",
                 "condition_status": "AMAN",
@@ -161,6 +165,21 @@ def test_api_replay_and_live_test_confirmation():
         )
         assert ack_res.status_code == 200
         assert ack_res.json()["ack_count"] == 1
+
+        # Klik kedua dengan client_token yang sama bersifat idempoten (tidak menggandakan ack_count)
+        ack_repeat = client.post(
+            f"/api/alerts/{alert_id}/ack",
+            json={
+                "client_token": "dev-browser-1",
+                "recipient_name": "Budi",
+                "area_label": "Tegalmulyo",
+                "condition_status": "SIAGA_EVAKUASI",
+                "notes": "Siap evakuasi bila perlu",
+            },
+        )
+        assert ack_repeat.status_code == 200
+        assert ack_repeat.json()["ack_count"] == 1
+        assert ack_repeat.json()["already_acknowledged"] is True
 
         task_res = client.post(
             "/api/mitigation/tasks",

@@ -1,7 +1,7 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
-import type { EarthquakeItem } from "../types";
+import type { EarthquakeItem, GroundMovementItem } from "../types";
 import type { Coordinates, NearbyVolcanoEvaluation } from "../utils/volcanoGeo";
 
 interface EvacuationPin {
@@ -23,6 +23,7 @@ interface OsmImpactRadarMapProps {
   showKrbRingsForFocused?: boolean;
   evacuationPins?: EvacuationPin[];
   earthquakePins?: EarthquakeItem[];
+  groundMovementPins?: GroundMovementItem[];
 }
 
 const LEVEL_PIN_COLORS: Record<number, string> = {
@@ -79,12 +80,15 @@ export function OsmImpactRadarMap({
   showKrbRingsForFocused = true,
   evacuationPins,
   earthquakePins,
+  groundMovementPins,
 }: OsmImpactRadarMapProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<L.Map | null>(null);
   const tileLayerRef = useRef<L.TileLayer | null>(null);
   const overlayGroupRef = useRef<L.LayerGroup | null>(null);
+  const wmsLayerRef = useRef<L.TileLayer.WMS | null>(null);
   const boundsRef = useRef<L.LatLngBounds | null>(null);
+  const [wmsEnabled, setWmsEnabled] = useState(false);
 
   // Inisialisasi instance peta jalur & wilayah interaktif tanpa teks merek peta eksternal
   useEffect(() => {
@@ -312,7 +316,7 @@ export function OsmImpactRadarMap({
       keyboard: false,
     }).addTo(group);
 
-    // 4b. Titik kajian gempa bumi PVMBG (jika memiliki koordinat) — tidak mengubah fitBounds lokal
+    // 4b. Titik kajian gempa bumi PVMBG & BMKG (jika memiliki koordinat) — tidak mengubah fitBounds lokal
     earthquakePins?.forEach((eq) => {
       if (typeof eq.lat !== "number" || typeof eq.lon !== "number") return;
       const depth = eq.depth_km ?? 30;
@@ -326,13 +330,51 @@ export function OsmImpactRadarMap({
         fillOpacity: 0.85,
       }).addTo(group);
       cm.bindPopup(
-        `<strong>${eq.title}</strong><br/>M ${eq.magnitude ?? "-"} • Kedalaman ${eq.depth_km ?? "-"} km<br/><small>${eq.occurred_at} • Sumber: MAGMA Indonesia, PVMBG</small>`
+        `<strong>${eq.title}</strong><br/>M ${eq.magnitude ?? "-"} • Kedalaman ${eq.depth_km ?? "-"} km<br/><small>${eq.occurred_at} • ${eq.source_attribution || "Sumber: MAGMA Indonesia, PVMBG"}</small>`
+      );
+    });
+
+    // 4c. Titik kejadian Gerakan Tanah / Longsor PVMBG (/api/v2/ground-movement)
+    groundMovementPins?.forEach((gm) => {
+      if (typeof gm.lat !== "number" || typeof gm.lon !== "number") return;
+      const cm = L.circleMarker([gm.lat, gm.lon], {
+        radius: 6,
+        color: "#FFFFFF",
+        weight: 2,
+        fillColor: "#9333EA",
+        fillOpacity: 0.85,
+      }).addTo(group);
+      cm.bindPopup(
+        `<strong>Gerakan Tanah: ${gm.title}</strong><br/><small>${gm.city}, ${gm.province} (${gm.occurred_at})</small><br/><small>Sumber: MAGMA Indonesia, PVMBG</small>`
       );
     });
 
     boundsRef.current = bounds;
     map.fitBounds(bounds, { padding: [48, 48], maxZoom: 12, animate: false });
-  }, [userCoords, volcanoes, selectedId, merapiLevel, windDeg, showKrbRingsForFocused, evacuationPins, earthquakePins, onSelectVolcano]);
+  }, [userCoords, volcanoes, selectedId, merapiLevel, windDeg, showKrbRingsForFocused, evacuationPins, earthquakePins, groundMovementPins, onSelectVolcano]);
+
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return;
+    if (wmsEnabled) {
+      if (!wmsLayerRef.current) {
+        wmsLayerRef.current = L.tileLayer.wms(
+          "https://vsi.esdm.go.id/data/api/public/geohazard/map-layer/wms",
+          {
+            layers: "stakeholder_pvmbg:Jabar_Zonasi",
+            format: "image/png",
+            transparent: true,
+            version: "1.1.1",
+            opacity: 0.55,
+            attribution: "PVMBG ESDM",
+          }
+        );
+      }
+      wmsLayerRef.current.addTo(map);
+    } else if (wmsLayerRef.current) {
+      map.removeLayer(wmsLayerRef.current);
+    }
+  }, [wmsEnabled]);
 
   const handleRecenter = () => {
     const map = mapRef.current;
@@ -346,6 +388,14 @@ export function OsmImpactRadarMap({
       <div className="osm-map-toolbar">
         <span className="osm-map-caption">Peta Jalur & Zona Bahaya KRB</span>
         <div className="osm-map-controls">
+          <button
+            type="button"
+            className={`osm-ctrl-btn ${wmsEnabled ? "is-active" : ""}`}
+            onClick={() => setWmsEnabled((v) => !v)}
+            title="Aktifkan layer poligon geohazard resmi PVMBG (WMS)"
+          >
+            {wmsEnabled ? "Layer WMS: Aktif" : "Layer WMS PVMBG"}
+          </button>
           <button type="button" className="osm-ctrl-btn" onClick={handleRecenter}>
             Pusatkan Peta
           </button>
@@ -375,7 +425,10 @@ export function OsmImpactRadarMap({
         <span><i className="osm-leg-dot osm-leg-dot--evac" /> Pos & Rute Aman</span>
         <span><i className="osm-leg-dot osm-leg-dot--user" /> Posisi Kamu</span>
         {earthquakePins && earthquakePins.some((e) => typeof e.lat === "number") && (
-          <span><i className="osm-leg-dot osm-leg-dot--eq" /> Titik Gempa PVMBG</span>
+          <span><i className="osm-leg-dot osm-leg-dot--eq" /> Titik Gempa</span>
+        )}
+        {groundMovementPins && groundMovementPins.some((g) => typeof g.lat === "number") && (
+          <span><i className="osm-leg-dot osm-leg-dot--gm" /> Gerakan Tanah</span>
         )}
       </div>
     </div>

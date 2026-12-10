@@ -1,4 +1,11 @@
-import type { DeviceItem, EarthquakeItem, GeohazardMyLocation, ParameterSet, UserProfile } from "../types";
+import type {
+  DeviceItem,
+  EarthquakeItem,
+  GeohazardMyLocation,
+  GroundMovementItem,
+  ParameterSet,
+  UserProfile,
+} from "../types";
 import { OsmImpactRadarMap } from "./OsmImpactRadarMap";
 import {
   buildLocationAwareEvacuationPlan,
@@ -18,6 +25,7 @@ interface Props {
   userCoords?: Coordinates;
   focusedEval?: NearbyVolcanoEvaluation;
   earthquakePins?: EarthquakeItem[];
+  groundMovementPins?: GroundMovementItem[];
   myLocGeohazard?: GeohazardMyLocation | null;
 }
 
@@ -33,6 +41,7 @@ export function KrbEvacuationMap({
   userCoords,
   focusedEval,
   earthquakePins,
+  groundMovementPins,
   myLocGeohazard,
 }: Props) {
   const windDeg = parameterSet.wind_direction_deg ?? 135;
@@ -117,6 +126,7 @@ export function KrbEvacuationMap({
             capacity: post.capacity,
           }))}
           earthquakePins={earthquakePins}
+          groundMovementPins={groundMovementPins}
         />
       ) : (
       <div className="krb-map-frame">

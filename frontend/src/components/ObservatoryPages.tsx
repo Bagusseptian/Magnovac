@@ -8,11 +8,16 @@ import type {
   DataMode,
   EarthquakeItem,
   GeohazardMyLocation,
+  GeohazardOverview,
+  GroundMovementItem,
+  HelicorderItem,
   MitigationSummary,
   MitigationTask,
   ScenarioSummary,
   SmartAlert,
   UserProfile,
+  VisualStationItem,
+  VolcanoNoticeItem,
 } from "../types";
 import { LevelShapeIcon } from "./LevelShapeIcon";
 import { LowPolyVolcanoCanvas } from "./LowPolyVolcanoCanvas";
@@ -409,6 +414,11 @@ interface Props {
   eqLoading: boolean;
   onFilterEarthquakes: (search?: string, startDate?: string, endDate?: string) => Promise<void>;
   myLocGeohazard: GeohazardMyLocation | null;
+  visuals: VisualStationItem[];
+  helicorders: HelicorderItem[];
+  notices: VolcanoNoticeItem[];
+  groundMovements: GroundMovementItem[];
+  geohazardOverview: GeohazardOverview | null;
   onNotify: (msg: string) => void;
   speech: {
     supported: boolean;
@@ -524,6 +534,11 @@ export function ObservatoryPages({
   eqLoading,
   onFilterEarthquakes,
   myLocGeohazard,
+  visuals,
+  helicorders,
+  notices,
+  groundMovements,
+  geohazardOverview,
   onNotify,
   speech,
 }: Props) {
@@ -580,6 +595,13 @@ export function ObservatoryPages({
   const [eqSearch, setEqSearch] = useState("");
   const [eqStartDate, setEqStartDate] = useState("");
   const [eqEndDate, setEqEndDate] = useState("");
+  const [geohazardFeedTab, setGeohazardFeedTab] = useState<"notices" | "gm" | "press">("notices");
+  const [activeLightboxExtra, setActiveLightboxExtra] = useState<{
+    title: string;
+    imageUrl: string;
+    caption: string;
+  } | null>(null);
+  const [photoBroken, setPhotoBroken] = useState(false);
   const [newDeviceStatus, setNewDeviceStatus] = useState<"ONLINE" | "OFFLINE">("ONLINE");
   const [addingDevice, setAddingDevice] = useState(false);
   const [newPostName, setNewPostName] = useState("");
@@ -621,7 +643,8 @@ export function ObservatoryPages({
 
   useEffect(() => {
     const vId = selectedEval?.volcano.id;
-    if (!vId || vId === "merapi") return;
+    if (!vId) return;
+    if (vId === "merapi" && data.current_state.seismograph.eruption?.visual_photo_url) return;
     if (liveVolcanoReports[vId]) return;
 
     let cancelled = false;
@@ -639,12 +662,11 @@ export function ObservatoryPages({
     return () => {
       cancelled = true;
     };
-  }, [selectedEval?.volcano.id, liveVolcanoReports]);
+  }, [selectedEval?.volcano.id, liveVolcanoReports, data.current_state.seismograph.eruption?.visual_photo_url]);
 
-  const fetchedVolcanoReport = !isMerapiFocus
-    ? liveVolcanoReports[selectedEval.volcano.id]
-    : undefined;
-  const liveReport = data.active_mode === "LIVE" ? fetchedVolcanoReport : undefined;
+  const fetchedVolcanoReport = liveVolcanoReports[selectedEval.volcano.id];
+  const liveReport =
+    !isMerapiFocus && data.active_mode === "LIVE" ? fetchedVolcanoReport : undefined;
   const viewReportProfile = selectedEval.volcano.reportProfile;
 
   const confirmedLevel = isMerapiFocus
@@ -670,19 +692,27 @@ export function ObservatoryPages({
     ? "Sleman, Magelang, Boyolali, Klaten, DIY & Jawa Tengah"
     : selectedEval.volcano.province;
   const viewAuthor = isMerapiFocus
-    ? cleanAuthorLabel(data.current_state.seismograph.climatology?.author || viewReportProfile.author)
-    : cleanAuthorLabel(liveReport?.seismograph?.climatology?.author || viewReportProfile.author);
+    ? cleanAuthorLabel(data.current_state.seismograph.climatology?.author || fetchedVolcanoReport?.seismograph?.climatology?.author || viewReportProfile.author)
+    : cleanAuthorLabel(liveReport?.seismograph?.climatology?.author || fetchedVolcanoReport?.seismograph?.climatology?.author || viewReportProfile.author);
   const viewVisualObservation = isMerapiFocus
     ? data.current_state.seismograph.climatology?.visual_observation ||
+      fetchedVolcanoReport?.seismograph?.climatology?.visual_observation ||
       viewReportProfile.visualObservation
     : liveReport?.seismograph?.climatology?.visual_observation ||
+      fetchedVolcanoReport?.seismograph?.climatology?.visual_observation ||
       viewReportProfile.visualObservation;
   const viewPeriodLabel = isMerapiFocus
-    ? data.current_state.seismograph.climatology?.period_label || viewReportProfile.periodLabel
-    : liveReport?.seismograph?.climatology?.period_label || viewReportProfile.periodLabel;
+    ? data.current_state.seismograph.climatology?.period_label || fetchedVolcanoReport?.seismograph?.climatology?.period_label || viewReportProfile.periodLabel
+    : liveReport?.seismograph?.climatology?.period_label || fetchedVolcanoReport?.seismograph?.climatology?.period_label || viewReportProfile.periodLabel;
   const viewPhotoUrl = isMerapiFocus
-    ? data.current_state.seismograph.eruption?.visual_photo_url
-    : fetchedVolcanoReport?.seismograph?.eruption?.visual_photo_url;
+    ? data.current_state.seismograph.eruption?.visual_photo_url ||
+      fetchedVolcanoReport?.seismograph?.eruption?.visual_photo_url ||
+      ""
+    : fetchedVolcanoReport?.seismograph?.eruption?.visual_photo_url || "";
+
+  useEffect(() => {
+    setPhotoBroken(false);
+  }, [viewPhotoUrl, selectedEval?.volcano.id]);
 
   const viewSeismoState: CurrentState = isMerapiFocus
     ? data.current_state
@@ -1797,15 +1827,13 @@ export function ObservatoryPages({
                     onClick={() => setPhotoModalOpen(true)}
                     aria-label={`Perbesar foto pengamatan visual ${viewVolcanoName}`}
                   >
-                    {viewPhotoUrl ? (
+                    {viewPhotoUrl && !photoBroken ? (
                       <img
                         src={viewPhotoUrl}
                         alt={`Pengamatan visual ${viewVolcanoName}`}
                         className="magma-report-photo"
-                        referrerPolicy="no-referrer"
-                        onError={(e) => {
-                          e.currentTarget.style.display = "none";
-                        }}
+                        onLoad={() => setPhotoBroken(false)}
+                        onError={() => setPhotoBroken(true)}
                       />
                     ) : null}
                     {renderVolcanoBackdropSvg({
@@ -1866,7 +1894,9 @@ export function ObservatoryPages({
                         <div>
                           <span className="magma-meta-label">Laporan Terakhir</span>
                           <span className="magma-meta-val">
-                            {new Date(data.current_state.observed_at).toLocaleDateString("id-ID", {
+                            {new Date(
+                              fetchedVolcanoReport?.observed_at || viewSeismoState.observed_at
+                            ).toLocaleDateString("id-ID", {
                               weekday: "long",
                               day: "numeric",
                               month: "long",
@@ -1943,6 +1973,143 @@ export function ObservatoryPages({
                         </button>
                       );
                     })}
+                  </div>
+                </section>
+
+                {/* Panel Lengkap Data MAGMA API v2: CCTV Live, VEN/VONA, Gerakan Tanah & Statistik Nasional */}
+                <section className="panel" aria-label="Galeri CCTV dan Kajian Resmi MAGMA PVMBG" style={{ gridColumn: "1 / -1" }}>
+                  <div className="panel-title-row">
+                    <div>
+                      <h3 className="panel-heading" style={{ marginBottom: "2px" }}>
+                        Pemantauan Nasional & Galeri CCTV PVMBG
+                      </h3>
+                      <p className="panel-subtitle">
+                        Data langsung `/api/v2/volcano/visual`, `/ven`, `/vona`, `/ground-movement`, & `/geohazard-dashboard`
+                      </p>
+                    </div>
+                    <span className="magma-attrib-note">Sumber: MAGMA Indonesia, PVMBG</span>
+                  </div>
+
+                  {geohazardOverview?.level_counts && geohazardOverview.level_counts.length > 0 && (
+                    <div className="overview-stat-pills" aria-label="Sebaran status gunung api nasional">
+                      {geohazardOverview.level_counts.map((lc) => (
+                        <span key={lc.level} className={`overview-stat-chip overview-stat-chip--l${lc.level}`}>
+                          {lc.status}: <strong>{lc.count}</strong>
+                        </span>
+                      ))}
+                      {geohazardOverview.statistics && (
+                        <span className="overview-stat-chip">
+                          Hari ini: VAR {geohazardOverview.statistics.var ?? 0} • VEN {geohazardOverview.statistics.ven ?? 0} • VONA {geohazardOverview.statistics.vona ?? 0}
+                        </span>
+                      )}
+                    </div>
+                  )}
+
+                  {visuals.length > 0 && (
+                    <div className="cctv-gallery-wrap">
+                      <h4 className="panel-subheading">Kamera Visual & IRCAM Langsung ({visuals.length} stasiun aktif)</h4>
+                      <div className="cctv-gallery-grid">
+                        {visuals.slice(0, 6).map((cam) => (
+                          <button
+                            key={cam.id}
+                            type="button"
+                            className="cctv-card-btn"
+                            onClick={() =>
+                              setActiveLightboxExtra({
+                                title: `${cam.volcano_name} — ${cam.station} (${cam.sensor})`,
+                                imageUrl: cam.image_url,
+                                caption: `Diambil pada ${cam.captured_at} • ${cam.source_attribution}`,
+                              })
+                            }
+                          >
+                            <img src={cam.image_url} alt={`CCTV ${cam.volcano_name} ${cam.station}`} className="cctv-thumb-img" loading="lazy" />
+                            <div className="cctv-card-meta">
+                              <strong>{cam.volcano_name}</strong>
+                              <span>{cam.station} • {cam.sensor}</span>
+                            </div>
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  <div className="geohazard-feed-tabs" role="tablist" aria-label="Pilih kategori feed MAGMA v2">
+                    <button
+                      type="button"
+                      className={`btn ${geohazardFeedTab === "notices" ? "btn--active" : ""}`}
+                      onClick={() => setGeohazardFeedTab("notices")}
+                    >
+                      VEN & VONA ({notices.length})
+                    </button>
+                    <button
+                      type="button"
+                      className={`btn ${geohazardFeedTab === "gm" ? "btn--active" : ""}`}
+                      onClick={() => setGeohazardFeedTab("gm")}
+                    >
+                      Gerakan Tanah ({groundMovements.length})
+                    </button>
+                    <button
+                      type="button"
+                      className={`btn ${geohazardFeedTab === "press" ? "btn--active" : ""}`}
+                      onClick={() => setGeohazardFeedTab("press")}
+                    >
+                      Siaran Pers & Rektek ({geohazardOverview?.press_releases?.length || 0})
+                    </button>
+                  </div>
+
+                  <div className="eq-items-scroll" style={{ marginTop: "10px" }}>
+                    {geohazardFeedTab === "notices" &&
+                      (notices.length === 0 ? (
+                        <p className="panel-subtitle">Belum ada VEN/VONA terbaru.</p>
+                      ) : (
+                        notices.slice(0, 6).map((nt) => (
+                          <div key={nt.id} className="eq-item-row">
+                            <span className={`eq-mag-badge ${nt.kind === "VONA" ? "eq-mag--mid" : "eq-mag--shallow"}`}>
+                              {nt.kind}
+                            </span>
+                            <div className="eq-item-meta">
+                              <strong>{nt.volcano_name} — {nt.status_or_code}</strong>
+                              <span>{nt.issued_at} • {nt.summary}</span>
+                              {nt.official_recommendation && (
+                                <span style={{ color: "#132B57", fontWeight: 600 }}>
+                                  Rekomendasi PVMBG: {nt.official_recommendation.slice(0, 220)}
+                                </span>
+                              )}
+                            </div>
+                          </div>
+                        ))
+                      ))}
+
+                    {geohazardFeedTab === "gm" &&
+                      (groundMovements.length === 0 ? (
+                        <p className="panel-subtitle">Belum ada laporan gerakan tanah.</p>
+                      ) : (
+                        groundMovements.slice(0, 6).map((gm) => (
+                          <div key={gm.id} className="eq-item-row">
+                            <span className="eq-mag-badge" style={{ background: "#9333EA" }}>Longsor</span>
+                            <div className="eq-item-meta">
+                              <strong>{gm.title}</strong>
+                              <span>{gm.city}, {gm.province} • {gm.occurred_at} ({gm.reporter})</span>
+                              {gm.vulnerability && <span>{gm.vulnerability}</span>}
+                            </div>
+                          </div>
+                        ))
+                      ))}
+
+                    {geohazardFeedTab === "press" &&
+                      (geohazardOverview?.press_releases?.length ? (
+                        geohazardOverview.press_releases.map((pr) => (
+                          <div key={pr.id} className="eq-item-row">
+                            <span className="eq-mag-badge eq-mag--deep">Pers</span>
+                            <div className="eq-item-meta">
+                              <strong>{pr.title}</strong>
+                              <span>{pr.letter_number ? `${pr.letter_number} • ` : ""}{pr.date} • {pr.author}</span>
+                            </div>
+                          </div>
+                        ))
+                      ) : (
+                        <p className="panel-subtitle">Belum ada siaran pers khusus terbaru.</p>
+                      ))}
                   </div>
                 </section>
               </div>
@@ -2098,12 +2265,12 @@ export function ObservatoryPages({
                     </table>
                   </section>
 
-                  <section className="panel eq-list-card stagger-2" aria-label="Titik gempa terkini MAGMA Indonesia">
+                  <section className="panel eq-list-card stagger-2" aria-label="Titik gempa terkini MAGMA Indonesia dan BMKG">
                     <div className="panel-title-row">
                       <h3 className="panel-heading" style={{ marginBottom: 0 }}>
-                        Gempa Terkini PVMBG ({earthquakes.length})
+                        Gempa Terkini PVMBG & BMKG ({earthquakes.length})
                       </h3>
-                      <span className="magma-attrib-note">Sumber: MAGMA Indonesia, PVMBG</span>
+                      <span className="magma-attrib-note">Sumber: MAGMA Indonesia, PVMBG & BMKG TEWS</span>
                     </div>
                     <form
                       className="eq-filter-bar"
@@ -2115,34 +2282,64 @@ export function ObservatoryPages({
                       <input
                         type="text"
                         aria-label="Cari wilayah gempa"
-                        className="admin-input"
+                        className="eq-input"
                         value={eqSearch}
                         onChange={(e) => setEqSearch(e.target.value)}
-                        placeholder="Cari wilayah (mis. Jawa, Maluku)"
+                        placeholder="Cari wilayah (mis. Jawa, Maluku, Sulut)"
                       />
                       <input
                         type="date"
                         aria-label="Tanggal mulai gempa"
-                        className="admin-input"
+                        className="eq-input"
                         value={eqStartDate}
                         onChange={(e) => setEqStartDate(e.target.value)}
                       />
                       <input
                         type="date"
                         aria-label="Tanggal akhir gempa"
-                        className="admin-input"
+                        className="eq-input"
                         value={eqEndDate}
                         onChange={(e) => setEqEndDate(e.target.value)}
                       />
-                      <button type="submit" className="btn btn--active" disabled={eqLoading}>
-                        {eqLoading ? "Memuat..." : "Filter"}
-                      </button>
+                      <div className="eq-filter-btns">
+                        <button type="submit" className="btn btn--active" disabled={eqLoading}>
+                          {eqLoading ? "Memuat..." : "Filter"}
+                        </button>
+                        {(eqSearch || eqStartDate || eqEndDate) && (
+                          <button
+                            type="button"
+                            className="btn"
+                            onClick={() => {
+                              setEqSearch("");
+                              setEqStartDate("");
+                              setEqEndDate("");
+                              void onFilterEarthquakes("", "", "");
+                            }}
+                          >
+                            Reset
+                          </button>
+                        )}
+                      </div>
                     </form>
                     <div className="eq-items-scroll">
                       {earthquakes.length === 0 ? (
-                        <p className="panel-subtitle">Tidak ada titik gempa cocok dengan filter saat ini.</p>
+                        <div className="eq-empty-box">
+                          <p className="panel-subtitle">Tidak ada titik gempa cocok dengan filter saat ini.</p>
+                          <button
+                            type="button"
+                            className="btn btn--active"
+                            onClick={() => {
+                              setEqSearch("");
+                              setEqStartDate("");
+                              setEqEndDate("");
+                              void onFilterEarthquakes("", "", "");
+                            }}
+                          >
+                            Tampilkan Semua Gempa Indonesia
+                          </button>
+                        </div>
                       ) : (
-                        earthquakes.slice(0, 6).map((eq) => (
+                        earthquakes.slice(0, 12).map((eq) => (
                           <div key={eq.id} className="eq-item-row">
                             <span
                               className={`eq-mag-badge ${
@@ -2154,15 +2351,53 @@ export function ObservatoryPages({
                             <div className="eq-item-meta">
                               <strong>{eq.region || eq.title}</strong>
                               <span>
-                                Kedalaman {eq.depth_km ?? "-"} km • {eq.occurred_at}
-                                {eq.summary ? ` • ${eq.summary}` : ""}
+                                Kedalaman {eq.depth_km ?? "-"} km • {eq.occurred_at} • {eq.source_attribution}
                               </span>
+                              {(eq.intensity || eq.tsunami_potential) && (
+                                <span>
+                                  {eq.intensity ? `Dirasakan: ${eq.intensity} ` : ""}
+                                  {eq.tsunami_potential ? `• ${eq.tsunami_potential}` : ""}
+                                </span>
+                              )}
                             </div>
                           </div>
                         ))
                       )}
                     </div>
                   </section>
+
+                  {helicorders.length > 0 && (
+                    <section className="panel stagger-2" aria-label="Rekaman Helicorder Seismograf PVMBG">
+                      <div className="panel-title-row">
+                        <h3 className="panel-heading" style={{ marginBottom: 0 }}>
+                          Helicorder Seismograf Stasiun ({helicorders.length})
+                        </h3>
+                        <span className="magma-attrib-note">Sumber: MAGMA Indonesia, PVMBG</span>
+                      </div>
+                      <div className="helicorder-grid">
+                        {helicorders.slice(0, 4).map((hl) => (
+                          <button
+                            key={hl.id}
+                            type="button"
+                            className="cctv-card-btn"
+                            onClick={() =>
+                              setActiveLightboxExtra({
+                                title: `Helicorder ${hl.volcano_name} (${hl.scnl})`,
+                                imageUrl: hl.image_url,
+                                caption: `Stasiun ${hl.station} • Kanal ${hl.channel} • ${hl.source_attribution}`,
+                              })
+                            }
+                          >
+                            <img src={hl.image_url} alt={`Helicorder ${hl.volcano_name} ${hl.station}`} className="cctv-thumb-img" loading="lazy" />
+                            <div className="cctv-card-meta">
+                              <strong>{hl.volcano_name}</strong>
+                              <span>{hl.station} ({hl.channel})</span>
+                            </div>
+                          </button>
+                        ))}
+                      </div>
+                    </section>
+                  )}
                 </div>
               </div>
             </div>
@@ -2184,6 +2419,7 @@ export function ObservatoryPages({
                   userCoords={userCoords}
                   focusedEval={selectedEval}
                   earthquakePins={earthquakes}
+                  groundMovementPins={groundMovements}
                   myLocGeohazard={myLocGeohazard}
                 />
                 <section className="panel" aria-label="Zona bahaya dan koordinat pengguna">
@@ -2389,6 +2625,20 @@ export function ObservatoryPages({
                     Kirim arahan berbasis rekomendasi PVMBG ke sektor terdampak dan pantau bukti penerimaan warga.
                   </p>
                 </div>
+                {notices.length > 0 && (
+                  <button
+                    type="button"
+                    className="admin-btn"
+                    onClick={() => {
+                      const top = notices[0];
+                      setNewAlertTitle(`${top.kind} ${top.volcano_name}: ${top.status_or_code}`);
+                      setNewAlertArea(`Wilayah sekitar ${top.volcano_name}`);
+                      setNewAlertRec(top.official_recommendation || top.summary);
+                    }}
+                  >
+                    Isi dari {notices[0].kind} Terbaru
+                  </button>
+                )}
               </div>
               <form className="admin-add-post-form" onSubmit={(e) => void handleCreateAlertSubmit(e)}>
                 <input
@@ -3234,15 +3484,13 @@ export function ObservatoryPages({
               </button>
             </div>
             <div className="photo-lightbox-frame">
-              {viewPhotoUrl ? (
+              {viewPhotoUrl && !photoBroken ? (
                 <img
                   src={viewPhotoUrl}
                   alt={`Foto visual resolusi penuh ${viewVolcanoName}`}
                   className="photo-lightbox-img"
-                  referrerPolicy="no-referrer"
-                  onError={(e) => {
-                    e.currentTarget.style.display = "none";
-                  }}
+                  onLoad={() => setPhotoBroken(false)}
+                  onError={() => setPhotoBroken(true)}
                 />
               ) : (
                 renderVolcanoBackdropSvg({
@@ -3387,12 +3635,45 @@ export function ObservatoryPages({
                 onClick={() => void handleQuickAckSubmit(activeAlert, ackCondition)}
               >
                 {ackDoneIds.includes(activeAlert.id)
-                  ? "✓ Konfirmasi Anda Sudah Tercatat"
+                  ? "✓ Konfirmasi Tercatat (Perbarui Kondisi)"
                   : ackSubmitting
                     ? "Mengirim konfirmasi..."
                     : "✓ Konfirmasi Saya Terima Arahan"}
               </button>
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* Modal Zoom CCTV / Helicorder */}
+      {activeLightboxExtra && (
+        <div
+          className="briefing-backdrop modal-backdrop-animate"
+          role="dialog"
+          aria-modal="true"
+          aria-label={activeLightboxExtra.title}
+          onClick={() => setActiveLightboxExtra(null)}
+        >
+          <div className="photo-lightbox-modal modal-reveal-animate" onClick={(e) => e.stopPropagation()}>
+            <div className="briefing-header">
+              <h2 className="briefing-title">{activeLightboxExtra.title}</h2>
+              <button
+                type="button"
+                className="sheet-close-btn"
+                onClick={() => setActiveLightboxExtra(null)}
+                aria-label="Tutup gambar"
+              >
+                ✕
+              </button>
+            </div>
+            <div className="photo-lightbox-frame">
+              <img
+                src={activeLightboxExtra.imageUrl}
+                alt={activeLightboxExtra.title}
+                className="photo-lightbox-img"
+              />
+            </div>
+            <p className="photo-lightbox-caption">{activeLightboxExtra.caption}</p>
           </div>
         </div>
       )}

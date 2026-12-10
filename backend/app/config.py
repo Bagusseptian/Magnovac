@@ -51,6 +51,14 @@ class Settings(BaseSettings):
     def data_dir(self) -> Path:
         return Path(__file__).resolve().parent.parent / "data"
 
+    @property
+    def resolved_database_url(self) -> str:
+        raw = self.database_url.strip()
+        if raw == "sqlite:///./data/magma_bridge.db":
+            abs_db = (self.data_dir / "magma_bridge.db").resolve()
+            return f"sqlite:///{abs_db.as_posix()}"
+        return raw
+
 
 @lru_cache
 def get_settings() -> Settings:

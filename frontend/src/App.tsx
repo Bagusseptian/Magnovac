@@ -7,11 +7,16 @@ import type {
   DataMode,
   EarthquakeItem,
   GeohazardMyLocation,
+  GeohazardOverview,
+  GroundMovementItem,
+  HelicorderItem,
   MitigationSummary,
   MitigationTask,
   ScenarioSummary,
   SmartAlert,
   UserProfile,
+  VisualStationItem,
+  VolcanoNoticeItem,
 } from "./types";
 import { useSpeech } from "./hooks/useSpeech";
 import {
@@ -27,6 +32,19 @@ import {
 
 const API_BASE = "";
 const ADMIN_TOKEN_KEY = "magnovac_admin_token";
+const CITIZEN_CLIENT_KEY = "magnovac_citizen_client_id";
+
+function getOrCreateCitizenToken(): string {
+  try {
+    const existing = localStorage.getItem(CITIZEN_CLIENT_KEY);
+    if (existing) return existing;
+    const generated = `warga-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+    localStorage.setItem(CITIZEN_CLIENT_KEY, generated);
+    return generated;
+  } catch {
+    return "warga-browser";
+  }
+}
 
 export default function App() {
   const [dashboard, setDashboard] = useState<DashboardPayload | null>(null);
@@ -67,6 +85,12 @@ export default function App() {
   const [earthquakes, setEarthquakes] = useState<EarthquakeItem[]>([]);
   const [eqLoading, setEqLoading] = useState(false);
   const [myLocGeohazard, setMyLocGeohazard] = useState<GeohazardMyLocation | null>(null);
+  const [visuals, setVisuals] = useState<VisualStationItem[]>([]);
+  const [helicorders, setHelicorders] = useState<HelicorderItem[]>([]);
+  const [notices, setNotices] = useState<VolcanoNoticeItem[]>([]);
+  const [groundMovements, setGroundMovements] = useState<GroundMovementItem[]>([]);
+  const [geohazardOverview, setGeohazardOverview] = useState<GeohazardOverview | null>(null);
+  const [citizenToken] = useState<string>(() => getOrCreateCitizenToken());
   const prevLevelRef = useRef<number | null>(null);
   const speech = useSpeech();
 
@@ -159,10 +183,45 @@ export default function App() {
     void loadAlertsAndTasks();
   }, [loadAlertsAndTasks]);
 
+  const loadMagmaV2Feeds = useCallback(async () => {
+    try {
+      const [visRes, helRes, notRes, gmRes, ovRes] = await Promise.all([
+        fetch(`${API_BASE}/api/v2/visuals`),
+        fetch(`${API_BASE}/api/v2/helicorders`),
+        fetch(`${API_BASE}/api/v2/volcano/notices`),
+        fetch(`${API_BASE}/api/v2/ground-movements`),
+        fetch(`${API_BASE}/api/v2/geohazard-overview`),
+      ]);
+      if (visRes.ok) {
+        const j = (await visRes.json()) as { items?: VisualStationItem[] };
+        if (Array.isArray(j.items)) setVisuals(j.items);
+      }
+      if (helRes.ok) {
+        const j = (await helRes.json()) as { items?: HelicorderItem[] };
+        if (Array.isArray(j.items)) setHelicorders(j.items);
+      }
+      if (notRes.ok) {
+        const j = (await notRes.json()) as { items?: VolcanoNoticeItem[] };
+        if (Array.isArray(j.items)) setNotices(j.items);
+      }
+      if (gmRes.ok) {
+        const j = (await gmRes.json()) as { items?: GroundMovementItem[] };
+        if (Array.isArray(j.items)) setGroundMovements(j.items);
+      }
+      if (ovRes.ok) {
+        const j = (await ovRes.json()) as GeohazardOverview;
+        if (j && j.ok) setGeohazardOverview(j);
+      }
+    } catch {
+      // Abaikan gangguan sementara
+    }
+  }, []);
+
   useEffect(() => {
     void loadInitial();
     void loadEarthquakes();
-  }, [loadInitial, loadEarthquakes]);
+    void loadMagmaV2Feeds();
+  }, [loadInitial, loadEarthquakes, loadMagmaV2Feeds]);
 
   useEffect(() => {
     let cancelled = false;
@@ -359,11 +418,16 @@ export default function App() {
     const res = await fetch(`${API_BASE}/api/alerts/${encodeURIComponent(alertId)}/ack`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(ack),
+      body: JSON.stringify({ ...ack, client_token: citizenToken }),
     });
     if (res.ok) {
+      const payload = (await res.json()) as { already_acknowledged?: boolean };
       await loadAlertsAndTasks();
-      showToast("Konfirmasi penerimaan & kondisi Anda tercatat");
+      showToast(
+        payload.already_acknowledged
+          ? "Status kondisi Anda diperbarui (tanpa menggandakan jumlah konfirmasi)"
+          : "Konfirmasi penerimaan & kondisi Anda tercatat"
+      );
       return true;
     }
     const err = (await res.json().catch(() => ({}))) as { detail?: string };
@@ -706,6 +770,11 @@ export default function App() {
             eqLoading={eqLoading}
             onFilterEarthquakes={loadEarthquakes}
             myLocGeohazard={myLocGeohazard}
+            visuals={visuals}
+            helicorders={helicorders}
+            notices={notices}
+            groundMovements={groundMovements}
+            geohazardOverview={geohazardOverview}
             onNotify={showToast}
             speech={speech}
           />

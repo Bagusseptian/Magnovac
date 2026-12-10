@@ -3359,6 +3359,12 @@ input:focus-visible,
 .osm-leg-dot--evac { background: #127A43; }
 .osm-leg-dot--user { background: #0284C7; }
 .osm-leg-dot--eq { background: var(--eq-shallow-color, #DC2626); }
+.osm-leg-dot--gm { background: #9333EA; }
+.osm-ctrl-btn.is-active {
+  background: #132B57;
+  border-color: #132B57;
+  color: #FFFFFF;
+}
 .osm-volcano-divicon,
 .osm-user-divicon,
 .osm-post-divicon {
@@ -4569,6 +4575,144 @@ input:focus-visible,
     padding: 3px 9px;
   }
   .admin-kpi-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.eq-input {
+  width: 100%;
+  min-width: 0;
+  padding: 8px 11px;
+  border-radius: 10px;
+  border: 1.5px solid #CBD5E1;
+  background: #FFFFFF;
+  color: #0F1744;
+  font-size: 0.84rem;
+  font-weight: 600;
+}
+
+.eq-input::placeholder {
+  color: #64748B;
+}
+
+.eq-filter-btns {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.eq-empty-box {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 10px 4px;
+}
+
+.overview-stat-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.overview-stat-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 0.76rem;
+  font-weight: 600;
+  background: #F1F5F9;
+  color: #1E293B;
+  border: 1px solid #CBD5E1;
+}
+
+.overview-stat-chip--l1 { background: #ECFDF5; color: #065F46; border-color: #A7F3D0; }
+.overview-stat-chip--l2 { background: #FFFBEB; color: #92400E; border-color: #FDE68A; }
+.overview-stat-chip--l3 { background: #FFF7ED; color: #9A3412; border-color: #FED7AA; }
+.overview-stat-chip--l4 { background: #FEF2F2; color: #991B1B; border-color: #FECACA; }
+
+.cctv-gallery-wrap {
+  margin-bottom: 14px;
+}
+
+.panel-subheading {
+  margin: 0 0 8px;
+  font-size: 0.9rem;
+  font-weight: 800;
+  color: #0F1744;
+}
+
+.cctv-gallery-grid,
+.helicorder-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.helicorder-grid {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  margin-top: 8px;
+}
+
+.cctv-card-btn {
+  display: flex;
+  flex-direction: column;
+  padding: 0;
+  border-radius: 12px;
+  border: 1px solid #CBD5E1;
+  background: #F8FAFC;
+  overflow: hidden;
+  text-align: left;
+  cursor: pointer;
+  transition: transform 0.16s ease, box-shadow 0.16s ease;
+}
+
+.cctv-card-btn:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 6px 16px rgba(15, 23, 68, 0.12);
+}
+
+.cctv-thumb-img {
+  width: 100%;
+  height: 112px;
+  object-fit: cover;
+  display: block;
+  background: #0F1744;
+}
+
+.cctv-card-meta {
+  padding: 7px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 0.78rem;
+  color: #0F1744;
+}
+
+.cctv-card-meta span {
+  font-size: 0.72rem;
+  color: #475569;
+}
+
+.geohazard-feed-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+@media (max-width: 720px) {
+  .cctv-gallery-grid,
+  .helicorder-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 440px) {
+  .cctv-gallery-grid,
+  .helicorder-grid {
     grid-template-columns: 1fr;
   }
 }

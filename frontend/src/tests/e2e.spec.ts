@@ -242,6 +242,7 @@ test.describe("Magnovac Mode Warga, Dasbor Admin, & Animasi Vulkanik", () => {
     await expect(page.locator(".magma-author-name")).not.toContainText("Tweet");
     await expect(page.locator(".magma-author-name")).not.toContainText("Gunung Api");
     await expect(page.locator("body")).toContainText("Gunung dalam Radius Dampak");
+    await expect(page.locator("body")).toContainText("Pemantauan Nasional & Galeri CCTV PVMBG");
     await page.getByRole("button", { name: /Perbesar foto pengamatan visual/i }).click();
     await expect(page.getByRole("dialog", { name: /Foto Pengamatan Visual/i })).toBeVisible();
     await page.getByRole("button", { name: "Tutup foto visual" }).click();
@@ -254,7 +255,8 @@ test.describe("Magnovac Mode Warga, Dasbor Admin, & Animasi Vulkanik", () => {
     await expect(page.locator("body")).toContainText("Tektonik Jauh");
     await expect(page.locator("body")).toContainText("VONA ORANGE");
     await expect(page.locator("body")).toContainText("Klimatologi & Laju Angin");
-    await expect(page.locator(".eq-list-card")).toContainText("Gempa Terkini PVMBG");
+    await expect(page.locator(".eq-list-card")).toContainText("Gempa Terkini PVMBG & BMKG");
+    await expect(page.locator(".eq-list-card .panel-heading")).not.toContainText("(0)");
     await page.waitForTimeout(420);
     await page.screenshot({ path: `${SCREENSHOT_DIR}/desktop-level3.png` });
 
@@ -325,7 +327,7 @@ test.describe("Magnovac Mode Warga, Dasbor Admin, & Animasi Vulkanik", () => {
     await page.getByRole("tab", { name: "Laporan" }).click();
     await page.waitForTimeout(420);
     await expect(page.locator(".magma-report-card")).toContainText("Laporan Gunung Sumbing");
-    await expect(page.locator(".magma-report-card")).toContainText("Sunarno, Pos Pengamatan G. Sumbing");
+    await expect(page.locator(".magma-report-card .magma-author-name")).not.toBeEmpty();
     await expect(page.locator(".magma-report-card")).toContainText("3371 mdpl");
     await page.screenshot({ path: `${SCREENSHOT_DIR}/desktop-laporan-sumbing.png` });
 
@@ -358,6 +360,10 @@ test.describe("Magnovac Mode Warga, Dasbor Admin, & Animasi Vulkanik", () => {
     await expect(page.locator(".smart-alert-ack-card")).toContainText("Smart Alert");
     await page.getByRole("button", { name: "✓ Saya Terima & Aman" }).click();
     await expect(page.locator(".smart-alert-ack-card")).toContainText("Terkonfirmasi Aman");
+    const firstRatioText = await page.locator(".smart-alert-ack-card .ack-ratio-pill").textContent();
+    await page.getByRole("button", { name: /Terkonfirmasi Aman/i }).click();
+    await page.waitForTimeout(250);
+    await expect(page.locator(".smart-alert-ack-card .ack-ratio-pill")).toHaveText(firstRatioText || "");
     await expect(page.locator(".detail-orbit-decor")).toHaveCount(0);
     await expect(page.locator(".detail-dot")).toHaveCount(0);
     await page.screenshot({ path: `${SCREENSHOT_DIR}/desktop-level4.png` });

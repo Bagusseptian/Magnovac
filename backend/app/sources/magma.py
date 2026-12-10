@@ -116,6 +116,7 @@ def build_quake_history_series(
 
 MAGMA_VOLCANO_CODES = {
     "merapi": "MER",
+    "merbabu": "MBB",
     "sumbing": "SBG",
     "sindoro": "SUN",
     "sundoro": "SUN",
@@ -123,9 +124,29 @@ MAGMA_VOLCANO_CODES = {
     "slamet": "SLA",
     "kelud": "KLD",
     "semeru": "SMR",
+    "bromo": "BRO",
+    "ijen": "IJE",
+    "raung": "RAU",
     "tangkuban": "TPR",
     "tangkuban parahu": "TPR",
+    "tangkuban-parahu": "TPR",
+    "galunggung": "GAL",
+    "guntur": "GTR",
+    "papandayan": "PAP",
+    "salak": "SAL",
+    "gede": "GED",
+    "ciremai": "CER",
     "agung": "AGU",
+    "anak krakatau": "KRA",
+    "krakatau": "KRA",
+    "sinabung": "SIN",
+    "marapi": "MAR",
+    "awu": "AWU",
+    "lokon": "LOK",
+    "soputan": "SOP",
+    "gamalama": "GAM",
+    "ibu": "IBU",
+    "dukono": "DUK",
 }
 
 

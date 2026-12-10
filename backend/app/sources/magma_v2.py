@@ -4,6 +4,8 @@ import asyncio
 import json
 import logging
 import re
+import time
+import urllib.parse
 import xml.etree.ElementTree as ET
 from datetime import datetime, timedelta, timezone
 from typing import Any, Optional
@@ -16,10 +18,32 @@ from app.database import SessionLocal
 from app.models import (
     CapAlertItemSchema,
     EarthquakeItemSchema,
+    GroundMovementItemSchema,
+    HelicorderItemSchema,
     MagmaCacheRow,
     MagmaTokenRow,
+    PressReleaseItemSchema,
+    VisualStationItemSchema,
+    VolcanoNoticeItemSchema,
     utc_now,
 )
+
+ALLOWED_IMAGE_HOSTS = {
+    "magma.vsi.esdm.go.id",
+    "vsi.esdm.go.id",
+    "magma.esdm.go.id",
+    "bpptkg.esdm.go.id",
+}
+
+
+def _to_proxy_url(raw_url: str) -> str:
+    clean = (raw_url or "").strip()
+    if not clean:
+        return ""
+    parsed = urllib.parse.urlparse(clean)
+    if parsed.hostname and parsed.hostname.lower() in ALLOWED_IMAGE_HOSTS:
+        return f"/api/proxy/image?url={urllib.parse.quote(clean, safe='')}"
+    return clean
 
 logger = logging.getLogger("magnovac.magma_v2")
 
@@ -89,6 +113,66 @@ class MagmaOpenApiV2Client:
     def __init__(self) -> None:
         self._lock = asyncio.Lock()
         self._last_upstream_call_mono: float = 0.0
+        self._photo_ok_cache: dict[str, tuple[float, bool]] = {}
+        self._image_bytes_cache: dict[str, tuple[float, str, bytes]] = {}
+
+    async def validate_image_url(self, url: str) -> bool:
+        clean = (url or "").strip()
+        if not clean:
+            return False
+        now_m = time.monotonic()
+        cached = self._photo_ok_cache.get(clean)
+        if cached and (now_m - cached[0]) < 900.0:
+            return cached[1]
+        parsed = urllib.parse.urlparse(clean)
+        if not parsed.hostname or parsed.hostname.lower() not in ALLOWED_IMAGE_HOSTS:
+            return False
+        headers = {"User-Agent": "Magnovac/2.0 (Hackathon PVMBG Coordination)"}
+        if parsed.hostname.lower() == "vsi.esdm.go.id":
+            tok = await self._ensure_bearer_token(force_refresh=False)
+            if tok:
+                headers["Authorization"] = f"Bearer {tok}"
+        ok = False
+        try:
+            async with httpx.AsyncClient(timeout=5.0, follow_redirects=True, headers=headers) as client:
+                resp = await client.head(clean)
+                if resp.status_code == 405:
+                    resp = await client.get(clean)
+                ctype = (resp.headers.get("content-type") or "").lower()
+                ok = resp.status_code == 200 and ctype.startswith("image/")
+        except Exception:
+            ok = False
+        self._photo_ok_cache[clean] = (now_m, ok)
+        return ok
+
+    async def fetch_proxied_image(self, url: str) -> Optional[tuple[str, bytes]]:
+        clean = (url or "").strip()
+        parsed = urllib.parse.urlparse(clean)
+        if parsed.scheme not in ("http", "https") or not parsed.hostname:
+            return None
+        if parsed.hostname.lower() not in ALLOWED_IMAGE_HOSTS:
+            return None
+        now_m = time.monotonic()
+        cached = self._image_bytes_cache.get(clean)
+        if cached and (now_m - cached[0]) < 600.0:
+            return cached[1], cached[2]
+        headers = {"User-Agent": "Magnovac/2.0 (Hackathon PVMBG Coordination)"}
+        if parsed.hostname.lower() == "vsi.esdm.go.id":
+            tok = await self._ensure_bearer_token(force_refresh=False)
+            if tok:
+                headers["Authorization"] = f"Bearer {tok}"
+        try:
+            async with httpx.AsyncClient(timeout=10.0, follow_redirects=True, headers=headers) as client:
+                resp = await client.get(clean)
+                ctype = (resp.headers.get("content-type") or "image/png").split(";")[0].strip().lower()
+                if resp.status_code == 200 and ctype.startswith("image/") and resp.content:
+                    if len(self._image_bytes_cache) > 64:
+                        self._image_bytes_cache.clear()
+                    self._image_bytes_cache[clean] = (now_m, ctype, resp.content)
+                    return ctype, resp.content
+        except Exception:
+            return None
+        return None
 
     def has_credentials(self) -> bool:
         s = get_settings()
@@ -306,64 +390,459 @@ class MagmaOpenApiV2Client:
     async def get_latest_vona(self) -> dict[str, Any]:
         return await self.fetch_cached_json("v2:volcano:vona:latest", "/api/v2/volcano/vona/latest", ttl_seconds=90, require_auth=True)
 
-    async def get_earthquakes(self, start_date: str = "", end_date: str = "", search: str = "") -> dict[str, Any]:
-        if start_date or end_date or search:
-            key = f"v2:eq:filter:{start_date}:{end_date}:{search[:40]}"
-            res = await self.fetch_cached_json(
-                key,
-                "/api/v2/earthquake-tsunami/filter",
-                ttl_seconds=120,
-                params={"start_date": start_date, "end_date": end_date, "search": search, "page": 1},
-                require_auth=True,
-            )
-        else:
-            res = await self.fetch_cached_json(
-                "v2:eq:list", "/api/v2/earthquake-tsunami", ttl_seconds=120, require_auth=True
-            )
-
-        if not res.get("ok"):
-            return res
-
-        raw = res.get("data")
-        rows = raw.get("data") if isinstance(raw, dict) else raw
-        if not isinstance(rows, list):
-            rows = [rows] if isinstance(rows, dict) else []
+    async def _fetch_bmkg_earthquakes(self) -> list[EarthquakeItemSchema]:
+        """Ambil umpan resmi terbuka BMKG TEWS (gempa dirasakan & M>=5 terkini) sebagai pelengkap."""
+        now = utc_now()
+        cache_key = "pub:bmkg:earthquakes"
+        with SessionLocal() as db:
+            crow = db.query(MagmaCacheRow).filter(MagmaCacheRow.cache_key == cache_key).first()
+            if crow:
+                try:
+                    fat = crow.fetched_at
+                    if fat.tzinfo is None:
+                        fat = fat.replace(tzinfo=timezone.utc)
+                    if (now - fat).total_seconds() < 120:
+                        raw_list = json.loads(crow.payload_json)
+                        return [EarthquakeItemSchema.model_validate(x) for x in raw_list]
+                except Exception:
+                    pass
 
         items: list[EarthquakeItemSchema] = []
-        for idx, row in enumerate(rows[:20]):
-            if not isinstance(row, dict):
-                continue
-            judul = str(row.get("judul") or row.get("title") or f"Kajian Gempa #{idx + 1}")
-            desc_raw = str(row.get("deskripsi") or row.get("description") or row.get("ringkasan") or "")
-            lat_parsed, lon_parsed, mag_parsed, depth_parsed = _extract_coords_from_text(f"{judul} {desc_raw}")
-            lat_v = row.get("latitude") or row.get("lat") or lat_parsed
-            lon_v = row.get("longitude") or row.get("lon") or row.get("lng") or lon_parsed
-            mag_v = row.get("magnitudo") or row.get("magnitude") or mag_parsed
-            depth_v = row.get("kedalaman") or row.get("depth") or depth_parsed
-            items.append(
-                EarthquakeItemSchema(
-                    id=str(row.get("id") or f"eq-{idx}"),
-                    title=judul,
-                    occurred_at=str(
-                        row.get("created_at")
-                        or row.get("updated_at")
-                        or row.get("tanggal")
-                        or row.get("date")
-                        or res.get("fetched_at")
-                    ),
-                    magnitude=float(mag_v) if isinstance(mag_v, (int, float)) else mag_parsed,
-                    depth_km=float(depth_v) if isinstance(depth_v, (int, float)) else depth_parsed,
-                    lat=float(lat_v) if isinstance(lat_v, (int, float)) else lat_parsed,
-                    lon=float(lon_v) if isinstance(lon_v, (int, float)) else lon_parsed,
-                    region=str(row.get("wilayah") or row.get("kab_kota") or row.get("provinsi") or ""),
-                    summary=_strip_html(desc_raw)[:340] or judul,
-                    source_url=row.get("url"),
+        seen_ids: set[str] = set()
+        urls = [
+            ("dirasakan", "https://data.bmkg.go.id/DataMKG/TEWS/gempadirasakan.json"),
+            ("terkini", "https://data.bmkg.go.id/DataMKG/TEWS/gempaterkini.json"),
+        ]
+        try:
+            async with httpx.AsyncClient(
+                timeout=8.0,
+                follow_redirects=True,
+                headers={"User-Agent": "Magnovac/2.0"},
+            ) as client:
+                for kind, u in urls:
+                    r = await client.get(u)
+                    if r.status_code != 200:
+                        continue
+                    data = r.json()
+                    rows = (((data or {}).get("Infogempa") or {}).get("gempa")) or []
+                    if isinstance(rows, dict):
+                        rows = [rows]
+                    for idx, g in enumerate(rows[:15]):
+                        if not isinstance(g, dict):
+                            continue
+                        coords_raw = str(g.get("Coordinates") or "")
+                        lat_v: Optional[float] = None
+                        lon_v: Optional[float] = None
+                        if "," in coords_raw:
+                            parts = coords_raw.split(",", 1)
+                            try:
+                                lat_v = float(parts[0].strip())
+                                lon_v = float(parts[1].strip())
+                            except ValueError:
+                                pass
+                        mag_s = str(g.get("Magnitude") or "").replace(",", ".")
+                        dep_s = re.sub(r"[^0-9.]", "", str(g.get("Kedalaman") or ""))
+                        try:
+                            mag_v = float(mag_s) if mag_s else None
+                        except ValueError:
+                            mag_v = None
+                        try:
+                            dep_v = float(dep_s) if dep_s else None
+                        except ValueError:
+                            dep_v = None
+
+                        dt_str = str(g.get("DateTime") or f"{g.get('Tanggal', '')} {g.get('Jam', '')}").strip()
+                        eid = f"bmkg-{kind}-{dt_str}-{idx}"
+                        if eid in seen_ids:
+                            continue
+                        seen_ids.add(eid)
+                        wilayah = str(g.get("Wilayah") or "Indonesia")
+                        dirasakan = str(g.get("Dirasakan") or g.get("Potensi") or "")
+                        items.append(
+                            EarthquakeItemSchema(
+                                id=eid,
+                                title=f"Gempa {g.get('Tanggal', '')} {g.get('Jam', '')} — {wilayah}",
+                                occurred_at=dt_str,
+                                magnitude=mag_v,
+                                depth_km=dep_v,
+                                lat=lat_v,
+                                lon=lon_v,
+                                region=wilayah,
+                                nearest_city=wilayah,
+                                intensity=dirasakan,
+                                tsunami_potential=str(g.get("Potensi") or ""),
+                                recommendation=dirasakan or "Pantau informasi resmi BMKG & BPBD setempat.",
+                                summary=f"{wilayah}. {('Dirasakan / Potensi: ' + dirasakan) if dirasakan else ''}".strip(),
+                                source_url="https://data.bmkg.go.id",
+                                source_attribution="Sumber: BMKG TEWS",
+                            )
+                        )
+        except Exception as exc:
+            logger.warning("BMKG TEWS fallback gagal: %s", exc)
+            return []
+
+        if items:
+            with SessionLocal() as db:
+                crow = db.query(MagmaCacheRow).filter(MagmaCacheRow.cache_key == cache_key).first()
+                serialized = json.dumps([it.model_dump() for it in items], ensure_ascii=False)
+                if crow is None:
+                    db.add(MagmaCacheRow(cache_key=cache_key, payload_json=serialized, fetched_at=now))
+                else:
+                    crow.payload_json = serialized
+                    crow.fetched_at = now
+                db.commit()
+        return items
+
+    async def get_earthquakes(
+        self,
+        start_date: str = "",
+        end_date: str = "",
+        search: str = "",
+        include_bmkg: bool = True,
+    ) -> dict[str, Any]:
+        # Ambil daftar MAGMA PVMBG (gunakan endpoint filter jika filter diisi, atau list utama + filter lokal akurat)
+        res = await self.fetch_cached_json(
+            "v2:eq:list", "/api/v2/earthquake-tsunami", ttl_seconds=120, require_auth=True
+        )
+        pvmbg_items: list[EarthquakeItemSchema] = []
+        if res.get("ok"):
+            raw = res.get("data")
+            rows = raw.get("data") if isinstance(raw, dict) else raw
+            if not isinstance(rows, list):
+                rows = [rows] if isinstance(rows, dict) else []
+
+            for idx, row in enumerate(rows[:25]):
+                if not isinstance(row, dict):
+                    continue
+                judul = str(row.get("judul") or row.get("title") or f"Kajian Gempa #{idx + 1}")
+                desc_raw = str(row.get("deskripsi") or row.get("description") or "")
+                rek_raw = _strip_html(str(row.get("rekomendasi") or ""))
+                lat_parsed, lon_parsed, mag_parsed, depth_parsed = _extract_coords_from_text(f"{judul} {desc_raw}")
+                lat_v = row.get("latitude") if row.get("latitude") is not None else lat_parsed
+                lon_v = row.get("longitude") if row.get("longitude") is not None else lon_parsed
+                mag_v = row.get("magnitude") if row.get("magnitude") is not None else mag_parsed
+                depth_v = row.get("kedalaman") if row.get("kedalaman") is not None else depth_parsed
+                lokasi = str(row.get("lokasi") or row.get("kota_terdekat") or row.get("wilayah") or "")
+                kota = str(row.get("kota_terdekat") or "")
+                tsunami = str(row.get("berpotensi_tsunami") or "")
+                intensitas = str(row.get("intensitas") or "")
+                occurred = str(row.get("local_datetime") or row.get("date") or res.get("fetched_at"))
+                if row.get("time_zone") and str(row.get("time_zone")) not in occurred:
+                    occurred = f"{occurred} {row.get('time_zone')}".strip()
+                thumb = _to_proxy_url(str(row.get("thumbnail") or ""))
+                pvmbg_items.append(
+                    EarthquakeItemSchema(
+                        id=str(row.get("id") or f"eq-{idx}"),
+                        title=judul,
+                        occurred_at=occurred,
+                        magnitude=float(mag_v) if isinstance(mag_v, (int, float)) else mag_parsed,
+                        depth_km=float(depth_v) if isinstance(depth_v, (int, float)) else depth_parsed,
+                        lat=float(lat_v) if isinstance(lat_v, (int, float)) else lat_parsed,
+                        lon=float(lon_v) if isinstance(lon_v, (int, float)) else lon_parsed,
+                        region=lokasi or kota or judul,
+                        nearest_city=kota,
+                        intensity=intensitas,
+                        tsunami_potential=tsunami,
+                        recommendation=rek_raw[:420],
+                        thumbnail_url=thumb or None,
+                        summary=_strip_html(desc_raw)[:340] or judul,
+                        source_url=row.get("url"),
+                        source_attribution="Sumber: MAGMA Indonesia, PVMBG",
+                    )
                 )
-            )
+
+        bmkg_items = await self._fetch_bmkg_earthquakes() if include_bmkg else []
+        combined = pvmbg_items + bmkg_items
+
+        q = search.strip().lower()
+        filtered: list[EarthquakeItemSchema] = []
+        for it in combined:
+            if q:
+                hay = f"{it.title} {it.region} {it.nearest_city} {it.summary} {it.intensity}".lower()
+                if q not in hay:
+                    continue
+            if start_date or end_date:
+                m_d = re.search(r"(\d{4}-\d{2}-\d{2})", it.occurred_at or "")
+                if m_d:
+                    d_iso = m_d.group(1)
+                    if start_date and d_iso < start_date:
+                        continue
+                    if end_date and d_iso > end_date:
+                        continue
+            filtered.append(it)
 
         return {
-            **res,
+            "ok": bool(res.get("ok") or filtered),
+            "cached": bool(res.get("cached", True)),
+            "is_stale": bool(res.get("is_stale", False)),
+            "fetched_at": res.get("fetched_at") or utc_now().isoformat(),
+            "source_attribution": "Sumber: MAGMA Indonesia, PVMBG & BMKG TEWS",
+            "total_unfiltered": len(combined),
+            "items": [it.model_dump() for it in filtered[:30]],
+        }
+
+    async def get_volcano_visuals(self, volcano_code: str = "") -> dict[str, Any]:
+        """Ambil daftar foto CCTV / IRCAM aktual dari /api/v2/volcano/visual."""
+        all_rows: list[dict[str, Any]] = []
+        first_res: Optional[dict[str, Any]] = None
+        for pg in (1, 2, 3, 4, 5):
+            r = await self.fetch_cached_json(
+                f"v2:volcano:visual:p{pg}",
+                "/api/v2/volcano/visual",
+                ttl_seconds=180,
+                params={"page": pg},
+                require_auth=True,
+            )
+            if first_res is None:
+                first_res = r
+            if not r.get("ok"):
+                break
+            d_list = (((r.get("data") or {}).get("data") or {}).get("data")) or []
+            if not isinstance(d_list, list) or not d_list:
+                break
+            all_rows.extend(d_list)
+
+        code_up = volcano_code.strip().upper()
+        items: list[VisualStationItemSchema] = []
+        for row in all_rows:
+            if not isinstance(row, dict):
+                continue
+            vc = str(row.get("volcano_code") or "").upper()
+            if code_up and vc != code_up:
+                continue
+            urls = row.get("urls") or []
+            raw_img = str(urls[0]) if isinstance(urls, list) and urls else ""
+            if not raw_img:
+                continue
+            items.append(
+                VisualStationItemSchema(
+                    id=str(row.get("id") or f"{vc}-{row.get('station', 'cam')}"),
+                    volcano_code=vc,
+                    volcano_name=str(row.get("volcano_name") or vc),
+                    station=str(row.get("station") or "Pos"),
+                    sensor=str(row.get("sensor") or "CCTV"),
+                    captured_at=str(row.get("captured_at") or ""),
+                    image_url=_to_proxy_url(raw_img),
+                )
+            )
+        return {
+            "ok": bool(items or (first_res and first_res.get("ok"))),
+            "fetched_at": (first_res or {}).get("fetched_at") or utc_now().isoformat(),
+            "source_attribution": "Sumber: MAGMA Indonesia, PVMBG",
+            "items": [it.model_dump() for it in items[:24]],
+        }
+
+    async def get_volcano_helicorders(self, volcano_code: str = "") -> dict[str, Any]:
+        """Ambil rekaman gambar seismograf helicorder stasiun PVMBG (/api/v2/volcano/helicorder)."""
+        all_rows: list[dict[str, Any]] = []
+        first_res: Optional[dict[str, Any]] = None
+        for pg in (1, 2):
+            r = await self.fetch_cached_json(
+                f"v2:volcano:helicorder:p{pg}",
+                "/api/v2/volcano/helicorder",
+                ttl_seconds=300,
+                params={"page": pg},
+                require_auth=True,
+            )
+            if first_res is None:
+                first_res = r
+            if not r.get("ok"):
+                break
+            d_list = (((r.get("data") or {}).get("data") or {}).get("data")) or []
+            if not isinstance(d_list, list) or not d_list:
+                break
+            all_rows.extend(d_list)
+
+        code_up = volcano_code.strip().upper()
+        items: list[HelicorderItemSchema] = []
+        for row in all_rows:
+            if not isinstance(row, dict):
+                continue
+            vc = str(row.get("volcano_code") or "").upper()
+            if code_up and vc != code_up:
+                continue
+            prev = row.get("preview") or {}
+            raw_url = str(prev.get("url") or "")
+            if not raw_url:
+                continue
+            items.append(
+                HelicorderItemSchema(
+                    id=int(row.get("id") or 0),
+                    volcano_code=vc,
+                    volcano_name=str(row.get("volcano_name") or vc),
+                    scnl=str(row.get("scnl") or ""),
+                    station=str(row.get("station") or ""),
+                    channel=str(row.get("channel") or "EHZ"),
+                    image_url=_to_proxy_url(raw_url),
+                )
+            )
+        return {
+            "ok": bool(items or (first_res and first_res.get("ok"))),
+            "fetched_at": (first_res or {}).get("fetched_at") or utc_now().isoformat(),
+            "source_attribution": "Sumber: MAGMA Indonesia, PVMBG",
+            "items": [it.model_dump() for it in items[:20]],
+        }
+
+    async def get_volcano_notices(self) -> dict[str, Any]:
+        """Gabungkan VEN (/volcano/ven) & VONA (/volcano/vona/latest) resmi PVMBG."""
+        ven_res = await self.fetch_cached_json(
+            "v2:volcano:ven:list", "/api/v2/volcano/ven", ttl_seconds=120, params={"page": 1}, require_auth=True
+        )
+        vona_res = await self.get_latest_vona()
+        notices: list[VolcanoNoticeItemSchema] = []
+
+        # VONA latest
+        if vona_res.get("ok") and isinstance(vona_res.get("data"), dict):
+            vd = vona_res["data"].get("data") or vona_res["data"]
+            if isinstance(vd, dict) and vd.get("noticenumber"):
+                notices.append(
+                    VolcanoNoticeItemSchema(
+                        id=f"vona-{vd.get('uuid') or vd.get('noticenumber')}",
+                        kind="VONA",
+                        volcano_code=str(vd.get("code_id") or ""),
+                        volcano_name=f"Gunung {vd.get('volcano') or ''}".strip(),
+                        issued_at=str(vd.get("issued") or ""),
+                        status_or_code=f"VONA {vd.get('cu_code') or 'ORANGE'}",
+                        summary=str(vd.get("description") or vd.get("vas") or ""),
+                        official_recommendation=str(vd.get("vas") or vd.get("description") or ""),
+                        share_url=((vd.get("share") or {}).get("url")),
+                    )
+                )
+
+        # VEN list
+        if ven_res.get("ok") and isinstance(ven_res.get("data"), dict):
+            raw = ven_res["data"].get("data")
+            rows = raw.get("data") if isinstance(raw, dict) else (raw if isinstance(raw, list) else [])
+            for idx, r in enumerate((rows or [])[:12]):
+                if not isinstance(r, dict):
+                    continue
+                desk = r.get("deskripsi") or {}
+                vis_str = str(desk.get("visual") or "") if isinstance(desk, dict) else _strip_html(str(desk))
+                notices.append(
+                    VolcanoNoticeItemSchema(
+                        id=f"ven-{r.get('id') or idx}",
+                        kind="VEN",
+                        volcano_code=str(r.get("code_ga") or ""),
+                        volcano_name=f"Gunung {r.get('nama_gunung_api') or ''}".strip(),
+                        issued_at=str(r.get("local_datetime") or r.get("local_date") or ""),
+                        status_or_code=str(r.get("tingkat_aktivitas") or "VEN Erupsi"),
+                        summary=vis_str or f"Informasi Letusan {r.get('nama_gunung_api')}",
+                        official_recommendation=_strip_html(str(r.get("rekomendasi") or "")),
+                        photo_url=_to_proxy_url(str(r.get("foto") or "")) or None,
+                        share_url=((r.get("share") or {}).get("url")) if isinstance(r.get("share"), dict) else r.get("url"),
+                    )
+                )
+
+        return {
+            "ok": bool(notices),
+            "fetched_at": (ven_res.get("fetched_at") or vona_res.get("fetched_at") or utc_now().isoformat()),
+            "source_attribution": "Sumber: MAGMA Indonesia, PVMBG",
+            "items": [n.model_dump() for n in notices],
+        }
+
+    async def get_ground_movements(self) -> dict[str, Any]:
+        """Ambil daftar tanggapan kejadian gerakan tanah / longsor (/api/v2/ground-movement)."""
+        res = await self.fetch_cached_json(
+            "v2:gm:list", "/api/v2/ground-movement", ttl_seconds=300, require_auth=True
+        )
+        items: list[GroundMovementItemSchema] = []
+        if res.get("ok") and isinstance(res.get("data"), dict):
+            rows = res["data"].get("data") or []
+            for idx, r in enumerate(rows[:15]):
+                if not isinstance(r, dict):
+                    continue
+                items.append(
+                    GroundMovementItemSchema(
+                        id=str(r.get("id") or f"gm-{idx}"),
+                        title=str(r.get("judul") or "Tanggapan Gerakan Tanah"),
+                        reporter=str(r.get("pelapor") or ""),
+                        occurred_at=str(r.get("local_datetime") or r.get("updated_at") or ""),
+                        lat=float(r["latitude"]) if isinstance(r.get("latitude"), (int, float)) else None,
+                        lon=float(r["longitude"]) if isinstance(r.get("longitude"), (int, float)) else None,
+                        province=str(r.get("provinsi") or ""),
+                        city=str(r.get("kabupaten_kota") or ""),
+                        district=str(r.get("kecamatan") or ""),
+                        vulnerability=_strip_html(str(r.get("kerentanan") or ""))[:260],
+                        recommendation=_strip_html(str(r.get("rekomendasi") or ""))[:320],
+                        share_url=((r.get("share") or {}).get("url")) if isinstance(r.get("share"), dict) else r.get("url"),
+                    )
+                )
+        return {
+            "ok": bool(res.get("ok") or items),
+            "fetched_at": res.get("fetched_at") or utc_now().isoformat(),
+            "source_attribution": "Sumber: MAGMA Indonesia, PVMBG",
             "items": [it.model_dump() for it in items],
+        }
+
+    async def get_geohazard_overview(self) -> dict[str, Any]:
+        """Ambil ringkasan statistik nasional PVMBG, rekomendasi teknis, status-date, dan press release."""
+        status_res = await self.get_volcano_statuses()
+        stats_res = await self.fetch_cached_json(
+            "v2:dash:stats",
+            "/api/v2/geohazard-dashboard/statistics",
+            ttl_seconds=300,
+            params={"period": 1},
+            require_auth=True,
+        )
+        rektek_res = await self.fetch_cached_json(
+            "v2:dash:rektek",
+            "/api/v2/geohazard-dashboard/rektek",
+            ttl_seconds=300,
+            require_auth=True,
+        )
+        press_res = await self.fetch_cached_json(
+            "v2:press:list",
+            "/api/v2/press-release",
+            ttl_seconds=300,
+            params={"page": 1, "limit": 6},
+            require_auth=True,
+        )
+        layers_res = await self.fetch_cached_json(
+            "pub:wms:layers",
+            "/api/public/geohazard/map-layer/layers",
+            ttl_seconds=1800,
+            require_auth=False,
+        )
+
+        press_items: list[PressReleaseItemSchema] = []
+        if press_res.get("ok") and isinstance(press_res.get("data"), dict):
+            for p in (press_res["data"].get("data") or [])[:6]:
+                if not isinstance(p, dict):
+                    continue
+                v_obj = p.get("volcano") or {}
+                press_items.append(
+                    PressReleaseItemSchema(
+                        id=str(p.get("id") or ""),
+                        title=str(p.get("title") or ""),
+                        date=str(p.get("date") or ""),
+                        author=str(p.get("author") or ""),
+                        letter_number=str(p.get("letter_number") or ""),
+                        volcano_name=str(v_obj.get("name")) if isinstance(v_obj, dict) and v_obj.get("name") else None,
+                        thumbnail_url=_to_proxy_url(str(p.get("thumbnail") or "")) or None,
+                        detail_url=str(p.get("detail_url") or ""),
+                    )
+                )
+
+        latest_groups = ((status_res.get("data") or {}).get("latest") or []) if isinstance(status_res.get("data"), dict) else []
+        level_counts = [
+            {
+                "level": int(g.get("level") or 1),
+                "status": str(g.get("status") or ""),
+                "count": int(g.get("jumlah") or len(g.get("daftar_gunungapi") or [])),
+            }
+            for g in latest_groups
+            if isinstance(g, dict)
+        ]
+
+        return {
+            "ok": bool(status_res.get("ok") or stats_res.get("ok") or press_items),
+            "fetched_at": status_res.get("fetched_at") or utc_now().isoformat(),
+            "source_attribution": "Sumber: MAGMA Indonesia, PVMBG",
+            "level_counts": level_counts,
+            "statistics": stats_res.get("data") if stats_res.get("ok") else {"var": 0, "ven": 0, "vona": 0},
+            "rektek": rektek_res.get("data") if rektek_res.get("ok") else {},
+            "press_releases": [p.model_dump() for p in press_items],
+            "wms_layers": layers_res.get("data") if layers_res.get("ok") else {},
         }
 
     async def get_my_location_geohazard(self, lat: float, lng: float) -> dict[str, Any]:
@@ -565,6 +1044,26 @@ class MagmaOpenApiV2Client:
 
         notice_num = str(lap.get("noticenumber") or utc_now().strftime("%Y%m%d%H%M"))
         period_date = str(lap.get("tanggal") or "")
+
+        # Cari foto resmi terbaru yang benar-benar bisa dimuat (status 200 image/*) dari histori VAR ini
+        chosen_raw_photo = ""
+        for cand_item in arr[:8]:
+            if not isinstance(cand_item, dict):
+                continue
+            cand_foto = str((((cand_item.get("laporan_terakhir") or {}).get("visual") or {}).get("foto")) or "").strip()
+            if cand_foto and await self.validate_image_url(cand_foto):
+                chosen_raw_photo = cand_foto
+                break
+        if not chosen_raw_photo:
+            vis_gal = await self.get_volcano_visuals(code)
+            gal_items = vis_gal.get("items") or []
+            if gal_items:
+                chosen_photo_url = str(gal_items[0].get("image_url") or "")
+            else:
+                chosen_photo_url = ""
+        else:
+            chosen_photo_url = _to_proxy_url(chosen_raw_photo)
+
         seismo = SeismographReading(
             amplitude_mm=round(max_amp, 1),
             frequency_hz=round(1.5 + level * 0.7, 1),
@@ -583,7 +1082,7 @@ class MagmaOpenApiV2Client:
                 lava_max_distance_m=int(float(lava_m.group(2).replace(".", "").replace(",", "."))) if lava_m else 0,
                 river_sectors=rek_text[:180] if rek_text else "Sektor puncak dan hulu sungai berhulu puncak",
                 ash_column_m=0,
-                visual_photo_url=str(vis.get("foto") or ""),
+                visual_photo_url=chosen_photo_url,
                 volcano_coords_label=coords_label,
                 elevation_m=int(float(ga.get("elevation") or 2968)),
             ),
@@ -606,6 +1105,7 @@ class MagmaOpenApiV2Client:
         observed_dt = _parse_iso_or_local(var_res.get("fetched_at")) or utc_now()
         obs = SourceObservation(
             volcano_id=volcano_id,
+            volcano_name=volcano_name,
             mode=DataMode.LIVE,
             report_id=f"MAGMA-V2-{code}-{notice_num}",
             level=level,

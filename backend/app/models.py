@@ -288,6 +288,7 @@ class CreateAlertRequest(BaseModel):
 
 
 class AlertAckRequest(BaseModel):
+    client_token: str = Field(default="anon", min_length=1, max_length=96)
     recipient_name: str = Field(default="Warga Sekitar", min_length=2, max_length=80)
     area_label: str = Field(default="Sekitar Lereng", min_length=2, max_length=120)
     condition_status: Literal["AMAN", "SIAGA_EVAKUASI", "BUTUH_BANTUAN"] = "AMAN"
@@ -297,6 +298,7 @@ class AlertAckRequest(BaseModel):
 class AlertAckSchema(BaseModel):
     id: str
     alert_id: str
+    client_token: str = "anon"
     recipient_name: str
     area_label: str
     condition_status: Literal["AMAN", "SIAGA_EVAKUASI", "BUTUH_BANTUAN"]
@@ -364,6 +366,11 @@ class EarthquakeItemSchema(BaseModel):
     lat: Optional[float] = None
     lon: Optional[float] = None
     region: str = ""
+    nearest_city: str = ""
+    intensity: str = ""
+    tsunami_potential: str = ""
+    recommendation: str = ""
+    thumbnail_url: Optional[str] = None
     summary: str = ""
     source_url: Optional[str] = None
     source_attribution: str = "Sumber: MAGMA Indonesia, PVMBG"
@@ -376,6 +383,70 @@ class CapAlertItemSchema(BaseModel):
     summary: str
     link: str
     alert_kind: Literal["VEN", "VONA", "OTHER"] = "OTHER"
+
+
+class VisualStationItemSchema(BaseModel):
+    id: str
+    volcano_code: str
+    volcano_name: str
+    station: str
+    sensor: str = "CCTV"
+    captured_at: str = ""
+    image_url: str = ""
+    source_attribution: str = "Sumber: MAGMA Indonesia, PVMBG"
+
+
+class HelicorderItemSchema(BaseModel):
+    id: int
+    volcano_code: str
+    volcano_name: str
+    scnl: str
+    station: str
+    channel: str = "EHZ"
+    image_url: str = ""
+    source_attribution: str = "Sumber: MAGMA Indonesia, PVMBG"
+
+
+class VolcanoNoticeItemSchema(BaseModel):
+    id: str
+    kind: Literal["VEN", "VONA"]
+    volcano_code: str
+    volcano_name: str
+    issued_at: str
+    status_or_code: str
+    summary: str
+    official_recommendation: str = ""
+    photo_url: Optional[str] = None
+    share_url: Optional[str] = None
+    source_attribution: str = "Sumber: MAGMA Indonesia, PVMBG"
+
+
+class GroundMovementItemSchema(BaseModel):
+    id: str
+    title: str
+    reporter: str = ""
+    occurred_at: str = ""
+    lat: Optional[float] = None
+    lon: Optional[float] = None
+    province: str = ""
+    city: str = ""
+    district: str = ""
+    vulnerability: str = ""
+    recommendation: str = ""
+    share_url: Optional[str] = None
+    source_attribution: str = "Sumber: MAGMA Indonesia, PVMBG"
+
+
+class PressReleaseItemSchema(BaseModel):
+    id: str
+    title: str
+    date: str = ""
+    author: str = ""
+    letter_number: str = ""
+    volcano_name: Optional[str] = None
+    thumbnail_url: Optional[str] = None
+    detail_url: Optional[str] = None
+    source_attribution: str = "Sumber: MAGMA Indonesia, PVMBG"
 
 
 # --- SQLAlchemy ORM Tables ---
@@ -503,6 +574,7 @@ class AlertAckRow(Base):
 
     id: Mapped[str] = mapped_column(String(64), primary_key=True)
     alert_id: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
+    client_token: Mapped[str] = mapped_column(String(96), nullable=False, default="anon", index=True)
     recipient_name: Mapped[str] = mapped_column(String(80), nullable=False)
     area_label: Mapped[str] = mapped_column(String(120), nullable=False)
     condition_status: Mapped[str] = mapped_column(String(32), nullable=False, default="AMAN")

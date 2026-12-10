@@ -317,9 +317,88 @@ export interface EarthquakeItem {
   lat: number | null;
   lon: number | null;
   region: string;
+  nearest_city?: string;
+  intensity?: string;
+  tsunami_potential?: string;
+  recommendation?: string;
+  thumbnail_url?: string | null;
   summary: string;
   source_url?: string | null;
   source_attribution: string;
+}
+
+export interface VisualStationItem {
+  id: string;
+  volcano_code: string;
+  volcano_name: string;
+  station: string;
+  sensor: string;
+  captured_at: string;
+  image_url: string;
+  source_attribution: string;
+}
+
+export interface HelicorderItem {
+  id: number;
+  volcano_code: string;
+  volcano_name: string;
+  scnl: string;
+  station: string;
+  channel: string;
+  image_url: string;
+  source_attribution: string;
+}
+
+export interface VolcanoNoticeItem {
+  id: string;
+  kind: "VEN" | "VONA";
+  volcano_code: string;
+  volcano_name: string;
+  issued_at: string;
+  status_or_code: string;
+  summary: string;
+  official_recommendation: string;
+  photo_url?: string | null;
+  share_url?: string | null;
+  source_attribution: string;
+}
+
+export interface GroundMovementItem {
+  id: string;
+  title: string;
+  reporter: string;
+  occurred_at: string;
+  lat: number | null;
+  lon: number | null;
+  province: string;
+  city: string;
+  district: string;
+  vulnerability: string;
+  recommendation: string;
+  share_url?: string | null;
+  source_attribution: string;
+}
+
+export interface PressReleaseItem {
+  id: string;
+  title: string;
+  date: string;
+  author: string;
+  letter_number: string;
+  volcano_name?: string | null;
+  thumbnail_url?: string | null;
+  detail_url?: string | null;
+  source_attribution: string;
+}
+
+export interface GeohazardOverview {
+  ok: boolean;
+  fetched_at: string;
+  source_attribution: string;
+  level_counts: Array<{ level: number; status: string; count: number }>;
+  statistics: { var?: number; ven?: number; vona?: number };
+  rektek: Record<string, { date?: string; context?: string; url?: string }>;
+  press_releases: PressReleaseItem[];
 }
 
 export interface GeohazardMyLocation {

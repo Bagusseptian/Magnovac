@@ -27,16 +27,17 @@ from app.models import (
 
 settings = get_settings()
 
+db_url = settings.resolved_database_url
 # Ensure parent directory exists for SQLite files
-if settings.database_url.startswith("sqlite:///"):
-    db_rel = settings.database_url.replace("sqlite:///", "", 1)
+if db_url.startswith("sqlite:///"):
+    db_rel = db_url.replace("sqlite:///", "", 1)
     db_path = Path(db_rel)
     if db_path.parent and str(db_path.parent) != ".":
         db_path.parent.mkdir(parents=True, exist_ok=True)
 
 engine = create_engine(
-    settings.database_url,
-    connect_args={"check_same_thread": False} if settings.database_url.startswith("sqlite") else {},
+    db_url,
+    connect_args={"check_same_thread": False} if db_url.startswith("sqlite") else {},
     echo=False,
 )
 SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
@@ -118,10 +119,18 @@ def init_db() -> None:
         cols = [row[1] for row in conn.execute(text("PRAGMA table_info(current_states)")).fetchall()]
         if "seismograph_json" not in cols:
             conn.execute(text("ALTER TABLE current_states ADD COLUMN seismograph_json TEXT"))
+        ack_cols = [row[1] for row in conn.execute(text("PRAGMA table_info(alert_acknowledgements)")).fetchall()]
+        if "client_token" not in ack_cols:
+            conn.execute(text("ALTER TABLE alert_acknowledgements ADD COLUMN client_token VARCHAR(96) DEFAULT 'anon' NOT NULL"))
     now = utc_now()
+    default_mode = (
+        DataMode.LIVE.value
+        if (settings.magma_app_id.strip() and settings.magma_secret_key.strip())
+        else DataMode.SIMULATION.value
+    )
     with SessionLocal() as db:
         if not db.query(SystemSettingRow).filter(SystemSettingRow.key == "active_mode").first():
-            db.add(SystemSettingRow(key="active_mode", value=DataMode.SIMULATION.value, updated_at=now))
+            db.add(SystemSettingRow(key="active_mode", value=default_mode, updated_at=now))
 
         base_param = default_parameter_set(settings.default_volcano_id)
         for mode in (DataMode.LIVE.value, DataMode.SIMULATION.value):
