@@ -1,0 +1,11 @@
+# ACL per topik untuk MAGMA-Bridge
+
+# Akun backend/server memiliki hak baca & tulis pada seluruh topik gunung
+user magma_server
+topic readwrite gunung/#
+
+# Akun perangkat ESP32 hanya boleh membaca notif dan menulis status & ack miliknya
+user magma_device
+topic read gunung/+/notif
+topic write gunung/+/device/+/status
+topic write gunung/+/device/+/ack

@@ -1,0 +1,223 @@
+{
+  "scenario_id": "darurat",
+  "title": "Skenario darurat cepat (Level III ke Level IV)",
+  "description": "Simulasi kondisi kritis cepat untuk latihan respons warga, evakuasi keluarga, dan konfirmasi ACK perangkat dusun.",
+  "steps": [
+    {
+      "step": 1,
+      "label": "Pra-konfirmasi Level III",
+      "parameter_set": {
+        "id": "merapi-sim-drt-1",
+        "volcano_id": "merapi",
+        "volcano_name": "Gunung Merapi",
+        "region": "DI Yogyakarta & Jawa Tengah (contoh data)",
+        "level": 3,
+        "level_label": "Siaga",
+        "hazard_zones": [
+          {
+            "level": 3,
+            "radius_km": 5.0,
+            "sectors": "Sektor selatan 5 km (contoh data)",
+            "recommendation": "Bersiap evakuasi dan gunakan masker."
+          }
+        ],
+        "evacuation_posts": [
+          {
+            "name": "Lapangan Wukirsari (contoh data)",
+            "distance_km": 10.2,
+            "route": "Jalur evakuasi utama Cangkringan (contoh data)",
+            "capacity": 800
+          }
+        ],
+        "wind_direction_deg": 180,
+        "wind_direction_label": "Selatan",
+        "ash_dispersion_sectors": [
+          "Cangkringan selatan (contoh data)"
+        ],
+        "agri_thresholds": {
+          "ash_mm": 4.0,
+          "water_turbidity_risk": "Tinggi",
+          "warning_active": true
+        }
+      },
+      "current_state": {
+        "report_id": "SIM-DRT-01",
+        "observed_at": "2026-12-08T18:00:00+07:00",
+        "level": 3,
+        "activity_summary": "Pembacaan awal lonjakan aktivitas pada kondisi Siaga.",
+        "wind_status": "Angin ke selatan, 25 km/jam.",
+        "ash_impact_status": "Abu mulai turun di lahan pertanian.",
+        "agri_warning_active": true,
+        "seismograph": {
+          "amplitude_mm": 28.4,
+          "frequency_hz": 4.3,
+          "quake_count_6h": 52,
+          "dominant_event": "Guguran lava & multifasa",
+          "is_illustrative": true
+        }
+      }
+    },
+    {
+      "step": 2,
+      "label": "Konfirmasi Level III — Siaga",
+      "parameter_set": {
+        "id": "merapi-sim-drt-2",
+        "volcano_id": "merapi",
+        "volcano_name": "Gunung Merapi",
+        "region": "DI Yogyakarta & Jawa Tengah (contoh data)",
+        "level": 3,
+        "level_label": "Siaga",
+        "hazard_zones": [
+          {
+            "level": 3,
+            "radius_km": 5.0,
+            "sectors": "Sektor selatan 5 km (contoh data)",
+            "recommendation": "Evakuasi kelompok rentan segera."
+          }
+        ],
+        "evacuation_posts": [
+          {
+            "name": "Lapangan Wukirsari (contoh data)",
+            "distance_km": 10.2,
+            "route": "Jalur evakuasi utama Cangkringan (contoh data)",
+            "capacity": 800
+          }
+        ],
+        "wind_direction_deg": 180,
+        "wind_direction_label": "Selatan",
+        "ash_dispersion_sectors": [
+          "Cangkringan selatan (contoh data)"
+        ],
+        "agri_thresholds": {
+          "ash_mm": 4.5,
+          "water_turbidity_risk": "Tinggi",
+          "warning_active": true
+        }
+      },
+      "current_state": {
+        "report_id": "SIM-DRT-02",
+        "observed_at": "2026-12-08T18:10:00+07:00",
+        "level": 3,
+        "activity_summary": "Status Siaga (Level III) terkonfirmasi untuk latihan darurat.",
+        "wind_status": "Angin ke selatan, 26 km/jam.",
+        "ash_impact_status": "Hujan abu 4,5 mm; lindungi sumber air dan pakan ternak.",
+        "agri_warning_active": true,
+        "seismograph": {
+          "amplitude_mm": 28.4,
+          "frequency_hz": 4.3,
+          "quake_count_6h": 52,
+          "dominant_event": "Guguran lava & multifasa",
+          "is_illustrative": true
+        }
+      }
+    },
+    {
+      "step": 3,
+      "label": "Pra-konfirmasi Level IV",
+      "parameter_set": {
+        "id": "merapi-sim-drt-3",
+        "volcano_id": "merapi",
+        "volcano_name": "Gunung Merapi",
+        "region": "DI Yogyakarta & Jawa Tengah (contoh data)",
+        "level": 4,
+        "level_label": "Awas",
+        "hazard_zones": [
+          {
+            "level": 4,
+            "radius_km": 7.0,
+            "sectors": "Sektor selatan dan tenggara 7 km (contoh data)",
+            "recommendation": "Evakuasi penuh segera."
+          }
+        ],
+        "evacuation_posts": [
+          {
+            "name": "Lapangan Wukirsari (contoh data)",
+            "distance_km": 10.2,
+            "route": "Jalur evakuasi utama Cangkringan (contoh data)",
+            "capacity": 800
+          }
+        ],
+        "wind_direction_deg": 185,
+        "wind_direction_label": "Selatan",
+        "ash_dispersion_sectors": [
+          "Cangkringan hingga Ngemplak (contoh data)"
+        ],
+        "agri_thresholds": {
+          "ash_mm": 9.0,
+          "water_turbidity_risk": "Tinggi",
+          "warning_active": true
+        }
+      },
+      "current_state": {
+        "report_id": "SIM-DRT-03",
+        "observed_at": "2026-12-08T18:20:00+07:00",
+        "level": 4,
+        "activity_summary": "Erupsi menerus terdeteksi pada siklus pertama Level IV.",
+        "wind_status": "Angin kencang ke selatan, 32 km/jam.",
+        "ash_impact_status": "Jarak pandang berkurang di jalan desa akibat abu tebal.",
+        "agri_warning_active": true,
+        "seismograph": {
+          "amplitude_mm": 51.0,
+          "frequency_hz": 6.4,
+          "quake_count_6h": 98,
+          "dominant_event": "Tremor menerus & awan panas",
+          "is_illustrative": true
+        }
+      }
+    },
+    {
+      "step": 4,
+      "label": "Konfirmasi Level IV — Awas",
+      "parameter_set": {
+        "id": "merapi-sim-drt-4",
+        "volcano_id": "merapi",
+        "volcano_name": "Gunung Merapi",
+        "region": "DI Yogyakarta & Jawa Tengah (contoh data)",
+        "level": 4,
+        "level_label": "Awas",
+        "hazard_zones": [
+          {
+            "level": 4,
+            "radius_km": 7.0,
+            "sectors": "Sektor selatan dan tenggara 7 km (contoh data)",
+            "recommendation": "Evakuasi penuh ke Lapangan Wukirsari (contoh data)."
+          }
+        ],
+        "evacuation_posts": [
+          {
+            "name": "Lapangan Wukirsari (contoh data)",
+            "distance_km": 10.2,
+            "route": "Jalur evakuasi utama Cangkringan (contoh data)",
+            "capacity": 800
+          }
+        ],
+        "wind_direction_deg": 185,
+        "wind_direction_label": "Selatan",
+        "ash_dispersion_sectors": [
+          "Cangkringan hingga Ngemplak (contoh data)"
+        ],
+        "agri_thresholds": {
+          "ash_mm": 10.0,
+          "water_turbidity_risk": "Tinggi",
+          "warning_active": true
+        }
+      },
+      "current_state": {
+        "report_id": "SIM-DRT-04",
+        "observed_at": "2026-12-08T18:30:00+07:00",
+        "level": 4,
+        "activity_summary": "Status Awas (Level IV) terkonfirmasi penuh. Warga segera menuju titik kumpul.",
+        "wind_status": "Angin kencang ke selatan, 34 km/jam.",
+        "ash_impact_status": "Abu tebal 10 mm; tutup bak air, lindungi mesin pompa, dan ikuti petugas evakuasi.",
+        "agri_warning_active": true,
+        "seismograph": {
+          "amplitude_mm": 51.0,
+          "frequency_hz": 6.4,
+          "quake_count_6h": 98,
+          "dominant_event": "Tremor menerus & awan panas",
+          "is_illustrative": true
+        }
+      }
+    }
+  ]
+}

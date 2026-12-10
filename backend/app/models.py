@@ -1,0 +1,343 @@
+from __future__ import annotations
+
+from datetime import datetime, timezone
+from enum import Enum
+from typing import Any, Literal, Optional
+
+from pydantic import BaseModel, Field
+from sqlalchemy import Boolean, DateTime, Integer, String, Text, UniqueConstraint
+from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
+
+
+def utc_now() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+class DataMode(str, Enum):
+    LIVE = "LIVE"
+    SIMULATION = "SIMULATION"
+
+
+LEVEL_LABELS: dict[int, str] = {
+    1: "Normal",
+    2: "Waspada",
+    3: "Siaga",
+    4: "Awas",
+}
+
+LEVEL_ROMAN: dict[int, str] = {
+    1: "Level I",
+    2: "Level II",
+    3: "Level III",
+    4: "Level IV",
+}
+
+
+# --- Pydantic v2 Domain Schemas ---
+
+
+class HazardZone(BaseModel):
+    level: int = Field(ge=1, le=4)
+    radius_km: float = Field(ge=0.0)
+    sectors: str
+    recommendation: str
+
+
+class EvacuationPost(BaseModel):
+    name: str
+    distance_km: float = Field(ge=0.0)
+    route: str
+    capacity: int = Field(ge=0)
+    lat: Optional[float] = None
+    lon: Optional[float] = None
+
+
+class CreateEvacuationPostRequest(BaseModel):
+    name: str = Field(min_length=3, max_length=120)
+    distance_km: float = Field(ge=0.1, le=100.0)
+    route: str = Field(min_length=3, max_length=220)
+    capacity: int = Field(ge=10, le=50000)
+    lat: Optional[float] = None
+    lon: Optional[float] = None
+
+
+class ShelterSuggestion(BaseModel):
+    name: str
+    sector: str
+    min_distance_km: float = Field(ge=0.0, default=8.0)
+    notes: str
+
+
+class CreateShelterZoneRequest(BaseModel):
+    name: str = Field(min_length=3, max_length=120)
+    sector: str = Field(min_length=2, max_length=120)
+    min_distance_km: float = Field(ge=0.0, le=100.0, default=8.0)
+    notes: str = Field(min_length=3, max_length=260)
+
+
+class AgriThreshold(BaseModel):
+    ash_mm: float = Field(ge=0.0)
+    water_turbidity_risk: str
+    warning_active: bool = False
+
+
+class QuakeTypeStat(BaseModel):
+    quake_type: str
+    count: int = Field(ge=0)
+    amp_min_mm: float = Field(ge=0.0, default=0.0)
+    amp_max_mm: float = Field(ge=0.0, default=0.0)
+    duration_range_sec: str = ""
+
+
+class DailyQuakePoint(BaseModel):
+    date: str
+    tektonik_jauh: int = 0
+    vulkanik_dangkal: int = 0
+    hybrid: int = 0
+    low_freq: int = 0
+    guguran: int = 0
+    hembusan: int = 0
+
+
+class ClimatologyInfo(BaseModel):
+    weather: str = "Cerah hingga berawan"
+    wind_speed_label: str = "Tenang"
+    wind_speed_kmh: float = 6.0
+    wind_direction_label: str = "Utara"
+    temp_c: str = "20-23°C"
+    humidity_pct: str = "82%"
+    pressure_mmhg: str = "880-915 mmHg"
+    period_label: str = "Periode 6 jam terbaru"
+    author: str = "Petugas Pos PVMBG"
+    visual_observation: str = (
+        "Gunung api terlihat jelas hingga berawan tipis. Asap kawah utama berwarna putih dengan intensitas tipis sekitar 50–100 m di atas puncak."
+    )
+
+
+class VonaInfo(BaseModel):
+    color_code: Literal["GREEN", "YELLOW", "ORANGE", "RED"] = "GREEN"
+    issued_at: str = "Pembaruan terbaru"
+    ash_cloud: str = "Asap kawah/abu belum teramati signifikan"
+    summary: str = "VONA Normal (GREEN) — Tidak ada sebaran abu penerbangan."
+    source_url: str = "https://magma.esdm.go.id/vona?code=MER"
+
+
+class EruptionMetrics(BaseModel):
+    lava_avalanche_count: int = Field(ge=0, default=0)
+    lava_max_distance_m: int = Field(ge=0, default=0)
+    river_sectors: str = "Kali Krasak / Bebeng"
+    ash_column_m: int = Field(ge=0, default=0)
+    visual_photo_url: str = ""
+    elevation_m: int = 2968
+    volcano_coords_label: str = "Latitude -7.542°LU, Longitude 110.442°BT"
+
+
+class SeismographReading(BaseModel):
+    amplitude_mm: float = Field(ge=0.0, default=4.0)
+    frequency_hz: float = Field(ge=0.0, default=1.8)
+    quake_count_6h: int = Field(ge=0, default=3)
+    dominant_event: str = "Gempa hembusan ringan"
+    is_illustrative: bool = True
+    quake_breakdown: list[QuakeTypeStat] = Field(default_factory=list)
+    quake_history_series: list[DailyQuakePoint] = Field(default_factory=list)
+    climatology: ClimatologyInfo = Field(default_factory=ClimatologyInfo)
+    vona: VonaInfo = Field(default_factory=VonaInfo)
+    eruption: EruptionMetrics = Field(default_factory=EruptionMetrics)
+
+
+class ParameterSet(BaseModel):
+    id: str
+    volcano_id: str
+    volcano_name: str
+    region: str
+    level: int = Field(ge=1, le=4)
+    level_label: str
+    hazard_zones: list[HazardZone] = Field(default_factory=list)
+    evacuation_posts: list[EvacuationPost] = Field(default_factory=list)
+    shelter_zones: list[ShelterSuggestion] = Field(default_factory=list)
+    wind_direction_deg: int = Field(ge=0, le=359, default=135)
+    wind_direction_label: str = "Tenggara"
+    ash_dispersion_sectors: list[str] = Field(default_factory=list)
+    agri_thresholds: AgriThreshold = Field(
+        default_factory=lambda: AgriThreshold(ash_mm=0.0, water_turbidity_risk="Rendah", warning_active=False)
+    )
+
+
+class CurrentStateSchema(BaseModel):
+    volcano_id: str
+    volcano_name: str
+    mode: DataMode
+    report_id: str
+    confirmed_level: int = Field(ge=1, le=4)
+    level_label: str
+    pending_level: Optional[int] = Field(default=None, ge=1, le=4)
+    pending_streak: int = 0
+    previous_level: Optional[int] = None
+    level_delta: int = 0
+    observed_at: datetime
+    fetched_at: datetime
+    stale_minutes: int = 0
+    is_stale: bool = False
+    fetch_error: Optional[str] = None
+    activity_summary: str
+    wind_status: str
+    ash_impact_status: str
+    iot_trigger_active: bool = False
+    agri_warning_active: bool = False
+    anomaly_flag: bool = False
+    seismograph: SeismographReading = Field(default_factory=SeismographReading)
+    updated_at: datetime
+
+
+class EventSchema(BaseModel):
+    event_id: str
+    volcano_id: str
+    mode: DataMode
+    event_type: str
+    urgency: str
+    level: int = Field(ge=1, le=4)
+    pattern: str
+    message: str
+    issued_at: datetime
+    expires_at: datetime
+
+
+class DeviceSchema(BaseModel):
+    device_id: str
+    volcano_id: str
+    location_label: str
+    status: Literal["ONLINE", "OFFLINE"]
+    last_ack_at: Optional[datetime] = None
+    last_ack_event_id: Optional[str] = None
+    last_mode: DataMode = DataMode.SIMULATION
+    last_level: int = 1
+    rssi: Optional[int] = None
+    last_seen_at: Optional[datetime] = None
+
+
+class ModeRequest(BaseModel):
+    mode: DataMode
+
+
+class ReplayControlRequest(BaseModel):
+    action: Literal["load", "play", "pause", "step", "reset"]
+    scenario: Optional[str] = None
+    speed: Optional[Literal[1, 10, 60]] = None
+
+
+class IotTestRequest(BaseModel):
+    mode: DataMode = DataMode.SIMULATION
+    level: int = Field(default=3, ge=1, le=4)
+    volcano_id: str = "merapi"
+    confirmed_live: bool = False
+
+
+class CreateDeviceRequest(BaseModel):
+    device_id: str = Field(min_length=3, max_length=64)
+    location_label: str = Field(min_length=3, max_length=120)
+    status: Literal["ONLINE", "OFFLINE"] = "ONLINE"
+    volcano_id: str = "merapi"
+
+
+class ReplayStatusSchema(BaseModel):
+    scenario_id: str
+    scenario_title: str
+    playing: bool
+    speed: Literal[1, 10, 60]
+    current_step: int
+    total_steps: int
+    current_step_label: str = ""
+
+
+class DashboardPayload(BaseModel):
+    active_mode: DataMode
+    parameter_set: ParameterSet
+    current_state: CurrentStateSchema
+    devices: list[DeviceSchema]
+    events: list[EventSchema]
+    replay: ReplayStatusSchema
+    mqtt_connected: bool
+
+
+# --- SQLAlchemy ORM Tables ---
+
+
+class Base(DeclarativeBase):
+    pass
+
+
+class SystemSettingRow(Base):
+    __tablename__ = "system_settings"
+
+    key: Mapped[str] = mapped_column(String(64), primary_key=True)
+    value: Mapped[str] = mapped_column(String(255), nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, onupdate=utc_now)
+
+
+class ParameterSetRow(Base):
+    __tablename__ = "parameter_sets"
+    __table_args__ = (UniqueConstraint("volcano_id", "mode", name="uq_param_volcano_mode"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    volcano_id: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
+    mode: Mapped[str] = mapped_column(String(20), nullable=False)
+    payload_json: Mapped[str] = mapped_column(Text, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+
+
+class CurrentStateRow(Base):
+    __tablename__ = "current_states"
+    __table_args__ = (UniqueConstraint("volcano_id", "mode", name="uq_state_volcano_mode"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    volcano_id: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
+    volcano_name: Mapped[str] = mapped_column(String(120), nullable=False)
+    mode: Mapped[str] = mapped_column(String(20), nullable=False)
+    report_id: Mapped[str] = mapped_column(String(120), nullable=False)
+    confirmed_level: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
+    pending_level: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    pending_streak: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    previous_level: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    level_delta: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    observed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+    fetched_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+    is_stale: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    fetch_error: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    activity_summary: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    wind_status: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    ash_impact_status: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    iot_trigger_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    agri_warning_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    anomaly_flag: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    seismograph_json: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+
+
+class EventRow(Base):
+    __tablename__ = "events"
+
+    event_id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    volcano_id: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
+    mode: Mapped[str] = mapped_column(String(20), nullable=False, index=True)
+    event_type: Mapped[str] = mapped_column(String(50), nullable=False)
+    urgency: Mapped[str] = mapped_column(String(20), nullable=False)
+    level: Mapped[int] = mapped_column(Integer, nullable=False)
+    pattern: Mapped[str] = mapped_column(String(64), nullable=False)
+    message: Mapped[str] = mapped_column(Text, nullable=False)
+    issued_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False, index=True)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+
+
+class DeviceRow(Base):
+    __tablename__ = "devices"
+
+    device_id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    volcano_id: Mapped[str] = mapped_column(String(64), nullable=False, default="merapi")
+    location_label: Mapped[str] = mapped_column(String(120), nullable=False)
+    status: Mapped[str] = mapped_column(String(20), nullable=False, default="OFFLINE")
+    last_ack_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    last_ack_event_id: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
+    last_mode: Mapped[str] = mapped_column(String(20), nullable=False, default="SIMULATION")
+    last_level: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
+    rssi: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    last_seen_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)

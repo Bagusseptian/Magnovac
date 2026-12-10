@@ -1,0 +1,359 @@
+import { useEffect, useRef } from "react";
+import L from "leaflet";
+import "leaflet/dist/leaflet.css";
+import type { Coordinates, NearbyVolcanoEvaluation } from "../utils/volcanoGeo";
+
+interface EvacuationPin {
+  name: string;
+  lat: number;
+  lon: number;
+  distanceKm: number;
+  capacity: number;
+}
+
+interface OsmImpactRadarMapProps {
+  userCoords: Coordinates;
+  volcanoes: NearbyVolcanoEvaluation[];
+  selectedId: string;
+  merapiLevel: number;
+  windDeg: number;
+  onSelectVolcano: (id: string) => void;
+  heightPx?: number;
+  showKrbRingsForFocused?: boolean;
+  evacuationPins?: EvacuationPin[];
+}
+
+const LEVEL_PIN_COLORS: Record<number, string> = {
+  1: "#127A43",
+  2: "#D97706",
+  3: "#EA580C",
+  4: "#DC2626",
+};
+
+function offsetLatLon(
+  lat: number,
+  lon: number,
+  bearingDeg: number,
+  distKm: number
+): [number, number] {
+  const earthKm = 6371;
+  const brng = (bearingDeg * Math.PI) / 180;
+  const lat1 = (lat * Math.PI) / 180;
+  const lon1 = (lon * Math.PI) / 180;
+  const ang = distKm / earthKm;
+  const lat2 = Math.asin(
+    Math.sin(lat1) * Math.cos(ang) + Math.cos(lat1) * Math.sin(ang) * Math.cos(brng)
+  );
+  const lon2 =
+    lon1 +
+    Math.atan2(
+      Math.sin(brng) * Math.sin(ang) * Math.cos(lat1),
+      Math.cos(ang) - Math.sin(lat1) * Math.sin(lat2)
+    );
+  return [(lat2 * 180) / Math.PI, (lon2 * 180) / Math.PI];
+}
+
+function buildAshConePoints(
+  lat: number,
+  lon: number,
+  windDeg: number,
+  lengthKm: number
+): [number, number][] {
+  const pts: [number, number][] = [[lat, lon]];
+  for (let offset = -22; offset <= 22; offset += 11) {
+    pts.push(offsetLatLon(lat, lon, windDeg + offset, lengthKm));
+  }
+  return pts;
+}
+
+export function OsmImpactRadarMap({
+  userCoords,
+  volcanoes,
+  selectedId,
+  merapiLevel,
+  windDeg,
+  onSelectVolcano,
+  heightPx = 290,
+  showKrbRingsForFocused = true,
+  evacuationPins,
+}: OsmImpactRadarMapProps) {
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  const mapRef = useRef<L.Map | null>(null);
+  const tileLayerRef = useRef<L.TileLayer | null>(null);
+  const overlayGroupRef = useRef<L.LayerGroup | null>(null);
+  const boundsRef = useRef<L.LatLngBounds | null>(null);
+
+  // Inisialisasi instance peta jalur & wilayah interaktif tanpa teks merek peta eksternal
+  useEffect(() => {
+    if (!containerRef.current || mapRef.current) return;
+
+    const map = L.map(containerRef.current, {
+      center: [userCoords.lat, userCoords.lon],
+      zoom: 11,
+      zoomControl: true,
+      scrollWheelZoom: false,
+      attributionControl: false,
+    });
+
+    tileLayerRef.current = L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+      maxZoom: 17,
+    }).addTo(map);
+
+    const overlays = L.layerGroup().addTo(map);
+    mapRef.current = map;
+    overlayGroupRef.current = overlays;
+
+    return () => {
+      map.remove();
+      mapRef.current = null;
+      tileLayerRef.current = null;
+      overlayGroupRef.current = null;
+    };
+  }, []);
+
+  // Sinkronkan ukuran kontainer saat transisi layar / viewport mobile<->desktop
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return;
+    const timer = window.setTimeout(() => {
+      map.invalidateSize({ animate: false });
+      if (boundsRef.current?.isValid()) {
+        map.fitBounds(boundsRef.current, { padding: [34, 34], maxZoom: 12, animate: false });
+      }
+    }, 120);
+    return () => window.clearTimeout(timer);
+  }, [heightPx]);
+
+  // Gambar ulang ring jarak, sektor KRB/abu, pin gunung & lokasi pengguna
+  useEffect(() => {
+    const map = mapRef.current;
+    const group = overlayGroupRef.current;
+    if (!map || !group) return;
+
+    group.clearLayers();
+    const bounds = L.latLngBounds([[userCoords.lat, userCoords.lon]]);
+    const focused = volcanoes.find((v) => v.volcano.id === selectedId) || volcanoes[0];
+    const krb1Km = focused ? Math.max(4, focused.volcano.krbRadiusKm) : 7;
+    const krb2Km = Math.max(2.5, Math.round(krb1Km * 0.7));
+    const krb3Km = Math.max(1.5, Math.round(krb1Km * 0.42));
+
+    // 1. Jika tidak dalam mode Peta KRB detail, tampilkan ring jarak pengguna (10 & 25 km)
+    if (!evacuationPins || evacuationPins.length === 0) {
+      [10, 25].forEach((km) => {
+        L.circle([userCoords.lat, userCoords.lon], {
+          radius: km * 1000,
+          color: "#0284C7",
+          weight: 1.3,
+          dashArray: "4 4",
+          fillOpacity: 0.02,
+          opacity: 0.45,
+          interactive: false,
+        }).addTo(group);
+      });
+    }
+
+    // 2. Zona KRB bertingkat sesuai gunung fokus + sektor abu + marker gunung
+    volcanoes.forEach((item, idx) => {
+      const isFocused = item.volcano.id === (focused?.volcano.id || "");
+      const isMerapi = item.volcano.id === "merapi";
+      const lvl = isMerapi ? merapiLevel : item.volcano.defaultLevel;
+      const pinColor = LEVEL_PIN_COLORS[lvl] || "#127A43";
+
+      if (isFocused || !showKrbRingsForFocused) {
+        [
+          { km: krb1Km, color: "#D97706", fill: "#F59E0B", opacity: 0.1, dash: "5 4" },
+          { km: krb2Km, color: "#EA580C", fill: "#FB923C", opacity: 0.14, dash: undefined },
+          { km: krb3Km, color: "#DC2626", fill: "#EF4444", opacity: 0.2, dash: undefined },
+        ].forEach((ring) => {
+          L.circle([item.volcano.lat, item.volcano.lon], {
+            radius: ring.km * 1000,
+            color: ring.color,
+            weight: 1.7,
+            dashArray: ring.dash,
+            fillColor: ring.fill,
+            fillOpacity: ring.opacity,
+            interactive: false,
+          }).addTo(group);
+        });
+
+        // Sektor hembusan abu searah angin pada gunung fokus
+        const vWind = isMerapi ? windDeg : item.volcano.defaultWindDeg;
+        L.polygon(buildAshConePoints(item.volcano.lat, item.volcano.lon, vWind, 14), {
+          color: "#B45309",
+          weight: 1.2,
+          dashArray: "4 4",
+          fillColor: "#F59E0B",
+          fillOpacity: 0.18,
+          interactive: false,
+        }).addTo(group);
+      }
+
+      if (isFocused) {
+        L.polyline(
+          [
+            [userCoords.lat, userCoords.lon],
+            [item.volcano.lat, item.volcano.lon],
+          ],
+          {
+            color: "#F59E0B",
+            weight: 2.2,
+            dashArray: "6 5",
+            opacity: 0.85,
+            interactive: false,
+          }
+        ).addTo(group);
+      }
+
+      // Marker gunung dengan penempatan label radial non-overlapping terhadap pengguna & tetangga
+      const shortName = item.volcano.name.replace("Gunung ", "");
+      const visibleText = volcanoes.length > 1 ? shortName : `${shortName} (${item.distanceKm.toFixed(0)} km)`;
+      // Arah dari user ke gunung = bearingDeg + 180°
+      const toVolcanoDeg = (item.bearingDeg + 180) % 360;
+      const toRad = (toVolcanoDeg * Math.PI) / 180;
+      const dxOut = Math.sin(toRad);
+      const dyOut = -Math.cos(toRad);
+      // Offset label radial keluar & sedikit rotasi per indeks jika arah berdekatan (Sumbing vs Sindoro)
+      const placeClass =
+        idx % 2 === 1 && volcanoes.length > 1
+          ? dxOut < 0
+            ? "osm-pin-place--left"
+            : "osm-pin-place--right"
+          : dyOut < -0.2
+            ? "osm-pin-place--top"
+            : dyOut > 0.2
+              ? "osm-pin-place--bottom"
+              : dxOut < 0
+                ? "osm-pin-place--left"
+                : "osm-pin-place--right";
+
+      const volcanoIcon = L.divIcon({
+        className: "osm-volcano-divicon",
+        html: `<div class="osm-pin-btn ${placeClass} ${isFocused ? "is-active" : ""}" style="--pin-bg:${pinColor}">
+          <span class="osm-pin-dot" aria-hidden="true"></span>
+          <span class="osm-pin-text">${visibleText}</span>
+        </div>`,
+        iconSize: [0, 0],
+        iconAnchor: [0, 0],
+      });
+
+      const marker = L.marker([item.volcano.lat, item.volcano.lon], {
+        icon: volcanoIcon,
+        zIndexOffset: isFocused ? 500 : 120 + idx,
+        title: `Fokus ${visibleText}`,
+      }).addTo(group);
+
+      marker.on("click", () => onSelectVolcano(item.volcano.id));
+      bounds.extend([item.volcano.lat, item.volcano.lon]);
+    });
+
+    // 3. Pos evakuasi & rute keluar dari perimeter zona bahaya KRB
+    evacuationPins?.forEach((pos) => {
+      const dLat = pos.lat - userCoords.lat;
+      const dLon = pos.lon - userCoords.lon;
+      const evacPlaceClass =
+        dLat >= 0
+          ? "osm-evac-badge--top"
+          : dLon < 0
+            ? "osm-evac-badge--left"
+            : "osm-evac-badge--bottom";
+      const posIcon = L.divIcon({
+        className: "osm-post-divicon",
+        html: `<div class="osm-evac-badge ${evacPlaceClass}"><span class="osm-evac-dot" aria-hidden="true"></span><span>${pos.name}</span></div>`,
+        iconSize: [0, 0],
+        iconAnchor: [0, 0],
+      });
+      L.marker([pos.lat, pos.lon], {
+        icon: posIcon,
+        zIndexOffset: 260,
+        interactive: false,
+        keyboard: false,
+      }).addTo(group);
+
+      // Gambar rute aman dari posisi pengguna jika pos terdekat ada di wilayah yang sama (<20 km), atau dari perimeter KRB
+      const routeStart: [number, number] =
+        pos.distanceKm <= 20 || (focused && focused.distanceKm <= 15)
+          ? [userCoords.lat, userCoords.lon]
+          : focused
+            ? offsetLatLon(
+                focused.volcano.lat,
+                focused.volcano.lon,
+                (Math.atan2(pos.lon - focused.volcano.lon, pos.lat - focused.volcano.lat) * 180) / Math.PI,
+                3.2
+              )
+            : [userCoords.lat, userCoords.lon];
+
+      L.polyline([routeStart, [pos.lat, pos.lon]], {
+        color: "#127A43",
+        weight: 3,
+        dashArray: "6 4",
+        opacity: 0.92,
+        interactive: false,
+      }).addTo(group);
+      bounds.extend([pos.lat, pos.lon]);
+    });
+
+    // 4. Titik posisi pengguna ("Kamu")
+    const userIcon = L.divIcon({
+      className: "osm-user-divicon",
+      html: `<div class="osm-user-pin" title="${userCoords.label}">
+        <span class="osm-user-pulse"></span>
+        <span class="osm-user-chip">📍 Kamu</span>
+      </div>`,
+      iconSize: [0, 0],
+      iconAnchor: [0, 0],
+    });
+    L.marker([userCoords.lat, userCoords.lon], {
+      icon: userIcon,
+      zIndexOffset: 650,
+      interactive: false,
+      keyboard: false,
+    }).addTo(group);
+
+    boundsRef.current = bounds;
+    map.fitBounds(bounds, { padding: [48, 48], maxZoom: 12, animate: false });
+  }, [userCoords, volcanoes, selectedId, merapiLevel, windDeg, showKrbRingsForFocused, evacuationPins, onSelectVolcano]);
+
+  const handleRecenter = () => {
+    const map = mapRef.current;
+    if (map && boundsRef.current?.isValid()) {
+      map.fitBounds(boundsRef.current, { padding: [48, 48], maxZoom: 12 });
+    }
+  };
+
+  return (
+    <div className="osm-radar-shell" aria-label="Peta zona bahaya KRB & rute evakuasi">
+      <div className="osm-map-toolbar">
+        <span className="osm-map-caption">Peta Jalur & Zona Bahaya KRB</span>
+        <div className="osm-map-controls">
+          <button type="button" className="osm-ctrl-btn" onClick={handleRecenter}>
+            Pusatkan Peta
+          </button>
+        </div>
+      </div>
+
+      <div
+        ref={containerRef}
+        className="osm-map-canvas"
+        style={{ height: `${heightPx}px` }}
+      />
+
+      <div className="osm-map-legend" aria-label="Legenda peta KRB">
+        {(() => {
+          const foc = volcanoes.find((v) => v.volcano.id === selectedId) || volcanoes[0];
+          const r1 = foc ? Math.max(4, foc.volcano.krbRadiusKm) : 7;
+          const r2 = Math.max(2.5, Math.round(r1 * 0.7));
+          const r3 = Math.max(1.5, Math.round(r1 * 0.42));
+          return (
+            <>
+              <span><i className="osm-leg-dot osm-leg-dot--krb3" /> KRB III ({r3} km)</span>
+              <span><i className="osm-leg-dot osm-leg-dot--krb2" /> KRB II ({r2} km)</span>
+              <span><i className="osm-leg-dot osm-leg-dot--krb1" /> KRB I ({r1} km)</span>
+            </>
+          );
+        })()}
+        <span><i className="osm-leg-dot osm-leg-dot--evac" /> Pos & Rute Aman</span>
+        <span><i className="osm-leg-dot osm-leg-dot--user" /> Posisi Kamu</span>
+      </div>
+    </div>
+  );
+}

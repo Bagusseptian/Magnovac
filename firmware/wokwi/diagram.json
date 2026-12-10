@@ -1,0 +1,32 @@
+{
+  "version": 1,
+  "author": "MAGMA-Bridge Team",
+  "editor": "wokwi",
+  "parts": [
+    { "type": "board-esp32-devkit-c-v4", "id": "esp", "top": 0, "left": 0, "attrs": {} },
+    { "type": "wokwi-led", "id": "led1", "top": -90, "left": 140, "attrs": { "color": "green", "label": "L1 Normal" } },
+    { "type": "wokwi-led", "id": "led2", "top": -90, "left": 185, "attrs": { "color": "yellow", "label": "L2 Waspada" } },
+    { "type": "wokwi-led", "id": "led3", "top": -90, "left": 230, "attrs": { "color": "orange", "label": "L3 Siaga" } },
+    { "type": "wokwi-led", "id": "led4", "top": -90, "left": 275, "attrs": { "color": "red", "label": "L4 Awas" } },
+    { "type": "wokwi-buzzer", "id": "bz1", "top": 90, "left": 220, "attrs": { "volume": "0.6" } },
+    { "type": "wokwi-pushbutton", "id": "btnAck", "top": 180, "left": 140, "attrs": { "color": "blue", "label": "ACK" } },
+    { "type": "wokwi-pushbutton", "id": "btnTest", "top": 180, "left": 230, "attrs": { "color": "grey", "label": "TEST" } }
+  ],
+  "connections": [
+    [ "esp:16", "led1:A", "green", [ "v0" ] ],
+    [ "esp:GND.2", "led1:C", "black", [ "v0" ] ],
+    [ "esp:17", "led2:A", "yellow", [ "v0" ] ],
+    [ "esp:GND.2", "led2:C", "black", [ "v0" ] ],
+    [ "esp:18", "led3:A", "orange", [ "v0" ] ],
+    [ "esp:GND.2", "led3:C", "black", [ "v0" ] ],
+    [ "esp:19", "led4:A", "red", [ "v0" ] ],
+    [ "esp:GND.2", "led4:C", "black", [ "v0" ] ],
+    [ "esp:26", "bz1:2", "purple", [ "v0" ] ],
+    [ "esp:GND.1", "bz1:1", "black", [ "v0" ] ],
+    [ "esp:27", "btnAck:1.l", "blue", [ "v0" ] ],
+    [ "esp:GND.1", "btnAck:2.l", "black", [ "v0" ] ],
+    [ "esp:14", "btnTest:1.l", "gray", [ "v0" ] ],
+    [ "esp:GND.1", "btnTest:2.l", "black", [ "v0" ] ]
+  ],
+  "dependencies": {}
+}

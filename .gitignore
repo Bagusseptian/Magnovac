@@ -1,0 +1,32 @@
+# Python & Backend
+__pycache__/
+*.py[cod]
+*.pyo
+.venv/
+venv/
+.pytest_cache/
+*.db
+*.sqlite3
+.env
+backend/.env
+
+# Node / Frontend / Playwright
+node_modules/
+frontend/node_modules/
+frontend/dist/
+dist/
+*.local
+*.tsbuildinfo
+playwright-report/
+test-results/
+frontend/test-results/
+frontend/playwright-report/
+
+# Embedded / PlatformIO
+.pio/
+
+# IDE & OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
