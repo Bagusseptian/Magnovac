@@ -34,6 +34,7 @@ class Settings(BaseSettings):
     # Autentikasi petugas/admin posko (wajib untuk semua aksi admin)
     admin_username: str = "petugas"
     admin_password: str = "magnovac-posko-2026"
+    officer_accounts: str = ""  # Format: user:pass:SCOPE;user2:pass2:SCOPE (SCOPE=NASIONAL atau kode gunung mis. MER)
     session_secret: str = "magnovac-local-dev-session-secret-change-in-prod"
 
     mqtt_host: str = "localhost"

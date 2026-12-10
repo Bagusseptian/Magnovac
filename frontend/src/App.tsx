@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type {
+  AdminOverview,
   AdminSession,
   AlertMetrics,
   ContentBundle,
@@ -10,12 +11,16 @@ import type {
   GeohazardOverview,
   GroundMovementItem,
   HelicorderItem,
+  IncidentReport,
+  IncidentTotals,
   MitigationSummary,
+  OfficerAccount,
   MitigationTask,
   ScenarioSummary,
   SmartAlert,
   UserProfile,
   VisualStationItem,
+  VolcanoLevelItem,
   VolcanoNoticeItem,
 } from "./types";
 import { useSpeech } from "./hooks/useSpeech";
@@ -31,6 +36,20 @@ import {
 } from "./utils/volcanoGeo";
 
 const API_BASE = "";
+// Versi API backend yang dibutuhkan frontend ini (lihat GET /api/health -> api_version)
+const REQUIRED_API_VERSION = "2.3";
+
+/** Ubah `detail` error FastAPI (string atau daftar error validasi 422) menjadi kalimat yang aman ditampilkan. */
+export function apiErrorText(detail: unknown, fallback: string): string {
+  if (typeof detail === "string" && detail.trim()) return detail;
+  if (Array.isArray(detail) && detail.length > 0) {
+    const first = detail[0] as { msg?: unknown; loc?: unknown };
+    const loc = Array.isArray(first?.loc) ? String(first.loc[first.loc.length - 1] ?? "") : "";
+    const msg = typeof first?.msg === "string" ? first.msg : "data tidak valid";
+    return `${fallback} (${loc ? `${loc}: ` : ""}${msg})`;
+  }
+  return fallback;
+}
 const ADMIN_TOKEN_KEY = "magnovac_admin_token";
 const CITIZEN_CLIENT_KEY = "magnovac_citizen_client_id";
 
@@ -90,14 +109,36 @@ export default function App() {
   const [notices, setNotices] = useState<VolcanoNoticeItem[]>([]);
   const [groundMovements, setGroundMovements] = useState<GroundMovementItem[]>([]);
   const [geohazardOverview, setGeohazardOverview] = useState<GeohazardOverview | null>(null);
+  const [liveLevels, setLiveLevels] = useState<Record<string, number>>({});
+  const [adminAlerts, setAdminAlerts] = useState<SmartAlert[]>([]);
+  const [adminOverview, setAdminOverview] = useState<AdminOverview | null>(null);
+  const [incidentReports, setIncidentReports] = useState<IncidentReport[]>([]);
+  const [incidentTotalsAll, setIncidentTotalsAll] = useState<IncidentTotals>({
+    reports: 0,
+    deaths: 0,
+    missing: 0,
+    injured: 0,
+    evacuated: 0,
+    safe_count: 0,
+  });
+  const [incidentTotalsVerified, setIncidentTotalsVerified] = useState<IncidentTotals>({
+    reports: 0,
+    deaths: 0,
+    missing: 0,
+    injured: 0,
+    evacuated: 0,
+    safe_count: 0,
+  });
   const [citizenToken] = useState<string>(() => getOrCreateCitizenToken());
+  const [officers, setOfficers] = useState<OfficerAccount[]>([]);
+  const [backendVersion, setBackendVersion] = useState<string | null>(null);
   const prevLevelRef = useRef<number | null>(null);
   const speech = useSpeech();
 
   const geoInfo = useMemo(() => {
     const merapiLvl = dashboard?.current_state.confirmed_level ?? 3;
     const merapiWind = dashboard?.parameter_set.wind_direction_deg ?? 0;
-    const res = evaluateImpactVolcanoes(userCoords, merapiLvl, merapiWind);
+    const res = evaluateImpactVolcanoes(userCoords, merapiLvl, merapiWind, liveLevels);
     return {
       nearestName: res.closestFallback.volcano.name,
       merapiDistanceKm: res.merapiEval.distanceKm,
@@ -105,13 +146,14 @@ export default function App() {
       impactVolcanoes: res.impactVolcanoes,
       closestFallback: res.closestFallback,
     };
-  }, [userCoords, dashboard]);
+  }, [userCoords, dashboard, liveLevels]);
 
   useEffect(() => {
     document.documentElement.setAttribute("data-profile", profile);
   }, [profile]);
 
-  const showToast = useCallback((msg: string) => {
+  const showToast = useCallback((raw: unknown) => {
+    const msg = typeof raw === "string" ? raw : apiErrorText(raw, "Terjadi kesalahan");
     setToast(msg);
     setTimeout(() => {
       setToast((curr) => (curr === msg ? null : curr));
@@ -128,7 +170,9 @@ export default function App() {
   const loadAlertsAndTasks = useCallback(async () => {
     try {
       const [alRes, tkRes] = await Promise.all([
-        fetch(`${API_BASE}/api/alerts`),
+        fetch(
+          `${API_BASE}/api/alerts?lat=${userCoords.lat}&lng=${userCoords.lon}&client_token=${encodeURIComponent(citizenToken)}`
+        ),
         fetch(`${API_BASE}/api/mitigation/tasks`),
       ]);
       if (alRes.ok) {
@@ -143,6 +187,24 @@ export default function App() {
       }
     } catch {
       // Abaikan gangguan sementara
+    }
+  }, [userCoords.lat, userCoords.lon, citizenToken]);
+
+  const loadLiveLevels = useCallback(async () => {
+    try {
+      const res = await fetch(`${API_BASE}/api/v2/volcano/levels`);
+      if (res.ok) {
+        const json = (await res.json()) as { items?: VolcanoLevelItem[] };
+        if (Array.isArray(json.items)) {
+          const map: Record<string, number> = {};
+          for (const it of json.items) {
+            if (it.normalized) map[it.normalized] = it.level;
+          }
+          setLiveLevels(map);
+        }
+      }
+    } catch {
+      // ignore
     }
   }, []);
 
@@ -167,6 +229,18 @@ export default function App() {
       setEqLoading(false);
     }
   }, []);
+
+  useEffect(() => {
+    fetch(`${API_BASE}/api/health`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((j: { api_version?: string } | null) => {
+        if (j) setBackendVersion(j.api_version || "lama");
+      })
+      .catch(() => {
+        // backend belum hidup: layar memuat akan tetap tampil
+      });
+  }, []);
+  const backendOutdated = backendVersion !== null && backendVersion !== REQUIRED_API_VERSION;
 
   const loadInitial = useCallback(async () => {
     const [dashRes, scRes] = await Promise.all([
@@ -221,7 +295,16 @@ export default function App() {
     void loadInitial();
     void loadEarthquakes();
     void loadMagmaV2Feeds();
-  }, [loadInitial, loadEarthquakes, loadMagmaV2Feeds]);
+    void loadLiveLevels();
+    const tId = window.setInterval(() => {
+      void loadLiveLevels();
+    }, 600_000);
+    return () => window.clearInterval(tId);
+  }, [loadInitial, loadEarthquakes, loadMagmaV2Feeds, loadLiveLevels]);
+
+  useEffect(() => {
+    void loadAlertsAndTasks();
+  }, [loadAlertsAndTasks]);
 
   useEffect(() => {
     let cancelled = false;
@@ -316,7 +399,7 @@ export default function App() {
       }
     };
     return () => es.close();
-  }, []);
+  }, [loadAlertsAndTasks]);
 
   useEffect(() => {
     if (!dashboard) return;
@@ -378,6 +461,7 @@ export default function App() {
           authenticated: true,
           username: json.username,
           role: json.role,
+          scope: (json as { scope?: string }).scope || "NASIONAL",
           expires_at: json.expires_at,
         });
         try {
@@ -393,6 +477,56 @@ export default function App() {
       return { ok: false, error: "Gagal terhubung ke server autentikasi." };
     }
   };
+
+  const loadAdminData = useCallback(async () => {
+    if (!adminToken || !adminSession.authenticated) return;
+    try {
+      const [alRes, ovRes, incRes] = await Promise.all([
+        adminFetch(`${API_BASE}/api/admin/alerts`),
+        adminFetch(`${API_BASE}/api/admin/overview`),
+        adminFetch(`${API_BASE}/api/admin/incident-reports`),
+      ]);
+      if (alRes.ok) {
+        const aj = (await alRes.json()) as { alerts?: SmartAlert[] };
+        if (Array.isArray(aj.alerts)) setAdminAlerts(aj.alerts);
+      }
+      if (ovRes.ok) {
+        const oj = (await ovRes.json()) as AdminOverview;
+        setAdminOverview(oj);
+      }
+      if ((adminSession.scope || "NASIONAL").toUpperCase() === "NASIONAL") {
+        const ofRes = await adminFetch(`${API_BASE}/api/admin/officers`);
+        if (ofRes.ok) {
+          const oj = (await ofRes.json()) as { officers?: OfficerAccount[] };
+          if (Array.isArray(oj.officers)) setOfficers(oj.officers);
+        }
+      } else {
+        setOfficers([]);
+      }
+      if (incRes.ok) {
+        const ij = (await incRes.json()) as {
+          reports?: IncidentReport[];
+          totals_all?: IncidentTotals;
+          totals_verified?: IncidentTotals;
+        };
+        if (Array.isArray(ij.reports)) setIncidentReports(ij.reports);
+        if (ij.totals_all) setIncidentTotalsAll(ij.totals_all);
+        if (ij.totals_verified) setIncidentTotalsVerified(ij.totals_verified);
+      }
+    } catch {
+      // ignore
+    }
+  }, [adminToken, adminSession.authenticated, adminSession.scope, adminFetch]);
+
+  useEffect(() => {
+    if (adminSession.authenticated) {
+      void loadAdminData();
+    } else {
+      setAdminAlerts([]);
+      setAdminOverview(null);
+      setIncidentReports([]);
+    }
+  }, [adminSession.authenticated, loadAdminData]);
 
   const handleAdminLogout = async () => {
     await fetch(`${API_BASE}/api/auth/logout`, { method: "POST" }).catch(() => {});
@@ -413,6 +547,8 @@ export default function App() {
       area_label: string;
       condition_status: "AMAN" | "SIAGA_EVAKUASI" | "BUTUH_BANTUAN";
       notes: string;
+      lat?: number | null;
+      lon?: number | null;
     }
   ): Promise<boolean> => {
     const res = await fetch(`${API_BASE}/api/alerts/${encodeURIComponent(alertId)}/ack`, {
@@ -423,6 +559,7 @@ export default function App() {
     if (res.ok) {
       const payload = (await res.json()) as { already_acknowledged?: boolean };
       await loadAlertsAndTasks();
+      if (adminSession.authenticated) void loadAdminData();
       showToast(
         payload.already_acknowledged
           ? "Status kondisi Anda diperbarui (tanpa menggandakan jumlah konfirmasi)"
@@ -430,13 +567,14 @@ export default function App() {
       );
       return true;
     }
-    const err = (await res.json().catch(() => ({}))) as { detail?: string };
-    showToast(err.detail || "Gagal mencatat konfirmasi");
+    const err = (await res.json().catch(() => ({}))) as { detail?: unknown };
+    showToast(apiErrorText(err.detail, "Gagal mencatat konfirmasi"));
     return false;
   };
 
   const handleCreateAlert = async (payload: {
     volcano_id: string;
+    volcano_code?: string;
     volcano_name: string;
     level: number;
     title: string;
@@ -444,6 +582,9 @@ export default function App() {
     official_recommendation: string;
     target_area: string;
     target_recipients: number;
+    target_lat?: number;
+    target_lon?: number;
+    target_radius_km?: number;
     mode: DataMode;
   }): Promise<boolean> => {
     const res = await adminFetch(`${API_BASE}/api/alerts`, {
@@ -453,10 +594,119 @@ export default function App() {
     });
     if (res.ok) {
       await loadAlertsAndTasks();
+      await loadAdminData();
       showToast("Smart Alert dikirim ke warga & relawan");
       return true;
     }
+    const err = (await res.json().catch(() => ({}))) as { detail?: unknown };
+    showToast(apiErrorText(err.detail, "Gagal mengirim Smart Alert"));
     return false;
+  };
+
+  const handleCreateIncidentReport = async (payload: {
+    volcano_code: string;
+    area_label: string;
+    deaths: number;
+    missing: number;
+    injured: number;
+    evacuated: number;
+    safe_count: number;
+    shelter_name: string;
+    notes: string;
+    source_note: string;
+  }): Promise<boolean> => {
+    const res = await adminFetch(`${API_BASE}/api/admin/incident-reports`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+    if (res.ok) {
+      await loadAdminData();
+      showToast("Laporan kondisi warga/korban disimpan");
+      return true;
+    }
+    const err = (await res.json().catch(() => ({}))) as { detail?: unknown };
+    showToast(apiErrorText(err.detail, "Gagal menyimpan laporan lapangan"));
+    return false;
+  };
+
+  const handleUpdateIncidentVerification = async (
+    reportId: string,
+    verification: "BELUM_TERVERIFIKASI" | "TERVERIFIKASI"
+  ): Promise<void> => {
+    const res = await adminFetch(`${API_BASE}/api/admin/incident-reports/${encodeURIComponent(reportId)}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ verification }),
+    });
+    if (res.ok) {
+      await loadAdminData();
+      showToast(`Status verifikasi diubah ke ${verification}`);
+    } else {
+      const err = (await res.json().catch(() => ({}))) as { detail?: unknown };
+      showToast(apiErrorText(err.detail, "Gagal mengubah verifikasi"));
+    }
+  };
+
+  const handleDeleteIncidentReport = async (reportId: string): Promise<void> => {
+    const res = await adminFetch(`${API_BASE}/api/admin/incident-reports/${encodeURIComponent(reportId)}`, {
+      method: "DELETE",
+    });
+    if (res.ok) {
+      await loadAdminData();
+      showToast("Laporan lapangan dihapus");
+    }
+  };
+
+  const handleCreateOfficer = async (payload: {
+    username: string;
+    display_name: string;
+    password: string;
+    scope: string;
+  }): Promise<boolean> => {
+    const res = await adminFetch(`${API_BASE}/api/admin/officers`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+    if (res.ok) {
+      await loadAdminData();
+      showToast(`Akun petugas ${payload.username} dibuat`);
+      return true;
+    }
+    const err = (await res.json().catch(() => ({}))) as { detail?: unknown };
+    showToast(apiErrorText(err.detail, "Gagal membuat akun petugas"));
+    return false;
+  };
+
+  const handleUpdateOfficer = async (
+    username: string,
+    patch: { active?: boolean; password?: string }
+  ): Promise<boolean> => {
+    const res = await adminFetch(`${API_BASE}/api/admin/officers/${encodeURIComponent(username)}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(patch),
+    });
+    if (res.ok) {
+      await loadAdminData();
+      showToast(patch.password ? `Sandi ${username} diganti` : `Status akun ${username} diperbarui`);
+      return true;
+    }
+    const err = (await res.json().catch(() => ({}))) as { detail?: unknown };
+    showToast(apiErrorText(err.detail, "Gagal memperbarui akun petugas"));
+    return false;
+  };
+
+  const handleDeleteOfficer = async (username: string): Promise<void> => {
+    const res = await adminFetch(`${API_BASE}/api/admin/officers/${encodeURIComponent(username)}`, { method: "DELETE" });
+    if (res.ok) {
+      await loadAdminData();
+      showToast(`Akun ${username} dihapus`);
+    } else {
+      const err = (await res.json().catch(() => ({}))) as { detail?: unknown };
+      showToast(apiErrorText(err.detail, "Gagal menghapus akun petugas"));
+    }
   };
 
   const handleCreateTask = async (task: {
@@ -560,8 +810,8 @@ export default function App() {
       showToast(mode === "SIMULATION" ? "Uji notifikasi simulasi dikirim" : "Notifikasi uji mode Live dikirim");
       void loadInitial();
     } else if (res.status !== 401) {
-      const err = (await res.json()) as { detail?: string };
-      showToast(err.detail || "Gagal mengirim uji notifikasi");
+      const err = (await res.json()) as { detail?: unknown };
+      showToast(apiErrorText(err.detail, "Gagal mengirim uji notifikasi"));
     }
   };
 
@@ -586,8 +836,8 @@ export default function App() {
       showToast(`Perangkat ${deviceId} berhasil ditambahkan`);
       return true;
     }
-    const err = (await res.json().catch(() => ({}))) as { detail?: string };
-    showToast(err.detail || "Gagal menambahkan perangkat");
+    const err = (await res.json().catch(() => ({}))) as { detail?: unknown };
+    showToast(apiErrorText(err.detail, "Gagal menambahkan perangkat"));
     return false;
   };
 
@@ -599,8 +849,8 @@ export default function App() {
       setDashboard((await res.json()) as DashboardPayload);
       showToast(`Perangkat ${deviceId} dihapus`);
     } else if (res.status !== 401) {
-      const err = (await res.json()) as { detail?: string };
-      showToast(err.detail || "Gagal menghapus perangkat");
+      const err = (await res.json()) as { detail?: unknown };
+      showToast(apiErrorText(err.detail, "Gagal menghapus perangkat"));
     }
   };
 
@@ -620,8 +870,8 @@ export default function App() {
       showToast(`Pos evakuasi "${post.name}" ditambahkan`);
       return true;
     }
-    const err = (await res.json().catch(() => ({}))) as { detail?: string };
-    showToast(err.detail || "Gagal menambahkan pos evakuasi");
+    const err = (await res.json().catch(() => ({}))) as { detail?: unknown };
+    showToast(apiErrorText(err.detail, "Gagal menambahkan pos evakuasi"));
     return false;
   };
 
@@ -633,8 +883,8 @@ export default function App() {
       setDashboard((await res.json()) as DashboardPayload);
       showToast(`Pos evakuasi "${name}" dihapus`);
     } else if (res.status !== 401) {
-      const err = (await res.json()) as { detail?: string };
-      showToast(err.detail || "Gagal menghapus pos evakuasi");
+      const err = (await res.json()) as { detail?: unknown };
+      showToast(apiErrorText(err.detail, "Gagal menghapus pos evakuasi"));
     }
   };
 
@@ -654,8 +904,8 @@ export default function App() {
       showToast(`Zona berlindung "${shelter.name}" ditambahkan`);
       return true;
     }
-    const err = (await res.json().catch(() => ({}))) as { detail?: string };
-    showToast(err.detail || "Gagal menambahkan saran zona berlindung");
+    const err = (await res.json().catch(() => ({}))) as { detail?: unknown };
+    showToast(apiErrorText(err.detail, "Gagal menambahkan saran zona berlindung"));
     return false;
   };
 
@@ -667,8 +917,8 @@ export default function App() {
       setDashboard((await res.json()) as DashboardPayload);
       showToast(`Zona berlindung "${name}" dihapus`);
     } else if (res.status !== 401) {
-      const err = (await res.json()) as { detail?: string };
-      showToast(err.detail || "Gagal menghapus zona berlindung");
+      const err = (await res.json()) as { detail?: unknown };
+      showToast(apiErrorText(err.detail, "Gagal menghapus zona berlindung"));
     }
   };
 
@@ -687,14 +937,15 @@ export default function App() {
   };
 
   const lastUpdatedText = dashboard?.current_state.is_stale
-    ? `Data terakhir diperbarui ${dashboard.current_state.stale_minutes} menit lalu`
+    ? `Data terakhir disinkronkan ${dashboard.current_state.stale_minutes} menit lalu`
     : dashboard?.current_state.fetched_at
-      ? `Diperbarui pukul ${new Date(dashboard.current_state.fetched_at).toLocaleTimeString("id-ID", {
+      ? `${dashboard.active_mode === "SIMULATION" ? "Data simulasi diperbarui" : "Disinkronkan dari MAGMA"} pukul ${new Date(dashboard.current_state.fetched_at).toLocaleTimeString("id-ID", {
           hour: "2-digit",
           minute: "2-digit",
           hour12: false,
+          timeZone: "Asia/Jakarta",
         })} WIB`
-      : "Memuat pembaruan data";
+      : "Memuat sinkronisasi data";
 
   return (
     <div className="app-shell">
@@ -705,6 +956,14 @@ export default function App() {
       <div className="sr-only" aria-live="assertive" aria-atomic="true">
         {liveAnnouncement}
       </div>
+
+      {backendOutdated && (
+        <div className="backend-outdated-banner" role="alert">
+          <strong>Server backend masih versi lama ({backendVersion}).</strong> Hentikan proses backend lalu jalankan ulang
+          (<code>jalankan-dev.bat</code> atau <code>uvicorn app.main:app --reload</code>) agar Smart Alert, akun petugas,
+          dan laporan lapangan berfungsi.
+        </div>
+      )}
 
       <main id="main-content" tabIndex={-1} className="app-main">
         {!dashboard ? (
@@ -758,6 +1017,7 @@ export default function App() {
             onAdminLogin={handleAdminLogin}
             onAdminLogout={handleAdminLogout}
             alerts={alerts}
+            adminAlerts={adminAlerts}
             alertMetrics={alertMetrics}
             onAckAlert={handleAckAlert}
             onCreateAlert={handleCreateAlert}
@@ -775,6 +1035,18 @@ export default function App() {
             notices={notices}
             groundMovements={groundMovements}
             geohazardOverview={geohazardOverview}
+            liveLevels={liveLevels}
+            adminOverview={adminOverview}
+            incidentReports={incidentReports}
+            incidentTotalsAll={incidentTotalsAll}
+            incidentTotalsVerified={incidentTotalsVerified}
+            onCreateIncidentReport={handleCreateIncidentReport}
+            onUpdateIncidentVerification={handleUpdateIncidentVerification}
+            onDeleteIncidentReport={handleDeleteIncidentReport}
+            officers={officers}
+            onCreateOfficer={handleCreateOfficer}
+            onUpdateOfficer={handleUpdateOfficer}
+            onDeleteOfficer={handleDeleteOfficer}
             onNotify={showToast}
             speech={speech}
           />
@@ -788,7 +1060,7 @@ export default function App() {
 
       {toast && (
         <div className="toast-bar" role="status" aria-live="polite">
-          {toast}
+          {String(toast)}
         </div>
       )}
     </div>

@@ -196,7 +196,9 @@ export function SeismographPanel({
           <span className="seismo-pill" style={{ borderColor: levelColor, color: levelColor }}>
             Amplitudo maks: {seis.amplitude_mm} mm
           </span>
-          <span className="seismo-pill">Frekuensi: {seis.frequency_hz} Hz</span>
+          {seis.frequency_hz > 0 && (
+            <span className="seismo-pill">Frekuensi: {seis.frequency_hz} Hz</span>
+          )}
           <span className="seismo-pill">Kejadian (6 jam): {seis.quake_count_6h}x</span>
         </div>
       </div>
@@ -213,17 +215,28 @@ export function SeismographPanel({
             }
             const layers = [
               { key: "tektonik_jauh" as const, label: "Tektonik Jauh", color: "#4F74E3" },
+              { key: "tektonik_lokal" as const, label: "Tektonik Lokal", color: "#06B6D4" },
               { key: "vulkanik_dangkal" as const, label: "Vulkanik Dangkal", color: "#B7DC2A" },
+              { key: "vulkanik_dalam" as const, label: "Vulkanik Dalam", color: "#EAB308" },
               { key: "hybrid" as const, label: "Hybrid/Fase Banyak", color: "#4E566E" },
               { key: "low_freq" as const, label: "Low Freq", color: "#FB923C" },
               { key: "guguran" as const, label: "Guguran", color: "#8B67C9" },
               { key: "hembusan" as const, label: "Hembusan", color: "#16A34A" },
+              { key: "lainnya" as const, label: "Lainnya", color: "#94A3B8" },
             ];
-            const totals = series.map((pt) =>
-              pt.tektonik_jauh + pt.vulkanik_dangkal + pt.hybrid + pt.low_freq + pt.guguran + pt.hembusan
-            );
+            const sumPt = (pt: (typeof series)[number]) =>
+              (pt.tektonik_jauh || 0) +
+              (pt.tektonik_lokal || 0) +
+              (pt.vulkanik_dangkal || 0) +
+              (pt.vulkanik_dalam || 0) +
+              (pt.hybrid || 0) +
+              (pt.low_freq || 0) +
+              (pt.guguran || 0) +
+              (pt.hembusan || 0) +
+              (pt.lainnya || 0);
+            const totals = series.map(sumPt);
             const rawMax = Math.max(...totals, 10);
-            const yMax = Math.max(100, Math.ceil(rawMax / 50) * 50);
+            const yMax = Math.max(20, Math.ceil(rawMax / 25) * 25);
             const chartW = 540;
             const chartH = 185;
             const padL = 34;
@@ -235,14 +248,15 @@ export function SeismographPanel({
             const stepW = series.length > 0 ? plotW / series.length : plotW;
             const barW = Math.max(6, Math.min(13, stepW * 0.66));
             const activePt = hoveredDayIdx !== null ? series[hoveredDayIdx] : series[series.length - 1];
-            const activeTotal = activePt
-              ? activePt.tektonik_jauh + activePt.vulkanik_dangkal + activePt.hybrid + activePt.low_freq + activePt.guguran + activePt.hembusan
-              : seis.quake_count_6h;
+            const activeTotal = activePt ? sumPt(activePt) : seis.quake_count_6h;
 
             return (
               <div className="kegempaan-chart-box" aria-label="Grafik kegempaan harian MAGMA">
                 <div className="kegempaan-chart-head">
-                  <strong>Grafik Kegempaan {state.volcano_name.replace("Gunung ", "")} ({series.length || 30} hari terakhir)</strong>
+                  <strong>
+                    Grafik Kegempaan {state.volcano_name.replace("Gunung ", "")} (
+                    {seis.is_illustrative ? `${series.length || 30} hari terakhir` : `${series.length || 14} hari laporan PVMBG`})
+                  </strong>
                   <span className="kegempaan-chart-sub">
                     {activePt ? `${activePt.date}: ${activeTotal}x` : `Total ${seis.quake_count_6h}x`}
                   </span>
@@ -276,7 +290,7 @@ export function SeismographPanel({
                             style={{ cursor: "pointer" }}
                           >
                             {layers.map((layer) => {
-                              const val = pt[layer.key];
+                              const val = pt[layer.key] ?? 0;
                               if (val <= 0) return null;
                               const segH = (val / yMax) * plotH;
                               cumY -= segH;

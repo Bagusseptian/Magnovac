@@ -297,7 +297,7 @@ export function KrbEvacuationMap({
               : ""}
           </p>
           <span className="magma-attrib-note">
-            Sumber: MAGMA Indonesia, PVMBG{myLocGeohazard.fetched_at ? ` • Diperbarui ${new Date(myLocGeohazard.fetched_at).toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit", hour12: false })} WIB` : ""}
+            Sumber: MAGMA Indonesia, PVMBG{myLocGeohazard.fetched_at ? ` • Diperbarui ${new Date(myLocGeohazard.fetched_at).toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit", hour12: false, timeZone: "Asia/Jakarta" })} WIB` : ""}
           </span>
         </div>
       )}

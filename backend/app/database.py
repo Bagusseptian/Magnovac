@@ -122,6 +122,27 @@ def init_db() -> None:
         ack_cols = [row[1] for row in conn.execute(text("PRAGMA table_info(alert_acknowledgements)")).fetchall()]
         if "client_token" not in ack_cols:
             conn.execute(text("ALTER TABLE alert_acknowledgements ADD COLUMN client_token VARCHAR(96) DEFAULT 'anon' NOT NULL"))
+        if "lat" not in ack_cols:
+            conn.execute(text("ALTER TABLE alert_acknowledgements ADD COLUMN lat FLOAT"))
+        if "lon" not in ack_cols:
+            conn.execute(text("ALTER TABLE alert_acknowledgements ADD COLUMN lon FLOAT"))
+        alert_cols = [row[1] for row in conn.execute(text("PRAGMA table_info(smart_alerts)")).fetchall()]
+        if "volcano_code" not in alert_cols:
+            conn.execute(text("ALTER TABLE smart_alerts ADD COLUMN volcano_code VARCHAR(16)"))
+        if "source_ref" not in alert_cols:
+            conn.execute(text("ALTER TABLE smart_alerts ADD COLUMN source_ref VARCHAR(120)"))
+        if "target_lat" not in alert_cols:
+            conn.execute(text("ALTER TABLE smart_alerts ADD COLUMN target_lat FLOAT"))
+        if "target_lon" not in alert_cols:
+            conn.execute(text("ALTER TABLE smart_alerts ADD COLUMN target_lon FLOAT"))
+        if "target_radius_km" not in alert_cols:
+            conn.execute(text("ALTER TABLE smart_alerts ADD COLUMN target_radius_km FLOAT DEFAULT 15.0 NOT NULL"))
+        conn.execute(
+            text(
+                "UPDATE smart_alerts SET volcano_code='MER', target_lat=-7.542, target_lon=110.442, "
+                "target_radius_km=COALESCE(target_radius_km, 15.0) WHERE target_lat IS NULL"
+            )
+        )
     now = utc_now()
     default_mode = (
         DataMode.LIVE.value
@@ -203,9 +224,11 @@ def init_db() -> None:
                 AlertRow(
                     id=init_alert_id,
                     volcano_id=settings.default_volcano_id,
+                    volcano_code="MER",
                     volcano_name="Gunung Merapi",
                     level=3,
                     source_type="STATUS_CHANGE",
+                    source_ref="SEED:MER:3",
                     title="Pemantauan Aktivitas Gunung Merapi — Level III (Siaga)",
                     summary="Penerusan informasi status resmi MAGMA Indonesia PVMBG untuk kesiapsiagaan warga sekitar kawasan rawan bencana.",
                     official_recommendation=(
@@ -215,6 +238,9 @@ def init_db() -> None:
                     ),
                     target_area="Kawasan Rawan Bencana (Kemalang, Pakem, Cangkringan, Dukun)",
                     target_recipients=40,
+                    target_lat=-7.542,
+                    target_lon=110.442,
+                    target_radius_km=15.0,
                     mode=DataMode.LIVE.value,
                     issued_at=now,
                 )

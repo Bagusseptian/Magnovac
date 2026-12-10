@@ -35,18 +35,25 @@ export interface QuakeTypeStat {
 export interface DailyQuakePoint {
   date: string;
   tektonik_jauh: number;
+  tektonik_lokal?: number;
   vulkanik_dangkal: number;
+  vulkanik_dalam?: number;
   hybrid: number;
   low_freq: number;
   guguran: number;
   hembusan: number;
+  lainnya?: number;
 }
 
 export interface ClimatologyInfo {
   weather: string;
   wind_speed_label: string;
-  wind_speed_kmh: number;
+  wind_speed_kmh: number | null;
   wind_direction_label: string;
+  official_wind_text?: string;
+  wind_source?: string;
+  wind_model_time?: string;
+  wind_attribution?: string;
   temp_c: string;
   humidity_pct: string;
   pressure_mmhg: string;
@@ -69,6 +76,7 @@ export interface EruptionMetrics {
   river_sectors: string;
   ash_column_m: number;
   visual_photo_url: string;
+  visual_photo_caption?: string;
   elevation_m: number;
   volcano_coords_label: string;
 }
@@ -247,6 +255,7 @@ export interface AdminSession {
   authenticated: boolean;
   username?: string | null;
   role?: string | null;
+  scope?: string | null;
   expires_at?: string | null;
 }
 
@@ -257,6 +266,8 @@ export interface AlertAck {
   area_label: string;
   condition_status: "AMAN" | "SIAGA_EVAKUASI" | "BUTUH_BANTUAN";
   notes: string;
+  lat?: number | null;
+  lon?: number | null;
   acknowledged_at: string;
   response_time_sec: number;
 }
@@ -264,6 +275,7 @@ export interface AlertAck {
 export interface SmartAlert {
   id: string;
   volcano_id: string;
+  volcano_code?: string | null;
   volcano_name: string;
   level: number;
   source_type: string;
@@ -273,9 +285,19 @@ export interface SmartAlert {
   source_attribution: string;
   target_area: string;
   target_recipients: number;
+  target_lat?: number | null;
+  target_lon?: number | null;
+  target_radius_km?: number;
+  distance_km?: number | null;
+  is_targeted_to_you?: boolean;
+  you_acknowledged?: boolean;
+  your_condition?: "AMAN" | "SIAGA_EVAKUASI" | "BUTUH_BANTUAN" | null;
   mode: DataMode;
   issued_at: string;
   ack_count: number;
+  ack_safe?: number;
+  ack_evacuating?: number;
+  ack_need_help?: number;
   ack_ratio_pct: number;
   avg_response_sec: number;
   recent_acks: AlertAck[];
@@ -358,9 +380,79 @@ export interface VolcanoNoticeItem {
   status_or_code: string;
   summary: string;
   official_recommendation: string;
+  lat?: number | null;
+  lon?: number | null;
   photo_url?: string | null;
   share_url?: string | null;
   source_attribution: string;
+}
+
+export interface VolcanoLevelItem {
+  name: string;
+  normalized: string;
+  level: number;
+  status: string;
+  date: string;
+}
+
+export interface IncidentReport {
+  id: string;
+  volcano_code: string;
+  area_label: string;
+  lat?: number | null;
+  lon?: number | null;
+  deaths: number;
+  missing: number;
+  injured: number;
+  evacuated: number;
+  safe_count: number;
+  shelter_name: string;
+  notes: string;
+  source_note: string;
+  verification: "BELUM_TERVERIFIKASI" | "TERVERIFIKASI";
+  reported_by: string;
+  reported_at: string;
+  updated_at: string;
+}
+
+export interface IncidentTotals {
+  reports: number;
+  deaths: number;
+  missing: number;
+  injured: number;
+  evacuated: number;
+  safe_count: number;
+}
+
+export interface AdminAckRow {
+  id: string;
+  alert_id: string;
+  volcano_name: string;
+  volcano_code: string;
+  recipient_name: string;
+  area_label: string;
+  condition_status: "AMAN" | "SIAGA_EVAKUASI" | "BUTUH_BANTUAN";
+  notes: string;
+  lat?: number | null;
+  lon?: number | null;
+  distance_to_volcano_km?: number | null;
+  acknowledged_at: string;
+}
+
+export interface AdminOverview {
+  scope: string;
+  ack_summary: {
+    total: number;
+    aman: number;
+    siaga_evakuasi: number;
+    butuh_bantuan: number;
+  };
+  need_help: AdminAckRow[];
+  recent_acks: AdminAckRow[];
+  incident_totals_all: IncidentTotals;
+  incident_totals_verified: IncidentTotals;
+  elevated_volcanoes: VolcanoLevelItem[];
+  geohazard_overview: GeohazardOverview | null;
 }
 
 export interface GroundMovementItem {
@@ -424,4 +516,14 @@ export interface GeohazardMyLocation {
       } | null;
     };
   };
+}
+
+export interface OfficerAccount {
+  username: string;
+  display_name: string;
+  scope: string;
+  source: "ENV" | "DASBOR";
+  active: boolean;
+  created_at?: string | null;
+  created_by?: string | null;
 }

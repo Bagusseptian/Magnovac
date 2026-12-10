@@ -23,7 +23,19 @@ Aplikasi web dan middleware IoT untuk membantu warga sekitar gunung api memahami
 
 ---
 
+## Akun Petugas, Cakupan Wilayah & Sumber Data (v2.2)
+- **Admin Pusat Nasional:** `ADMIN_USERNAME` / `ADMIN_PASSWORD` di `backend/.env`. Melihat seluruh Indonesia dan satu-satunya yang dapat memverifikasi laporan korban.
+- **Petugas Posko Wilayah:** tambahkan dari **Dasbor Petugas → Akun Petugas** (sandi disimpan sebagai hash PBKDF2), atau lewat `.env` dengan `OFFICER_ACCOUNTS=user:sandi:KODE;user2:sandi2:KODE2` (KODE = kode gunung MAGMA, mis. `MER` Merapi, `SMR` Semeru). Petugas wilayah hanya melihat dan mengelola alert, konfirmasi warga, dan laporan untuk gunungnya.
+- **Peringatan darurat layar penuh:** warga di dalam radius alert langsung melihat layar peringatan (bunyi, getar, notifikasi HP bila diizinkan lewat Menu → "Aktifkan notifikasi peringatan darurat"). Alert mode Simulasi selalu bertanda **LATIHAN**.
+- **Smart Alert berbasis lokasi:** setiap alert punya titik pusat (koordinat puncak dari MAGMA) dan radius km. Warga hanya menerima alert yang radiusnya mencakup lokasinya.
+- **Sumber setiap angka di layar** dirinci di `docs/PRD.md` bagian 6b dan `docs/OPEN_SOURCE_LICENSES.md` (MAGMA Indonesia PVMBG, BMKG TEWS, Open-Meteo CC BY 4.0, serta input petugas/warga).
+
+---
+
 ## Cara Menjalankan
+
+### 0. Paling Cepat di Windows (`jalankan-dev.bat`)
+Klik ganda `jalankan-dev.bat` di folder proyek. Skrip membuka dua jendela: backend FastAPI (dengan `--reload`, jadi perubahan kode langsung terpakai) dan frontend Vite. Bila muncul spanduk oranye "Server backend masih versi lama", tutup jendela backend lama lalu jalankan skrip ini lagi.
 
 ### 1. Dengan Satu Perintah (`docker compose up`)
 1. Salin berkas lingkungan dan isi kredensial MQTT Anda:

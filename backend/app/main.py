@@ -6,6 +6,8 @@ import hashlib
 import hmac
 import json
 import logging
+import math
+import re
 import time
 import uuid
 from contextlib import asynccontextmanager
@@ -31,7 +33,9 @@ from app.models import (
     CreateAlertRequest,
     CreateDeviceRequest,
     CreateEvacuationPostRequest,
+    CreateIncidentReportRequest,
     CreateMitigationTaskRequest,
+    CreateOfficerRequest,
     CreateShelterZoneRequest,
     CurrentStateRow,
     DashboardPayload,
@@ -39,16 +43,20 @@ from app.models import (
     DeviceRow,
     EvacuationPost,
     EventRow,
+    IncidentReportRow,
+    IncidentReportSchema,
     IotTestRequest,
     MitigationTaskRow,
     MitigationTaskSchema,
     ModeRequest,
+    OfficerAccountRow,
     ParameterSet,
     ParameterSetRow,
     ReplayControlRequest,
     ShelterSuggestion,
     SmartAlertSchema,
     SystemSettingRow,
+    UpdateIncidentReportRequest,
     UpdateMitigationTaskRequest,
     utc_now,
 )
@@ -188,10 +196,78 @@ async def broadcast_dashboard_update() -> None:
             _ws_clients.discard(ws)
 
 
-def _sign_admin_token(username: str) -> tuple[str, datetime]:
+def _haversine_km(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
+    r = 6371.0
+    p1 = math.radians(lat1)
+    p2 = math.radians(lat2)
+    dp = math.radians(lat2 - lat1)
+    dl = math.radians(lon2 - lon1)
+    a = math.sin(dp / 2) ** 2 + math.cos(p1) * math.cos(p2) * math.sin(dl / 2) ** 2
+    return r * (2 * math.atan2(math.sqrt(a), math.sqrt(max(0.0, 1.0 - a))))
+
+
+def _normalize_volcano_name(name: str) -> str:
+    clean = re.sub(r"^\s*gunung\s+", "", (name or "").strip().lower())
+    aliases = {"sindoro": "sundoro", "tangkuban": "tangkuban parahu", "tangkuban-parahu": "tangkuban parahu"}
+    return aliases.get(clean, clean)
+
+
+def _get_officer_accounts() -> list[tuple[str, str, str]]:
+    """Daftar akun petugas: [(username, password, scope)]. Akun utama dari .env bertipe NASIONAL."""
+    accounts: list[tuple[str, str, str]] = [
+        (settings.admin_username, settings.admin_password, "NASIONAL")
+    ]
+    raw = (settings.officer_accounts or "").strip()
+    if raw:
+        for entry in raw.split(";"):
+            parts = [p.strip() for p in entry.split(":")]
+            if len(parts) >= 3 and parts[0] and parts[1]:
+                accounts.append((parts[0], parts[1], parts[2].upper()))
+    return accounts
+
+
+API_VERSION = "2.3"
+_PBKDF2_ROUNDS = 210_000
+
+
+def _hash_password(password: str, salt_hex: Optional[str] = None) -> tuple[str, str]:
+    salt = bytes.fromhex(salt_hex) if salt_hex else uuid.uuid4().bytes + uuid.uuid4().bytes
+    digest = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt, _PBKDF2_ROUNDS)
+    return digest.hex(), salt.hex()
+
+
+def _env_usernames() -> set[str]:
+    return {u for u, _, _ in _get_officer_accounts()}
+
+
+def _find_db_officer(username: str) -> Optional[OfficerAccountRow]:
+    with SessionLocal() as db:
+        row = db.query(OfficerAccountRow).filter(OfficerAccountRow.username == username).first()
+        if row is not None:
+            db.expunge(row)
+        return row
+
+
+def _role_label(scope: str, display_name: str = "") -> str:
+    base = "Admin Pusat Nasional" if scope == "NASIONAL" else f"Petugas Posko Wilayah ({scope})"
+    return f"{base} — {display_name}" if display_name else base
+
+
+def _scope_allows(user: dict[str, Any], volcano_code: Optional[str]) -> bool:
+    scope = str(user.get("scope") or "NASIONAL").upper()
+    if scope == "NASIONAL":
+        return True
+    if not volcano_code:
+        return False
+    return scope == volcano_code.strip().upper()
+
+
+def _sign_admin_token(username: str, scope: str = "NASIONAL") -> tuple[str, datetime]:
     exp_dt = utc_now() + timedelta(hours=12)
+    db_officer = _find_db_officer(username) if username not in _env_usernames() else None
+    role_label = _role_label(scope, db_officer.display_name if db_officer else "")
     payload_bytes = json.dumps(
-        {"sub": username, "role": "Petugas Posko / BPBD", "exp": int(exp_dt.timestamp())},
+        {"sub": username, "role": role_label, "scope": scope, "exp": int(exp_dt.timestamp())},
         separators=(",", ":"),
     ).encode("utf-8")
     b64_payload = base64.urlsafe_b64encode(payload_bytes).decode("ascii").rstrip("=")
@@ -233,6 +309,18 @@ def require_admin(request: Request) -> dict[str, Any]:
             status_code=401,
             detail="Akses petugas membutuhkan login terlebih dahulu.",
         )
+    uname = str(user.get("sub") or "")
+    if uname not in _env_usernames():
+        row = _find_db_officer(uname)
+        if row is None or not row.active or row.scope.upper() != str(user.get("scope") or "").upper():
+            raise HTTPException(status_code=401, detail="Akun petugas sudah dinonaktifkan. Silakan masuk kembali.")
+    return user
+
+
+def require_national_admin(request: Request) -> dict[str, Any]:
+    user = require_admin(request)
+    if str(user.get("scope") or "NASIONAL").upper() != "NASIONAL":
+        raise HTTPException(status_code=403, detail="Hanya Admin Pusat Nasional yang dapat mengelola akun petugas.")
     return user
 
 
@@ -454,16 +542,20 @@ async def lifespan(app: FastAPI):
 
     _scheduler = AsyncIOScheduler()
     _scheduler.add_job(run_live_poll_cycle, "interval", seconds=settings.live_poll_seconds, id="live_magma_poll")
+    _scheduler.add_job(sync_official_alerts, "interval", seconds=300, id="official_alerts_sync")
     _scheduler.add_job(replay_scheduler_tick, "interval", seconds=0.3, id="replay_tick")
     _scheduler.start()
-    startup_poll_task: Optional[asyncio.Task[DashboardPayload]] = None
+    startup_poll_task: Optional[asyncio.Task[Any]] = None
+    startup_alert_task: Optional[asyncio.Task[Any]] = None
     if magma_v2_client.has_credentials() and settings.app_env != "test":
         startup_poll_task = asyncio.create_task(run_live_poll_cycle())
+        startup_alert_task = asyncio.create_task(sync_official_alerts())
     try:
         yield
     finally:
-        if startup_poll_task and not startup_poll_task.done():
-            startup_poll_task.cancel()
+        for t in (startup_poll_task, startup_alert_task):
+            if t and not t.done():
+                t.cancel()
         if _scheduler:
             _scheduler.shutdown(wait=False)
         mqtt_dispatcher.stop()
@@ -492,6 +584,7 @@ async def get_health(db: Session = Depends(get_db)) -> dict[str, Any]:
         "active_mode": get_active_mode(db).value,
         "mqtt_connected": mqtt_dispatcher.connected,
         "devices_online": online_count,
+        "api_version": API_VERSION,
     }
 
 
@@ -505,15 +598,30 @@ async def get_dashboard(
 
 @app.post("/api/auth/login")
 async def admin_login(req: AdminLoginRequest) -> dict[str, Any]:
-    u_ok = hmac.compare_digest(req.username.strip(), settings.admin_username)
-    p_ok = hmac.compare_digest(req.password, settings.admin_password)
-    if not (u_ok and p_ok):
+    matched_user: Optional[tuple[str, str]] = None
+    for uname, upass, uscope in _get_officer_accounts():
+        u_ok = hmac.compare_digest(req.username.strip(), uname)
+        p_ok = hmac.compare_digest(req.password, upass)
+        if u_ok and p_ok:
+            matched_user = (uname, uscope)
+            break
+    if not matched_user:
+        row = _find_db_officer(req.username.strip().lower())
+        if row is not None and row.active:
+            digest, _ = _hash_password(req.password, row.password_salt)
+            if hmac.compare_digest(digest, row.password_hash):
+                matched_user = (row.username, row.scope.upper())
+    if not matched_user:
         raise HTTPException(status_code=401, detail="Nama pengguna atau kata sandi petugas tidak sesuai.")
-    token, exp_dt = _sign_admin_token(settings.admin_username)
+    uname, uscope = matched_user
+    token, exp_dt = _sign_admin_token(uname, uscope)
+    db_row = _find_db_officer(uname) if uname not in _env_usernames() else None
+    role_label = _role_label(uscope, db_row.display_name if db_row else "")
     return {
         "authenticated": True,
-        "username": settings.admin_username,
-        "role": "Petugas Posko / BPBD",
+        "username": uname,
+        "role": role_label,
+        "scope": uscope,
         "token": token,
         "expires_at": exp_dt.isoformat(),
     }
@@ -528,6 +636,7 @@ async def admin_me(request: Request) -> AdminSessionSchema:
         authenticated=True,
         username=str(user.get("sub")),
         role=str(user.get("role")),
+        scope=str(user.get("scope") or "NASIONAL"),
         expires_at=datetime.fromtimestamp(int(user["exp"]), tz=timezone.utc),
     )
 
@@ -830,13 +939,24 @@ async def get_volcano_live_report(volcano_id: str) -> dict[str, Any]:
             if hz.level == obs.level and hz.recommendation:
                 official_rec = hz.recommendation
                 break
+        from app.sources.magma import MAGMA_VOLCANO_CODES
+        from app.sources.magma_v2 import _tz_from_lon
+
+        code = MAGMA_VOLCANO_CODES.get(query_name) or MAGMA_VOLCANO_CODES.get(key) or key[:3].upper()
+        period_lbl = (obs.seismograph.climatology.period_label if obs.seismograph and obs.seismograph.climatology else "")
+        tz_lbl = "WITA" if "WITA" in period_lbl else ("WIT" if "WIT" in period_lbl else _tz_from_lon(None)[0])
         payload: dict[str, Any] = {
             "ok": True,
             "volcano_id": key,
+            "volcano_code": code,
+            "report_id": obs.report_id,
             "volcano_name": obs.parameter_set.volcano_name,
             "level": obs.level,
             "level_label": obs.parameter_set.level_label,
             "observed_at": obs.observed_at.isoformat(),
+            "fetched_at": utc_now().isoformat(),
+            "period_label": period_lbl,
+            "report_timezone": tz_lbl,
             "wind_direction_deg": obs.parameter_set.wind_direction_deg,
             "wind_direction_label": obs.parameter_set.wind_direction_label,
             "official_recommendation": official_rec,
@@ -980,7 +1100,196 @@ async def get_v2_volcanoes() -> dict[str, Any]:
     return await magma_v2_client.get_volcano_statuses()
 
 
-def _serialize_alert(db: Session, row: AlertRow) -> SmartAlertSchema:
+@app.get("/api/v2/volcano/levels")
+async def get_v2_volcano_levels() -> dict[str, Any]:
+    status_res = await magma_v2_client.get_volcano_statuses()
+    groups = ((status_res.get("data") or {}).get("latest") or []) if isinstance(status_res.get("data"), dict) else []
+    items: list[dict[str, Any]] = []
+    for g in groups:
+        if not isinstance(g, dict):
+            continue
+        lvl = int(g.get("level") or 1)
+        st = str(g.get("status") or "")
+        for ga in g.get("daftar_gunungapi") or []:
+            if not isinstance(ga, dict):
+                continue
+            name = str(ga.get("name") or "").strip()
+            if not name:
+                continue
+            items.append(
+                {
+                    "name": name,
+                    "normalized": _normalize_volcano_name(name),
+                    "level": lvl,
+                    "status": st,
+                    "date": str(ga.get("date") or ""),
+                }
+            )
+    return {
+        "ok": bool(items),
+        "fetched_at": status_res.get("fetched_at") or utc_now().isoformat(),
+        "source_attribution": "Sumber: MAGMA Indonesia, PVMBG",
+        "items": items,
+    }
+
+
+def _parse_largest_km(text: str) -> Optional[float]:
+    matches = re.findall(r"(\d+(?:[.,]\d+)?)\s*km\b", text or "", flags=re.I)
+    vals = []
+    for m in matches:
+        try:
+            vals.append(float(m.replace(",", ".")))
+        except ValueError:
+            pass
+    return max(vals) if vals else None
+
+
+async def sync_official_alerts() -> int:
+    """Sinkronkan VEN terbaru & kenaikan status gunung api PVMBG menjadi SmartAlert berbasis lokasi."""
+    created = 0
+    if not magma_v2_client.has_credentials():
+        return 0
+
+    default_radius_by_lvl = {1: 5.0, 2: 8.0, 3: 15.0, 4: 20.0}
+    list_res = await magma_v2_client.get_volcano_list()
+    raw_list = list_res.get("data") if isinstance(list_res.get("data"), list) else []
+    by_name: dict[str, dict[str, Any]] = {}
+    by_code: dict[str, dict[str, Any]] = {}
+    for row in raw_list:
+        if not isinstance(row, dict):
+            continue
+        code = str(row.get("ga_code") or "").upper()
+        name = str(row.get("ga_nama_gapi") or "").strip()
+        if code:
+            by_code[code] = row
+        if name:
+            by_name[_normalize_volcano_name(name)] = row
+
+    notices_res = await magma_v2_client.get_volcano_notices()
+    notices = notices_res.get("items") or []
+
+    with SessionLocal() as db:
+        for n in notices:
+            if n.get("kind") != "VEN":
+                continue
+            lat = n.get("lat")
+            lon = n.get("lon")
+            code = str(n.get("volcano_code") or "").upper()
+            if (lat is None or lon is None) and code in by_code:
+                lat = by_code[code].get("ga_lat_gapi")
+                lon = by_code[code].get("ga_lon_gapi")
+            if lat is None or lon is None:
+                continue
+            src_ref = str(n.get("id") or "")
+            if src_ref.startswith("ven-"):
+                src_ref = "VEN:" + src_ref[4:]
+            if db.query(AlertRow).filter(AlertRow.source_ref == src_ref).first():
+                continue
+            st_txt = str(n.get("status_or_code") or "")
+            lvl = 4 if "awas" in st_txt.lower() else (3 if "siaga" in st_txt.lower() else (2 if "waspada" in st_txt.lower() else 1))
+            rek = str(n.get("official_recommendation") or n.get("summary") or "Ikuti rekomendasi resmi PVMBG.").strip()
+            km_max = _parse_largest_km(rek)
+            radius = max((km_max + 2.0) if km_max else 0.0, default_radius_by_lvl.get(lvl, 15.0))
+            vname = str(n.get("volcano_name") or "Gunung Api").strip()
+            vid = _normalize_volcano_name(vname).replace(" ", "-")
+            db.add(
+                AlertRow(
+                    id=f"ALERT-{uuid.uuid4().hex[:8].upper()}",
+                    volcano_id=vid,
+                    volcano_code=code or None,
+                    volcano_name=vname,
+                    level=lvl,
+                    source_type="VEN",
+                    source_ref=src_ref,
+                    title=f"Erupsi {vname} — {st_txt}",
+                    summary=str(n.get("summary") or "")[:480] or f"Letusan tercatat pada {n.get('issued_at', '')}.",
+                    official_recommendation=rek[:1900],
+                    target_area=f"Radius {int(round(radius))} km sekitar {vname}",
+                    target_recipients=0,
+                    target_lat=float(lat),
+                    target_lon=float(lon),
+                    target_radius_km=float(radius),
+                    mode=DataMode.LIVE.value,
+                    issued_at=utc_now(),
+                )
+            )
+            created += 1
+
+        levels_payload = await get_v2_volcano_levels()
+        items = levels_payload.get("items") or []
+        snap_row = db.query(SystemSettingRow).filter(SystemSettingRow.key == "volcano_levels_snapshot").first()
+        prev_snap: dict[str, int] = {}
+        if snap_row and snap_row.value:
+            try:
+                prev_snap = json.loads(snap_row.value)
+            except Exception:
+                prev_snap = {}
+
+        new_snap: dict[str, int] = {}
+        for it in items:
+            norm = str(it.get("normalized") or "")
+            lvl = int(it.get("level") or 1)
+            new_snap[norm] = lvl
+            if prev_snap and lvl >= 2 and lvl > int(prev_snap.get(norm, lvl)):
+                meta = by_name.get(norm)
+                if not meta or not meta.get("ga_code"):
+                    continue
+                code = str(meta["ga_code"]).upper()
+                src_ref = f"STATUS:{code}:{lvl}:{it.get('date') or ''}"
+                if db.query(AlertRow).filter(AlertRow.source_ref == src_ref).first():
+                    continue
+                obs_res = await magma_v2_client.fetch_volcano_observation(norm)
+                if not obs_res.ok or not obs_res.observation:
+                    continue
+                obs = obs_res.observation
+                rek = obs.activity_summary
+                for hz in obs.parameter_set.hazard_zones:
+                    if hz.level == obs.level and hz.recommendation:
+                        rek = hz.recommendation
+                        break
+                radius = default_radius_by_lvl.get(lvl, 15.0)
+                db.add(
+                    AlertRow(
+                        id=f"ALERT-{uuid.uuid4().hex[:8].upper()}",
+                        volcano_id=norm.replace(" ", "-"),
+                        volcano_code=code,
+                        volcano_name=obs.volcano_name,
+                        level=lvl,
+                        source_type="STATUS_CHANGE",
+                        source_ref=src_ref,
+                        title=f"Kenaikan Status {obs.volcano_name} ke Level {lvl}",
+                        summary=obs.activity_summary[:480],
+                        official_recommendation=rek[:1900],
+                        target_area=f"Radius {int(radius)} km sekitar {obs.volcano_name}",
+                        target_recipients=0,
+                        target_lat=float(meta.get("ga_lat_gapi") or -7.542),
+                        target_lon=float(meta.get("ga_lon_gapi") or 110.442),
+                        target_radius_km=float(radius),
+                        mode=DataMode.LIVE.value,
+                        issued_at=utc_now(),
+                    )
+                )
+                created += 1
+
+        if new_snap:
+            serialized = json.dumps(new_snap, ensure_ascii=False)
+            if snap_row:
+                snap_row.value = serialized
+                snap_row.updated_at = utc_now()
+            else:
+                db.add(SystemSettingRow(key="volcano_levels_snapshot", value=serialized, updated_at=utc_now()))
+        db.commit()
+    return created
+
+
+def _serialize_alert(
+    db: Session,
+    row: AlertRow,
+    user_lat: Optional[float] = None,
+    user_lon: Optional[float] = None,
+    include_recent: bool = False,
+    client_token: str = "",
+) -> SmartAlertSchema:
     acks = (
         db.query(AlertAckRow)
         .filter(AlertAckRow.alert_id == row.id)
@@ -988,12 +1297,42 @@ def _serialize_alert(db: Session, row: AlertRow) -> SmartAlertSchema:
         .all()
     )
     ack_count = len(acks)
-    target_n = max(1, row.target_recipients)
-    ratio = round(min(100.0, (ack_count / target_n) * 100.0), 1)
+    ack_safe = sum(1 for a in acks if a.condition_status == "AMAN")
+    ack_evacuating = sum(1 for a in acks if a.condition_status == "SIAGA_EVAKUASI")
+    ack_need_help = sum(1 for a in acks if a.condition_status == "BUTUH_BANTUAN")
+    ratio = round(min(100.0, (ack_count / row.target_recipients) * 100.0), 1) if row.target_recipients > 0 else 0.0
     avg_sec = int(round(sum(a.response_time_sec for a in acks) / ack_count)) if ack_count > 0 else 0
+
+    mine = next((a for a in acks if client_token and a.client_token == client_token), None)
+
+    dist_km: Optional[float] = None
+    targeted = False
+    if user_lat is not None and user_lon is not None and row.target_lat is not None and row.target_lon is not None:
+        dist_km = round(_haversine_km(user_lat, user_lon, row.target_lat, row.target_lon), 1)
+        targeted = dist_km <= (row.target_radius_km or 15.0)
+
+    recent_list: list[AlertAckSchema] = []
+    if include_recent:
+        recent_list = [
+            AlertAckSchema(
+                id=a.id,
+                alert_id=a.alert_id,
+                recipient_name=a.recipient_name,
+                area_label=a.area_label,
+                condition_status=a.condition_status,  # type: ignore[arg-type]
+                notes=a.notes,
+                lat=a.lat,
+                lon=a.lon,
+                acknowledged_at=a.acknowledged_at,
+                response_time_sec=a.response_time_sec,
+            )
+            for a in acks[:25]
+        ]
+
     return SmartAlertSchema(
         id=row.id,
         volcano_id=row.volcano_id,
+        volcano_code=row.volcano_code,
         volcano_name=row.volcano_name,
         level=row.level,
         source_type=row.source_type,
@@ -1002,35 +1341,44 @@ def _serialize_alert(db: Session, row: AlertRow) -> SmartAlertSchema:
         official_recommendation=row.official_recommendation,
         target_area=row.target_area,
         target_recipients=row.target_recipients,
+        target_lat=row.target_lat,
+        target_lon=row.target_lon,
+        target_radius_km=row.target_radius_km or 15.0,
+        distance_km=dist_km,
+        is_targeted_to_you=targeted,
+        you_acknowledged=mine is not None,
+        your_condition=mine.condition_status if mine is not None else None,
         mode=DataMode(row.mode) if row.mode in ("LIVE", "SIMULATION") else DataMode.LIVE,
         issued_at=row.issued_at,
         ack_count=ack_count,
+        ack_safe=ack_safe,
+        ack_evacuating=ack_evacuating,
+        ack_need_help=ack_need_help,
         ack_ratio_pct=ratio,
         avg_response_sec=avg_sec,
-        recent_acks=[
-            AlertAckSchema(
-                id=a.id,
-                alert_id=a.alert_id,
-                recipient_name=a.recipient_name,
-                area_label=a.area_label,
-                condition_status=a.condition_status,  # type: ignore[arg-type]
-                notes=a.notes,
-                acknowledged_at=a.acknowledged_at,
-                response_time_sec=a.response_time_sec,
-            )
-            for a in acks[:8]
-        ],
+        recent_acks=recent_list,
     )
 
 
 @app.get("/api/alerts")
-async def list_alerts(db: Session = Depends(get_db)) -> dict[str, Any]:
-    rows = db.query(AlertRow).order_by(AlertRow.issued_at.desc()).limit(25).all()
-    alerts = [_serialize_alert(db, r) for r in rows]
+async def list_alerts(
+    lat: Optional[float] = Query(default=None, ge=-90.0, le=90.0),
+    lng: Optional[float] = Query(default=None, ge=-180.0, le=180.0),
+    client_token: str = Query(default="", max_length=96),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    rows = db.query(AlertRow).order_by(AlertRow.issued_at.desc()).limit(35).all()
+    tok = client_token.strip()
+    alerts = [
+        _serialize_alert(db, r, user_lat=lat, user_lon=lng, include_recent=False, client_token=tok) for r in rows
+    ]
+    alerts.sort(key=lambda a: (0 if a.is_targeted_to_you else 1, -a.issued_at.timestamp()))
     total_alerts = len(alerts)
     total_acks = sum(a.ack_count for a in alerts)
-    total_targets = sum(max(1, a.target_recipients) for a in alerts)
-    overall_ratio = round(min(100.0, (total_acks / max(1, total_targets)) * 100.0), 1) if total_alerts else 0.0
+    targeted_only = [a for a in alerts if a.target_recipients > 0]
+    total_targets = sum(a.target_recipients for a in targeted_only)
+    targeted_acks = sum(a.ack_count for a in targeted_only)
+    overall_ratio = round(min(100.0, (targeted_acks / max(1, total_targets)) * 100.0), 1) if targeted_only else 0.0
     avg_resp = int(round(sum(a.avg_response_sec for a in alerts if a.ack_count > 0) / max(1, sum(1 for a in alerts if a.ack_count > 0))))
     return {
         "alerts": [a.model_dump() for a in alerts],
@@ -1044,16 +1392,37 @@ async def list_alerts(db: Session = Depends(get_db)) -> dict[str, Any]:
     }
 
 
+@app.get("/api/admin/alerts")
+async def list_admin_alerts(
+    admin: dict[str, Any] = Depends(require_admin),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    rows = db.query(AlertRow).order_by(AlertRow.issued_at.desc()).limit(40).all()
+    scoped = [r for r in rows if _scope_allows(admin, r.volcano_code)]
+    alerts = [_serialize_alert(db, r, include_recent=True) for r in scoped]
+    return {
+        "scope": str(admin.get("scope") or "NASIONAL"),
+        "alerts": [a.model_dump() for a in alerts],
+    }
+
+
 @app.post("/api/alerts")
 async def create_smart_alert(
     req: CreateAlertRequest,
-    _admin: dict[str, Any] = Depends(require_admin),
+    admin: dict[str, Any] = Depends(require_admin),
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
+    from app.sources.magma import MAGMA_VOLCANO_CODES
+
+    v_norm = _normalize_volcano_name(req.volcano_id.replace("-", " "))
+    vcode = (req.volcano_code or MAGMA_VOLCANO_CODES.get(v_norm) or req.volcano_id[:3]).strip().upper()
+    if not _scope_allows(admin, vcode):
+        raise HTTPException(status_code=403, detail=f"Akun petugas wilayah Anda tidak berwenang mengirim alert untuk kode {vcode}.")
     now = utc_now()
     row = AlertRow(
         id=f"ALERT-{uuid.uuid4().hex[:8].upper()}",
         volcano_id=req.volcano_id.strip().lower(),
+        volcano_code=vcode,
         volcano_name=req.volcano_name.strip(),
         level=req.level,
         source_type=req.source_type,
@@ -1062,13 +1431,16 @@ async def create_smart_alert(
         official_recommendation=req.official_recommendation.strip(),
         target_area=req.target_area.strip(),
         target_recipients=req.target_recipients,
+        target_lat=req.target_lat,
+        target_lon=req.target_lon,
+        target_radius_km=req.target_radius_km,
         mode=req.mode.value,
         issued_at=now,
     )
     db.add(row)
     db.commit()
     await broadcast_dashboard_update()
-    return _serialize_alert(db, row).model_dump()
+    return _serialize_alert(db, row, include_recent=True).model_dump()
 
 
 @app.post("/api/alerts/{alert_id}/ack")
@@ -1089,8 +1461,9 @@ async def acknowledge_alert(
     clean_tok = req.client_token.strip() or "anon"
     clean_name = req.recipient_name.strip()
     clean_area = req.area_label.strip()
+    lat_r = round(req.lat, 3) if req.lat is not None else None
+    lon_r = round(req.lon, 3) if req.lon is not None else None
 
-    # Idempotent upsert: 1 perangkat/warga hanya dihitung 1x per alert (klik ulang memperbarui kondisi)
     existing = None
     if clean_tok != "anon":
         existing = (
@@ -1116,6 +1489,9 @@ async def acknowledge_alert(
         existing.area_label = clean_area
         existing.condition_status = req.condition_status
         existing.notes = req.notes.strip()
+        if lat_r is not None and lon_r is not None:
+            existing.lat = lat_r
+            existing.lon = lon_r
         existing.acknowledged_at = now
     else:
         ack = AlertAckRow(
@@ -1126,15 +1502,306 @@ async def acknowledge_alert(
             area_label=clean_area,
             condition_status=req.condition_status,
             notes=req.notes.strip(),
+            lat=lat_r,
+            lon=lon_r,
             acknowledged_at=now,
             response_time_sec=resp_sec,
         )
         db.add(ack)
     db.commit()
     await broadcast_dashboard_update()
-    res = _serialize_alert(db, row).model_dump()
+    res = _serialize_alert(db, row, include_recent=False, client_token=clean_tok).model_dump()
     res["already_acknowledged"] = is_updated
     return res
+
+
+def _serialize_incident(r: IncidentReportRow) -> IncidentReportSchema:
+    return IncidentReportSchema(
+        id=r.id,
+        volcano_code=r.volcano_code,
+        area_label=r.area_label,
+        lat=r.lat,
+        lon=r.lon,
+        deaths=r.deaths,
+        missing=r.missing,
+        injured=r.injured,
+        evacuated=r.evacuated,
+        safe_count=r.safe_count,
+        shelter_name=r.shelter_name,
+        notes=r.notes,
+        source_note=r.source_note,
+        verification=r.verification,
+        reported_by=r.reported_by,
+        reported_at=r.reported_at,
+        updated_at=r.updated_at,
+    )
+
+
+def _incident_totals(rows: list[IncidentReportRow], verified_only: bool = False) -> dict[str, int]:
+    src = [r for r in rows if not verified_only or r.verification == "TERVERIFIKASI"]
+    return {
+        "reports": len(src),
+        "deaths": sum(r.deaths for r in src),
+        "missing": sum(r.missing for r in src),
+        "injured": sum(r.injured for r in src),
+        "evacuated": sum(r.evacuated for r in src),
+        "safe_count": sum(r.safe_count for r in src),
+    }
+
+
+@app.get("/api/admin/incident-reports")
+async def list_incident_reports(
+    admin: dict[str, Any] = Depends(require_admin),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    rows = db.query(IncidentReportRow).order_by(IncidentReportRow.updated_at.desc()).all()
+    scoped = [r for r in rows if _scope_allows(admin, r.volcano_code)]
+    return {
+        "scope": str(admin.get("scope") or "NASIONAL"),
+        "reports": [_serialize_incident(r).model_dump() for r in scoped],
+        "totals_all": _incident_totals(scoped, verified_only=False),
+        "totals_verified": _incident_totals(scoped, verified_only=True),
+    }
+
+
+@app.post("/api/admin/incident-reports")
+async def create_incident_report(
+    req: CreateIncidentReportRequest,
+    admin: dict[str, Any] = Depends(require_admin),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    vcode = req.volcano_code.strip().upper()
+    if not _scope_allows(admin, vcode):
+        raise HTTPException(status_code=403, detail=f"Akun posko Anda hanya berwenang mengisi laporan untuk wilayah {admin.get('scope')}.")
+    now = utc_now()
+    row = IncidentReportRow(
+        id=f"INC-{uuid.uuid4().hex[:8].upper()}",
+        volcano_code=vcode,
+        area_label=req.area_label.strip(),
+        lat=req.lat,
+        lon=req.lon,
+        deaths=req.deaths,
+        missing=req.missing,
+        injured=req.injured,
+        evacuated=req.evacuated,
+        safe_count=req.safe_count,
+        shelter_name=req.shelter_name.strip(),
+        notes=req.notes.strip(),
+        source_note=req.source_note.strip(),
+        verification="BELUM_TERVERIFIKASI",
+        reported_by=str(admin.get("sub") or "petugas"),
+        reported_at=now,
+        updated_at=now,
+    )
+    db.add(row)
+    db.commit()
+    return _serialize_incident(row).model_dump()
+
+
+@app.patch("/api/admin/incident-reports/{report_id}")
+async def update_incident_report(
+    report_id: str,
+    req: UpdateIncidentReportRequest,
+    admin: dict[str, Any] = Depends(require_admin),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    row = db.query(IncidentReportRow).filter(IncidentReportRow.id == report_id).first()
+    if not row:
+        raise HTTPException(status_code=404, detail="Laporan lapangan tidak ditemukan.")
+    if not _scope_allows(admin, row.volcano_code):
+        raise HTTPException(status_code=403, detail="Tidak berwenang mengubah laporan wilayah lain.")
+    if req.verification == "TERVERIFIKASI" and str(admin.get("scope") or "NASIONAL").upper() != "NASIONAL":
+        raise HTTPException(status_code=403, detail="Hanya Admin Pusat Nasional yang dapat menetapkan status TERVERIFIKASI.")
+    for field in ("area_label", "shelter_name", "notes", "source_note"):
+        val = getattr(req, field)
+        if val is not None:
+            setattr(row, field, val.strip())
+    for num_field in ("deaths", "missing", "injured", "evacuated", "safe_count"):
+        val = getattr(req, num_field)
+        if val is not None:
+            setattr(row, num_field, val)
+    if req.verification is not None:
+        row.verification = req.verification
+    row.updated_at = utc_now()
+    db.commit()
+    return _serialize_incident(row).model_dump()
+
+
+@app.delete("/api/admin/incident-reports/{report_id}")
+async def delete_incident_report(
+    report_id: str,
+    admin: dict[str, Any] = Depends(require_admin),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    row = db.query(IncidentReportRow).filter(IncidentReportRow.id == report_id).first()
+    if not row:
+        raise HTTPException(status_code=404, detail="Laporan lapangan tidak ditemukan.")
+    if not _scope_allows(admin, row.volcano_code):
+        raise HTTPException(status_code=403, detail="Tidak berwenang menghapus laporan wilayah lain.")
+    db.delete(row)
+    db.commit()
+    return {"deleted": True, "id": report_id}
+
+
+KNOWN_SCOPES = {"NASIONAL", "MER", "SBG", "SUN", "DIE", "SLA", "KLD", "SMR", "TPR", "AGU", "MBB", "BRO", "IJE",
+                "RAU", "GAL", "GTR", "PAP", "SAL", "GED", "CER", "KRA", "SIN", "MAR", "AWU", "LOK", "SOP", "GAM", "IBU", "DUK"}
+
+
+@app.get("/api/admin/officers")
+async def list_officers(
+    admin: dict[str, Any] = Depends(require_national_admin),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    env_rows = [
+        {"username": u, "display_name": "", "scope": sc, "source": "ENV", "active": True, "created_at": None, "created_by": ".env"}
+        for u, _, sc in _get_officer_accounts()
+    ]
+    db_rows = [
+        {
+            "username": r.username,
+            "display_name": r.display_name,
+            "scope": r.scope,
+            "source": "DASBOR",
+            "active": r.active,
+            "created_at": r.created_at.isoformat() if r.created_at else None,
+            "created_by": r.created_by,
+        }
+        for r in db.query(OfficerAccountRow).order_by(OfficerAccountRow.created_at.desc()).all()
+    ]
+    return {"officers": env_rows + db_rows, "you": str(admin.get("sub") or "")}
+
+
+@app.post("/api/admin/officers")
+async def create_officer(
+    req: CreateOfficerRequest,
+    admin: dict[str, Any] = Depends(require_national_admin),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    uname = req.username.strip().lower()
+    scope = req.scope.strip().upper()
+    if scope not in KNOWN_SCOPES:
+        raise HTTPException(status_code=422, detail=f"Cakupan '{scope}' tidak dikenal. Pakai NASIONAL atau kode gunung MAGMA (mis. MER, SMR).")
+    if uname in _env_usernames() or db.query(OfficerAccountRow).filter(OfficerAccountRow.username == uname).first():
+        raise HTTPException(status_code=409, detail=f"Username '{uname}' sudah dipakai.")
+    digest, salt = _hash_password(req.password)
+    row = OfficerAccountRow(
+        username=uname,
+        display_name=req.display_name.strip(),
+        scope=scope,
+        password_hash=digest,
+        password_salt=salt,
+        active=True,
+        created_by=str(admin.get("sub") or ""),
+        created_at=utc_now(),
+    )
+    db.add(row)
+    db.commit()
+    return {"username": uname, "display_name": row.display_name, "scope": scope, "source": "DASBOR", "active": True}
+
+
+@app.patch("/api/admin/officers/{username}")
+async def update_officer(
+    username: str,
+    payload: dict[str, Any],
+    admin: dict[str, Any] = Depends(require_national_admin),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    row = db.query(OfficerAccountRow).filter(OfficerAccountRow.username == username.strip().lower()).first()
+    if row is None:
+        raise HTTPException(status_code=404, detail="Akun petugas tidak ditemukan (akun dari .env tidak bisa diubah dari dasbor).")
+    if "active" in payload:
+        if row.username == str(admin.get("sub") or "") and not bool(payload["active"]):
+            raise HTTPException(status_code=400, detail="Tidak bisa menonaktifkan akun yang sedang dipakai.")
+        row.active = bool(payload["active"])
+    if "password" in payload:
+        new_pw = str(payload["password"])
+        if not 8 <= len(new_pw) <= 128:
+            raise HTTPException(status_code=422, detail="Kata sandi baru minimal 8 karakter.")
+        row.password_hash, row.password_salt = _hash_password(new_pw)
+    db.commit()
+    return {"username": row.username, "active": row.active}
+
+
+@app.delete("/api/admin/officers/{username}")
+async def delete_officer(
+    username: str,
+    admin: dict[str, Any] = Depends(require_national_admin),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    uname = username.strip().lower()
+    if uname == str(admin.get("sub") or ""):
+        raise HTTPException(status_code=400, detail="Tidak bisa menghapus akun yang sedang dipakai.")
+    row = db.query(OfficerAccountRow).filter(OfficerAccountRow.username == uname).first()
+    if row is None:
+        raise HTTPException(status_code=404, detail="Akun petugas tidak ditemukan (akun dari .env dihapus lewat file .env).")
+    db.delete(row)
+    db.commit()
+    return {"deleted": True, "username": uname}
+
+
+@app.get("/api/admin/overview")
+async def get_admin_overview(
+    admin: dict[str, Any] = Depends(require_admin),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    scope = str(admin.get("scope") or "NASIONAL").upper()
+    alerts = [r for r in db.query(AlertRow).order_by(AlertRow.issued_at.desc()).all() if _scope_allows(admin, r.volcano_code)]
+    alert_map = {a.id: a for a in alerts}
+    acks = (
+        db.query(AlertAckRow)
+        .filter(AlertAckRow.alert_id.in_(list(alert_map.keys()) or ["__none__"]))
+        .order_by(AlertAckRow.acknowledged_at.desc())
+        .all()
+    )
+    ack_counts = {
+        "total": len(acks),
+        "aman": sum(1 for a in acks if a.condition_status == "AMAN"),
+        "siaga_evakuasi": sum(1 for a in acks if a.condition_status == "SIAGA_EVAKUASI"),
+        "butuh_bantuan": sum(1 for a in acks if a.condition_status == "BUTUH_BANTUAN"),
+    }
+
+    def _pack_ack(a: AlertAckRow) -> dict[str, Any]:
+        al = alert_map.get(a.alert_id)
+        dist = None
+        if a.lat is not None and a.lon is not None and al and al.target_lat is not None and al.target_lon is not None:
+            dist = round(_haversine_km(a.lat, a.lon, al.target_lat, al.target_lon), 1)
+        return {
+            "id": a.id,
+            "alert_id": a.alert_id,
+            "volcano_name": al.volcano_name if al else "",
+            "volcano_code": al.volcano_code if al else "",
+            "recipient_name": a.recipient_name,
+            "area_label": a.area_label,
+            "condition_status": a.condition_status,
+            "notes": a.notes,
+            "lat": a.lat,
+            "lon": a.lon,
+            "distance_to_volcano_km": dist,
+            "acknowledged_at": a.acknowledged_at.isoformat(),
+        }
+
+    need_help = [_pack_ack(a) for a in acks if a.condition_status == "BUTUH_BANTUAN"]
+    recent_acks = [_pack_ack(a) for a in acks[:40]]
+
+    inc_rows = [r for r in db.query(IncidentReportRow).order_by(IncidentReportRow.updated_at.desc()).all() if _scope_allows(admin, r.volcano_code)]
+    payload: dict[str, Any] = {
+        "scope": scope,
+        "ack_summary": ack_counts,
+        "need_help": need_help,
+        "recent_acks": recent_acks,
+        "incident_totals_all": _incident_totals(inc_rows, verified_only=False),
+        "incident_totals_verified": _incident_totals(inc_rows, verified_only=True),
+        "elevated_volcanoes": [],
+        "geohazard_overview": None,
+    }
+    if scope == "NASIONAL":
+        ov = await magma_v2_client.get_geohazard_overview()
+        payload["geohazard_overview"] = ov
+        lv = await get_v2_volcano_levels()
+        payload["elevated_volcanoes"] = [
+            it for it in (lv.get("items") or []) if int(it.get("level") or 1) >= 2
+        ]
+    return payload
 
 
 @app.get("/api/mitigation/tasks")

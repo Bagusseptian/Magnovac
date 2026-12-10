@@ -5,7 +5,7 @@ from enum import Enum
 from typing import Any, Literal, Optional
 
 from pydantic import BaseModel, Field
-from sqlalchemy import Boolean, DateTime, Integer, String, Text, UniqueConstraint
+from sqlalchemy import Boolean, DateTime, Float, Integer, String, Text, UniqueConstraint
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 
@@ -92,21 +92,28 @@ class QuakeTypeStat(BaseModel):
 class DailyQuakePoint(BaseModel):
     date: str
     tektonik_jauh: int = 0
+    tektonik_lokal: int = 0
     vulkanik_dangkal: int = 0
+    vulkanik_dalam: int = 0
     hybrid: int = 0
     low_freq: int = 0
     guguran: int = 0
     hembusan: int = 0
+    lainnya: int = 0
 
 
 class ClimatologyInfo(BaseModel):
     weather: str = "Cerah hingga berawan"
     wind_speed_label: str = "Tenang"
-    wind_speed_kmh: float = 6.0
+    wind_speed_kmh: Optional[float] = None
     wind_direction_label: str = "Utara"
-    temp_c: str = "20-23°C"
-    humidity_pct: str = "82%"
-    pressure_mmhg: str = "880-915 mmHg"
+    official_wind_text: str = ""
+    wind_source: str = ""
+    wind_model_time: str = ""
+    wind_attribution: str = ""
+    temp_c: str = "Tidak dilaporkan PVMBG"
+    humidity_pct: str = "Tidak dilaporkan PVMBG"
+    pressure_mmhg: str = "Tidak dilaporkan PVMBG"
     period_label: str = "Periode 6 jam terbaru"
     author: str = "Petugas Pos PVMBG"
     visual_observation: str = (
@@ -128,6 +135,7 @@ class EruptionMetrics(BaseModel):
     river_sectors: str = "Kali Krasak / Bebeng"
     ash_column_m: int = Field(ge=0, default=0)
     visual_photo_url: str = ""
+    visual_photo_caption: str = ""
     elevation_m: int = 2968
     volcano_coords_label: str = "Latitude -7.542°LU, Longitude 110.442°BT"
 
@@ -271,19 +279,24 @@ class AdminSessionSchema(BaseModel):
     authenticated: bool
     username: Optional[str] = None
     role: Optional[str] = None
+    scope: Optional[str] = None
     expires_at: Optional[datetime] = None
 
 
 class CreateAlertRequest(BaseModel):
     volcano_id: str = Field(default="merapi", min_length=2, max_length=64)
+    volcano_code: Optional[str] = Field(default=None, max_length=16)
     volcano_name: str = Field(default="Gunung Merapi", min_length=2, max_length=120)
     level: int = Field(default=1, ge=1, le=4)
     source_type: Literal["STATUS_CHANGE", "VEN", "VONA", "EARTHQUAKE", "MANUAL_ADMIN"] = "MANUAL_ADMIN"
     title: str = Field(min_length=3, max_length=180)
-    summary: str = Field(min_length=3, max_length=500)
-    official_recommendation: str = Field(min_length=3, max_length=2000)
+    summary: str = Field(min_length=3, max_length=1500)
+    official_recommendation: str = Field(min_length=3, max_length=8000)
     target_area: str = Field(default="Seluruh kawasan rawan sekitar gunung", min_length=2, max_length=160)
-    target_recipients: int = Field(default=50, ge=1, le=100000)
+    target_recipients: int = Field(default=0, ge=0, le=100000)
+    target_lat: Optional[float] = Field(default=None, ge=-90.0, le=90.0)
+    target_lon: Optional[float] = Field(default=None, ge=-180.0, le=180.0)
+    target_radius_km: float = Field(default=15.0, ge=1.0, le=100.0)
     mode: DataMode = DataMode.LIVE
 
 
@@ -293,6 +306,8 @@ class AlertAckRequest(BaseModel):
     area_label: str = Field(default="Sekitar Lereng", min_length=2, max_length=120)
     condition_status: Literal["AMAN", "SIAGA_EVAKUASI", "BUTUH_BANTUAN"] = "AMAN"
     notes: str = Field(default="", max_length=240)
+    lat: Optional[float] = Field(default=None, ge=-90.0, le=90.0)
+    lon: Optional[float] = Field(default=None, ge=-180.0, le=180.0)
 
 
 class AlertAckSchema(BaseModel):
@@ -303,6 +318,8 @@ class AlertAckSchema(BaseModel):
     area_label: str
     condition_status: Literal["AMAN", "SIAGA_EVAKUASI", "BUTUH_BANTUAN"]
     notes: str = ""
+    lat: Optional[float] = None
+    lon: Optional[float] = None
     acknowledged_at: datetime
     response_time_sec: int = 0
 
@@ -310,6 +327,7 @@ class AlertAckSchema(BaseModel):
 class SmartAlertSchema(BaseModel):
     id: str
     volcano_id: str
+    volcano_code: Optional[str] = None
     volcano_name: str
     level: int
     source_type: str
@@ -319,9 +337,19 @@ class SmartAlertSchema(BaseModel):
     source_attribution: str = "Sumber: MAGMA Indonesia, PVMBG"
     target_area: str
     target_recipients: int
+    target_lat: Optional[float] = None
+    target_lon: Optional[float] = None
+    target_radius_km: float = 15.0
+    distance_km: Optional[float] = None
+    is_targeted_to_you: bool = False
+    you_acknowledged: bool = False
+    your_condition: Optional[str] = None
     mode: DataMode
     issued_at: datetime
     ack_count: int = 0
+    ack_safe: int = 0
+    ack_evacuating: int = 0
+    ack_need_help: int = 0
     ack_ratio_pct: float = 0.0
     avg_response_sec: int = 0
     recent_acks: list[AlertAckSchema] = Field(default_factory=list)
@@ -416,9 +444,59 @@ class VolcanoNoticeItemSchema(BaseModel):
     status_or_code: str
     summary: str
     official_recommendation: str = ""
+    lat: Optional[float] = None
+    lon: Optional[float] = None
     photo_url: Optional[str] = None
     share_url: Optional[str] = None
     source_attribution: str = "Sumber: MAGMA Indonesia, PVMBG"
+
+
+class CreateIncidentReportRequest(BaseModel):
+    volcano_code: str = Field(default="MER", min_length=2, max_length=16)
+    area_label: str = Field(min_length=2, max_length=160)
+    lat: Optional[float] = Field(default=None, ge=-90.0, le=90.0)
+    lon: Optional[float] = Field(default=None, ge=-180.0, le=180.0)
+    deaths: int = Field(default=0, ge=0, le=1000000)
+    missing: int = Field(default=0, ge=0, le=1000000)
+    injured: int = Field(default=0, ge=0, le=1000000)
+    evacuated: int = Field(default=0, ge=0, le=1000000)
+    safe_count: int = Field(default=0, ge=0, le=1000000)
+    shelter_name: str = Field(default="", max_length=160)
+    notes: str = Field(default="", max_length=500)
+    source_note: str = Field(min_length=2, max_length=200)
+
+
+class UpdateIncidentReportRequest(BaseModel):
+    area_label: Optional[str] = Field(default=None, min_length=2, max_length=160)
+    deaths: Optional[int] = Field(default=None, ge=0, le=1000000)
+    missing: Optional[int] = Field(default=None, ge=0, le=1000000)
+    injured: Optional[int] = Field(default=None, ge=0, le=1000000)
+    evacuated: Optional[int] = Field(default=None, ge=0, le=1000000)
+    safe_count: Optional[int] = Field(default=None, ge=0, le=1000000)
+    shelter_name: Optional[str] = Field(default=None, max_length=160)
+    notes: Optional[str] = Field(default=None, max_length=500)
+    source_note: Optional[str] = Field(default=None, min_length=2, max_length=200)
+    verification: Optional[Literal["BELUM_TERVERIFIKASI", "TERVERIFIKASI"]] = None
+
+
+class IncidentReportSchema(BaseModel):
+    id: str
+    volcano_code: str
+    area_label: str
+    lat: Optional[float] = None
+    lon: Optional[float] = None
+    deaths: int = 0
+    missing: int = 0
+    injured: int = 0
+    evacuated: int = 0
+    safe_count: int = 0
+    shelter_name: str = ""
+    notes: str = ""
+    source_note: str = ""
+    verification: str = "BELUM_TERVERIFIKASI"
+    reported_by: str = ""
+    reported_at: datetime
+    updated_at: datetime
 
 
 class GroundMovementItemSchema(BaseModel):
@@ -557,14 +635,19 @@ class AlertRow(Base):
 
     id: Mapped[str] = mapped_column(String(64), primary_key=True)
     volcano_id: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
+    volcano_code: Mapped[Optional[str]] = mapped_column(String(16), nullable=True, index=True)
     volcano_name: Mapped[str] = mapped_column(String(120), nullable=False)
     level: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
     source_type: Mapped[str] = mapped_column(String(40), nullable=False, default="MANUAL_ADMIN")
+    source_ref: Mapped[Optional[str]] = mapped_column(String(120), nullable=True, index=True)
     title: Mapped[str] = mapped_column(String(180), nullable=False)
     summary: Mapped[str] = mapped_column(Text, nullable=False)
     official_recommendation: Mapped[str] = mapped_column(Text, nullable=False)
     target_area: Mapped[str] = mapped_column(String(160), nullable=False)
     target_recipients: Mapped[int] = mapped_column(Integer, nullable=False, default=50)
+    target_lat: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
+    target_lon: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
+    target_radius_km: Mapped[float] = mapped_column(Float, nullable=False, default=15.0)
     mode: Mapped[str] = mapped_column(String(20), nullable=False, default="LIVE", index=True)
     issued_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False, index=True)
 
@@ -579,6 +662,8 @@ class AlertAckRow(Base):
     area_label: Mapped[str] = mapped_column(String(120), nullable=False)
     condition_status: Mapped[str] = mapped_column(String(32), nullable=False, default="AMAN")
     notes: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    lat: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
+    lon: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
     acknowledged_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
     response_time_sec: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
 
@@ -596,3 +681,51 @@ class MitigationTaskRow(Base):
     notes: Mapped[str] = mapped_column(Text, nullable=False, default="")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+
+
+class IncidentReportRow(Base):
+    __tablename__ = "incident_reports"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    volcano_code: Mapped[str] = mapped_column(String(16), nullable=False, index=True)
+    area_label: Mapped[str] = mapped_column(String(160), nullable=False)
+    lat: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
+    lon: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
+    deaths: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    missing: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    injured: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    evacuated: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    safe_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    shelter_name: Mapped[str] = mapped_column(String(160), nullable=False, default="")
+    notes: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    source_note: Mapped[str] = mapped_column(String(200), nullable=False, default="")
+    verification: Mapped[str] = mapped_column(String(32), nullable=False, default="BELUM_TERVERIFIKASI")
+    reported_by: Mapped[str] = mapped_column(String(80), nullable=False, default="")
+    reported_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False, index=True)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+
+
+class OfficerAccountRow(Base):
+    """Akun petugas yang ditambahkan Admin Pusat dari dasbor (sandi disimpan sebagai hash PBKDF2-SHA256)."""
+
+    __tablename__ = "officer_accounts"
+
+    username: Mapped[str] = mapped_column(String(40), primary_key=True)
+    display_name: Mapped[str] = mapped_column(String(80), nullable=False, default="")
+    scope: Mapped[str] = mapped_column(String(16), nullable=False, default="NASIONAL")
+    password_hash: Mapped[str] = mapped_column(String(128), nullable=False)
+    password_salt: Mapped[str] = mapped_column(String(64), nullable=False)
+    active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    created_by: Mapped[str] = mapped_column(String(40), nullable=False, default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+
+
+class CreateOfficerRequest(BaseModel):
+    username: str = Field(min_length=3, max_length=40, pattern=r"^[a-z0-9._-]+$")
+    display_name: str = Field(default="", max_length=80)
+    password: str = Field(min_length=8, max_length=128)
+    scope: str = Field(default="NASIONAL", min_length=3, max_length=16, pattern=r"^[A-Za-z]+$")
+
+
+class ResetOfficerPasswordRequest(BaseModel):
+    password: str = Field(min_length=8, max_length=128)

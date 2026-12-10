@@ -12,6 +12,13 @@ interface EvacuationPin {
   capacity: number;
 }
 
+interface CitizenPin {
+  lat: number;
+  lon: number;
+  label: string;
+  status: "AMAN" | "SIAGA_EVAKUASI" | "BUTUH_BANTUAN";
+}
+
 interface OsmImpactRadarMapProps {
   userCoords: Coordinates;
   volcanoes: NearbyVolcanoEvaluation[];
@@ -24,6 +31,13 @@ interface OsmImpactRadarMapProps {
   evacuationPins?: EvacuationPin[];
   earthquakePins?: EarthquakeItem[];
   groundMovementPins?: GroundMovementItem[];
+  citizenPins?: CitizenPin[];
+  hideUserPin?: boolean;
+}
+
+// Semua teks dari API/warga di-escape sebelum masuk popup HTML Leaflet
+function escapeHtml(value: unknown): string {
+  return String(value ?? "").replace(/[&<>"']/g, (ch) => `&#${ch.charCodeAt(0)};`);
 }
 
 const LEVEL_PIN_COLORS: Record<number, string> = {
@@ -81,6 +95,8 @@ export function OsmImpactRadarMap({
   evacuationPins,
   earthquakePins,
   groundMovementPins,
+  citizenPins,
+  hideUserPin = false,
 }: OsmImpactRadarMapProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<L.Map | null>(null);
@@ -300,21 +316,44 @@ export function OsmImpactRadarMap({
     });
 
     // 4. Titik posisi pengguna ("Kamu")
-    const userIcon = L.divIcon({
-      className: "osm-user-divicon",
-      html: `<div class="osm-user-pin" title="${userCoords.label}">
-        <span class="osm-user-pulse"></span>
-        <span class="osm-user-chip">📍 Kamu</span>
-      </div>`,
-      iconSize: [0, 0],
-      iconAnchor: [0, 0],
+    if (!hideUserPin) {
+      const userIcon = L.divIcon({
+        className: "osm-user-divicon",
+        html: `<div class="osm-user-pin" title="${userCoords.label}">
+          <span class="osm-user-pulse"></span>
+          <span class="osm-user-chip">📍 Kamu</span>
+        </div>`,
+        iconSize: [0, 0],
+        iconAnchor: [0, 0],
+      });
+      L.marker([userCoords.lat, userCoords.lon], {
+        icon: userIcon,
+        zIndexOffset: 650,
+        interactive: false,
+        keyboard: false,
+      }).addTo(group);
+    }
+
+    // 4d. Pin warga terkonfirmasi (untuk peta Admin Keselamatan Warga)
+    citizenPins?.forEach((cp) => {
+      const color =
+        cp.status === "BUTUH_BANTUAN"
+          ? "#B91C1C"
+          : cp.status === "SIAGA_EVAKUASI"
+            ? "#B45309"
+            : "#15803D";
+      const cm = L.circleMarker([cp.lat, cp.lon], {
+        radius: cp.status === "BUTUH_BANTUAN" ? 9 : 7,
+        color: "#FFFFFF",
+        weight: 2,
+        fillColor: color,
+        fillOpacity: 0.92,
+      }).addTo(group);
+      // Nama/wilayah diketik warga: escape sebelum masuk HTML popup (cegah XSS di dasbor petugas)
+      const safeLabel = escapeHtml(cp.label);
+      cm.bindPopup(`<strong>${safeLabel}</strong><br/><small>Kondisi: ${cp.status.replace("_", " ")}</small>`);
+      bounds.extend([cp.lat, cp.lon]);
     });
-    L.marker([userCoords.lat, userCoords.lon], {
-      icon: userIcon,
-      zIndexOffset: 650,
-      interactive: false,
-      keyboard: false,
-    }).addTo(group);
 
     // 4b. Titik kajian gempa bumi PVMBG & BMKG (jika memiliki koordinat) — tidak mengubah fitBounds lokal
     earthquakePins?.forEach((eq) => {
@@ -330,7 +369,7 @@ export function OsmImpactRadarMap({
         fillOpacity: 0.85,
       }).addTo(group);
       cm.bindPopup(
-        `<strong>${eq.title}</strong><br/>M ${eq.magnitude ?? "-"} • Kedalaman ${eq.depth_km ?? "-"} km<br/><small>${eq.occurred_at} • ${eq.source_attribution || "Sumber: MAGMA Indonesia, PVMBG"}</small>`
+        `<strong>${escapeHtml(eq.title)}</strong><br/>M ${escapeHtml(eq.magnitude ?? "-")} • Kedalaman ${escapeHtml(eq.depth_km ?? "-")} km<br/><small>${escapeHtml(eq.occurred_at)} • ${escapeHtml(eq.source_attribution || "Sumber: MAGMA Indonesia, PVMBG")}</small>`
       );
     });
 
@@ -345,13 +384,13 @@ export function OsmImpactRadarMap({
         fillOpacity: 0.85,
       }).addTo(group);
       cm.bindPopup(
-        `<strong>Gerakan Tanah: ${gm.title}</strong><br/><small>${gm.city}, ${gm.province} (${gm.occurred_at})</small><br/><small>Sumber: MAGMA Indonesia, PVMBG</small>`
+        `<strong>Gerakan Tanah: ${escapeHtml(gm.title)}</strong><br/><small>${escapeHtml(gm.city)}, ${escapeHtml(gm.province)} (${escapeHtml(gm.occurred_at)})</small><br/><small>Sumber: MAGMA Indonesia, PVMBG</small>`
       );
     });
 
     boundsRef.current = bounds;
     map.fitBounds(bounds, { padding: [48, 48], maxZoom: 12, animate: false });
-  }, [userCoords, volcanoes, selectedId, merapiLevel, windDeg, showKrbRingsForFocused, evacuationPins, earthquakePins, groundMovementPins, onSelectVolcano]);
+  }, [userCoords, volcanoes, selectedId, merapiLevel, windDeg, showKrbRingsForFocused, evacuationPins, earthquakePins, groundMovementPins, citizenPins, hideUserPin, onSelectVolcano]);
 
   useEffect(() => {
     const map = mapRef.current;
@@ -423,12 +462,19 @@ export function OsmImpactRadarMap({
           );
         })()}
         <span><i className="osm-leg-dot osm-leg-dot--evac" /> Pos & Rute Aman</span>
-        <span><i className="osm-leg-dot osm-leg-dot--user" /> Posisi Kamu</span>
+        {!hideUserPin && <span><i className="osm-leg-dot osm-leg-dot--user" /> Posisi Kamu</span>}
         {earthquakePins && earthquakePins.some((e) => typeof e.lat === "number") && (
           <span><i className="osm-leg-dot osm-leg-dot--eq" /> Titik Gempa</span>
         )}
         {groundMovementPins && groundMovementPins.some((g) => typeof g.lat === "number") && (
           <span><i className="osm-leg-dot osm-leg-dot--gm" /> Gerakan Tanah</span>
+        )}
+        {citizenPins && citizenPins.length > 0 && (
+          <>
+            <span><i className="osm-leg-dot osm-leg-dot--cit-safe" /> Warga Aman</span>
+            <span><i className="osm-leg-dot osm-leg-dot--cit-evac" /> Menuju Pos Evakuasi</span>
+            <span><i className="osm-leg-dot osm-leg-dot--cit-help" /> Butuh Bantuan</span>
+          </>
         )}
       </div>
     </div>

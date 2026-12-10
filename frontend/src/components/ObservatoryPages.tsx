@@ -1,5 +1,6 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import type {
+  AdminOverview,
   AdminSession,
   AlertMetrics,
   ContentBundle,
@@ -11,8 +12,11 @@ import type {
   GeohazardOverview,
   GroundMovementItem,
   HelicorderItem,
+  IncidentReport,
+  IncidentTotals,
   MitigationSummary,
   MitigationTask,
+  OfficerAccount,
   ScenarioSummary,
   SmartAlert,
   UserProfile,
@@ -22,13 +26,16 @@ import type {
 import { LevelShapeIcon } from "./LevelShapeIcon";
 import { LowPolyVolcanoCanvas } from "./LowPolyVolcanoCanvas";
 import { SeismographPanel } from "./SeismographPanel";
+import { EmergencyAlertOverlay } from "./EmergencyAlertOverlay";
 import { KrbEvacuationMap } from "./KrbEvacuationMap";
+import { OsmImpactRadarMap } from "./OsmImpactRadarMap";
 import { BlockEvakuasi } from "./BlockEvakuasi";
 import { BlockEdukasi } from "./BlockEdukasi";
 import { BlockGamifikasi } from "./BlockGamifikasi";
 import {
   buildLocationAwareEvacuationPlan,
   getHazardZonesForVolcano,
+  normalizeVolcanoKey,
   PRESET_USER_LOCATIONS,
   VOLCANO_CATALOG,
   type Coordinates,
@@ -180,7 +187,7 @@ interface VolcanoUnifiedCardProps {
   isSim: boolean;
   isActive: boolean;
   profile: UserProfile;
-  windKmh: number;
+  windKmh: number | null;
   windLabel: string;
   windDeg: number;
   quakeCount6h: number;
@@ -264,7 +271,7 @@ function VolcanoUnifiedCard({
             <div className="hero-fact">
               <span className="hero-fact-label">Angin Puncak</span>
               <span className="hero-fact-val">
-                {windKmh} km/j • {windLabel}
+                {typeof windKmh === "number" ? `${Math.round(windKmh)} km/j • ` : ""}{windLabel}
               </span>
             </div>
             <div className="hero-fact">
@@ -377,6 +384,7 @@ interface Props {
   onAdminLogin: (username: string, password: string) => Promise<{ ok: boolean; error?: string }>;
   onAdminLogout: () => Promise<void>;
   alerts: SmartAlert[];
+  adminAlerts: SmartAlert[];
   alertMetrics: AlertMetrics;
   onAckAlert: (
     alertId: string,
@@ -385,10 +393,13 @@ interface Props {
       area_label: string;
       condition_status: "AMAN" | "SIAGA_EVAKUASI" | "BUTUH_BANTUAN";
       notes: string;
+      lat?: number | null;
+      lon?: number | null;
     }
   ) => Promise<boolean>;
   onCreateAlert: (payload: {
     volcano_id: string;
+    volcano_code?: string;
     volcano_name: string;
     level: number;
     title: string;
@@ -396,6 +407,9 @@ interface Props {
     official_recommendation: string;
     target_area: string;
     target_recipients: number;
+    target_lat?: number;
+    target_lon?: number;
+    target_radius_km?: number;
     mode: DataMode;
   }) => Promise<boolean>;
   tasks: MitigationTask[];
@@ -419,6 +433,32 @@ interface Props {
   notices: VolcanoNoticeItem[];
   groundMovements: GroundMovementItem[];
   geohazardOverview: GeohazardOverview | null;
+  liveLevels: Record<string, number>;
+  adminOverview: AdminOverview | null;
+  incidentReports: IncidentReport[];
+  incidentTotalsAll: IncidentTotals;
+  incidentTotalsVerified: IncidentTotals;
+  onCreateIncidentReport: (payload: {
+    volcano_code: string;
+    area_label: string;
+    deaths: number;
+    missing: number;
+    injured: number;
+    evacuated: number;
+    safe_count: number;
+    shelter_name: string;
+    notes: string;
+    source_note: string;
+  }) => Promise<boolean>;
+  onUpdateIncidentVerification: (
+    reportId: string,
+    verification: "BELUM_TERVERIFIKASI" | "TERVERIFIKASI"
+  ) => Promise<void>;
+  onDeleteIncidentReport: (reportId: string) => Promise<void>;
+  officers: OfficerAccount[];
+  onCreateOfficer: (payload: { username: string; display_name: string; password: string; scope: string }) => Promise<boolean>;
+  onUpdateOfficer: (username: string, patch: { active?: boolean; password?: string }) => Promise<boolean>;
+  onDeleteOfficer: (username: string) => Promise<void>;
   onNotify: (msg: string) => void;
   speech: {
     supported: boolean;
@@ -441,6 +481,140 @@ interface LevelVisualMeta {
   highlightColor: string;
   highlightText: string;
   guidance: string;
+}
+
+// Kode gunung api resmi MAGMA (ga_code) untuk katalog lokal Magnovac
+const MAGMA_CODE_BY_ID: Record<string, string> = {
+  merapi: "MER",
+  sumbing: "SBG",
+  sindoro: "SUN",
+  dieng: "DIE",
+  slamet: "SLA",
+  kelud: "KLD",
+  semeru: "SMR",
+  tangkuban: "TPR",
+  agung: "AGU",
+};
+
+// Daftar kode cakupan petugas (kode gunung MAGMA) + nama yang mudah dibaca
+const SCOPE_LABELS: Array<[string, string]> = [
+  ["NASIONAL", "Nasional — seluruh Indonesia"],
+  ["MER", "Merapi"],
+  ["SMR", "Semeru"],
+  ["KLD", "Kelud"],
+  ["BRO", "Bromo"],
+  ["IJE", "Ijen"],
+  ["RAU", "Raung"],
+  ["SBG", "Sumbing"],
+  ["SUN", "Sindoro"],
+  ["DIE", "Dieng"],
+  ["SLA", "Slamet"],
+  ["MBB", "Merbabu"],
+  ["TPR", "Tangkuban Parahu"],
+  ["GAL", "Galunggung"],
+  ["GTR", "Guntur"],
+  ["PAP", "Papandayan"],
+  ["SAL", "Salak"],
+  ["GED", "Gede"],
+  ["CER", "Ciremai"],
+  ["KRA", "Anak Krakatau"],
+  ["SIN", "Sinabung"],
+  ["MAR", "Marapi"],
+  ["AGU", "Agung"],
+  ["AWU", "Awu"],
+  ["LOK", "Lokon"],
+  ["SOP", "Soputan"],
+  ["GAM", "Gamalama"],
+  ["IBU", "Ibu"],
+  ["DUK", "Dukono"],
+];
+const SCOPE_NAME: Record<string, string> = Object.fromEntries(SCOPE_LABELS);
+
+/** Waktu laporan resmi dari nomor laporan VAR (YYYYMMDDHHMM): `…1800` = periode 12:00–18:00, `…2400` = laporan harian. */
+function reportTimeFromNotice(reportId: string | undefined | null, tz: string): { dateText: string; timeText: string } | null {
+  const runs = String(reportId || "").match(/\d{12}/g);
+  if (!runs) return null;
+  const d = runs[runs.length - 1];
+  const y = Number(d.slice(0, 4));
+  const mo = Number(d.slice(4, 6));
+  const da = Number(d.slice(6, 8));
+  const hh = Number(d.slice(8, 10));
+  const mm = d.slice(10, 12);
+  if (!y || mo < 1 || mo > 12 || da < 1 || da > 31 || hh > 24) return null;
+  const dateText = new Date(Date.UTC(y, mo - 1, da)).toLocaleDateString("id-ID", {
+    weekday: "long",
+    day: "numeric",
+    month: "long",
+    year: "numeric",
+    timeZone: "UTC",
+  });
+  if (hh === 24) return { dateText, timeText: `Laporan harian 00:00–24:00 ${tz}` };
+  const start = String((hh - 6 + 24) % 24).padStart(2, "0");
+  return { dateText, timeText: `Periode ${start}:${mm}–${String(hh).padStart(2, "0")}:${mm} ${tz}` };
+}
+
+const ADMIN_ICON_PATHS: Record<string, string> = {
+  ringkasan: "M3 11l9-8 9 8v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z",
+  alert: "M3 10v4a1 1 0 0 0 1 1h3l6 4V5L7 9H4a1 1 0 0 0-1 1z M16.5 8.5a5 5 0 0 1 0 7 M19 6a8.5 8.5 0 0 1 0 12",
+  warga: "M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2 M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8z M22 21v-2a4 4 0 0 0-3-3.9 M16 3.1a4 4 0 0 1 0 7.8",
+  korban: "M12 21s-7-4.4-9.5-9A5.4 5.4 0 0 1 12 6.3 5.4 5.4 0 0 1 21.5 12C19 16.6 12 21 12 21z M12 10v5 M9.5 12.5h5",
+  tugas: "M9 11l3 3 8-8 M20 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11",
+  pemantauan: "M2 20l7-11 4 6 3-4 6 9z M9 9l1-4 2 2",
+  evakuasi: "M12 21s-6-5.3-6-10.5a6 6 0 0 1 12 0C18 15.7 12 21 12 21z M12 13a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5z",
+  perangkat: "M12 14a2 2 0 1 0 0-4 2 2 0 0 0 0 4z M16.2 7.8a6 6 0 0 1 0 8.4 M7.8 16.2a6 6 0 0 1 0-8.4 M19 5a10 10 0 0 1 0 14 M5 19A10 10 0 0 1 5 5",
+  petugas: "M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z M12 12a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5z M8 16.5c1-1.5 2.4-2.2 4-2.2s3 .7 4 2.2",
+  data: "M12 8c4.4 0 8-1.3 8-3s-3.6-3-8-3-8 1.3-8 3 3.6 3 8 3z M4 5v6c0 1.7 3.6 3 8 3s8-1.3 8-3V5 M4 11v6c0 1.7 3.6 3 8 3s8-1.3 8-3v-6",
+};
+
+function AdminNavIcon({ id }: { id: string }) {
+  return (
+    <svg className="wp-nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d={ADMIN_ICON_PATHS[id] || ADMIN_ICON_PATHS.ringkasan} />
+    </svg>
+  );
+}
+
+type AdminSectionId =
+  | "ringkasan"
+  | "alert"
+  | "warga"
+  | "korban"
+  | "tugas"
+  | "pemantauan"
+  | "evakuasi"
+  | "perangkat"
+  | "petugas"
+  | "data";
+
+const ACK_STATUS_LABEL: Record<string, string> = {
+  AMAN: "Aman",
+  SIAGA_EVAKUASI: "Menuju pos evakuasi",
+  BUTUH_BANTUAN: "Butuh bantuan",
+};
+
+// Backend SQLite menyimpan waktu UTC tanpa zona; tanpa "Z" browser akan salah membacanya sebagai waktu lokal
+export function parseApiDate(iso: string | null | undefined): Date {
+  const raw = String(iso || "").trim();
+  if (!raw) return new Date(NaN);
+  const hasZone = /([zZ]|[+-]\d{2}:?\d{2})$/.test(raw);
+  return new Date(hasZone || !raw.includes("T") ? raw : `${raw}Z`);
+}
+
+function formatWib(iso: string): string {
+  try {
+    return (
+      parseApiDate(iso).toLocaleString("id-ID", {
+        day: "numeric",
+        month: "short",
+        hour: "2-digit",
+        minute: "2-digit",
+        hour12: false,
+        timeZone: "Asia/Jakarta",
+      }) + " WIB"
+    );
+  } catch {
+    return iso;
+  }
 }
 
 const LEVEL_META: Record<number, LevelVisualMeta> = {
@@ -522,6 +696,7 @@ export function ObservatoryPages({
   onAdminLogin,
   onAdminLogout,
   alerts,
+  adminAlerts,
   alertMetrics,
   onAckAlert,
   onCreateAlert,
@@ -539,12 +714,25 @@ export function ObservatoryPages({
   notices,
   groundMovements,
   geohazardOverview,
+  liveLevels,
+  adminOverview,
+  incidentReports,
+  incidentTotalsAll,
+  incidentTotalsVerified,
+  onCreateIncidentReport,
+  onUpdateIncidentVerification,
+  onDeleteIncidentReport,
+  officers,
+  onCreateOfficer,
+  onUpdateOfficer,
+  onDeleteOfficer,
   onNotify,
   speech,
 }: Props) {
   void onProfileChange;
   void onToggleEvacuationSim;
   void onToggleGamification;
+  void alertMetrics; // metrik publik; dasbor memakai data per cakupan dari /api/admin/*
 
   const [roleView, setRoleView] = useState<RoleView>("user");
   const [selectedVolcanoId, setSelectedVolcanoId] = useState<string>(
@@ -580,10 +768,43 @@ export function ObservatoryPages({
   const [alertModalOpen, setAlertModalOpen] = useState(false);
 
   const [newAlertTitle, setNewAlertTitle] = useState("");
-  const [newAlertArea, setNewAlertArea] = useState("Sektor Selatan - Sleman & Klaten");
+  const [newAlertArea, setNewAlertArea] = useState("");
   const [newAlertRec, setNewAlertRec] = useState("");
-  const [newAlertRecipients, setNewAlertRecipients] = useState("150");
+  const [newAlertRecipients, setNewAlertRecipients] = useState("");
   const [creatingAlert, setCreatingAlert] = useState(false);
+  const [newAlertVolcanoId, setNewAlertVolcanoId] = useState("");
+  const [newAlertRadius, setNewAlertRadius] = useState("");
+  const [incVolcanoCode, setIncVolcanoCode] = useState("");
+  const [incArea, setIncArea] = useState("");
+  const [incDeaths, setIncDeaths] = useState("0");
+  const [incMissing, setIncMissing] = useState("0");
+  const [incInjured, setIncInjured] = useState("0");
+  const [incEvacuated, setIncEvacuated] = useState("0");
+  const [incSafe, setIncSafe] = useState("0");
+  const [incShelter, setIncShelter] = useState("");
+  const [incNotes, setIncNotes] = useState("");
+  const [incSource, setIncSource] = useState("");
+  const [savingIncident, setSavingIncident] = useState(false);
+  const [adminSection, setAdminSection] = useState<AdminSectionId>("ringkasan");
+  const [offUser, setOffUser] = useState("");
+  const [offName, setOffName] = useState("");
+  const [offPass, setOffPass] = useState("");
+  const [offScope, setOffScope] = useState("MER");
+  const [savingOfficer, setSavingOfficer] = useState(false);
+  const [resetFor, setResetFor] = useState<string | null>(null);
+  const [resetPass, setResetPass] = useState("");
+  const [confirmDeleteOfficer, setConfirmDeleteOfficer] = useState<string | null>(null);
+  const [ewsDismissed, setEwsDismissed] = useState<string[]>(() => {
+    try {
+      const raw = localStorage.getItem("magnovac_ews_dismissed");
+      return raw ? (JSON.parse(raw) as string[]).slice(-50) : [];
+    } catch {
+      return [];
+    }
+  });
+  const [notifPermission, setNotifPermission] = useState<string>(() =>
+    typeof Notification === "undefined" ? "unsupported" : Notification.permission
+  );
 
   const [newTaskTitle, setNewTaskTitle] = useState("");
   const [newTaskAssignee, setNewTaskAssignee] = useState("Tim TRC BPBD");
@@ -620,12 +841,26 @@ export function ObservatoryPages({
       {
         level?: number;
         observed_at?: string;
+        period_label?: string;
+        report_timezone?: string;
+        official_recommendation?: string;
         wind_direction_deg?: number;
         wind_direction_label?: string;
         seismograph?: CurrentState["seismograph"];
       }
     >
   >({});
+
+  const liveVolcanoReportsRef = useRef(liveVolcanoReports);
+  liveVolcanoReportsRef.current = liveVolcanoReports;
+
+  // Level resmi PVMBG terkini: Merapi dari state utama, gunung lain dari laporan VAR / rekap /volcano/list/status-date
+  const getLiveLevel = (v: { id: string; name: string; defaultLevel: number }): number => {
+    if (v.id === "merapi") return data.current_state.confirmed_level;
+    const fromReport = liveVolcanoReports[v.id]?.level;
+    if (data.active_mode === "LIVE" && fromReport) return fromReport;
+    return liveLevels[normalizeVolcanoKey(v.name)] ?? v.defaultLevel;
+  };
 
   const displayedVolcanoes: NearbyVolcanoEvaluation[] =
     geoInfo.impactVolcanoes.length > 0
@@ -641,28 +876,44 @@ export function ObservatoryPages({
   const activeShapeVariant = selectedEval?.volcano.shapeVariant || "merapi";
   const isMerapiFocus = !selectedEval || selectedEval.volcano.id === "merapi";
 
+  // Ambil laporan VAR resmi untuk SEMUA gunung yang tampil di sekitar pengguna (berurutan, sekali per gunung)
+  const reportAttemptedRef = useRef<Set<string>>(new Set());
+  const displayedIdsKey = displayedVolcanoes.map((d) => d.volcano.id).join(",");
+  const merapiHasLivePhoto = Boolean(data.current_state.seismograph.eruption?.visual_photo_url);
   useEffect(() => {
-    const vId = selectedEval?.volcano.id;
-    if (!vId) return;
-    if (vId === "merapi" && data.current_state.seismograph.eruption?.visual_photo_url) return;
-    if (liveVolcanoReports[vId]) return;
-
+    const ids = Array.from(
+      new Set([selectedEval?.volcano.id || "", ...displayedIdsKey.split(",")].filter(Boolean))
+    );
+    const pending = ids.filter((vId) => {
+      if (vId === "merapi" && merapiHasLivePhoto) return false;
+      return !reportAttemptedRef.current.has(vId);
+    });
+    if (pending.length === 0) return;
+    pending.forEach((vId) => reportAttemptedRef.current.add(vId));
     let cancelled = false;
-    fetch(`/api/volcano/${encodeURIComponent(vId)}/report`)
-      .then((res) => (res.ok ? res.json() : null))
-      .then((json) => {
-        if (!cancelled && json && json.ok) {
-          setLiveVolcanoReports((prev) => ({ ...prev, [vId]: json }));
+    void (async () => {
+      for (const vId of pending) {
+        try {
+          const res = await fetch(`/api/volcano/${encodeURIComponent(vId)}/report`);
+          const json = res.ok ? await res.json() : null;
+          if (cancelled) return;
+          if (json && json.ok) {
+            setLiveVolcanoReports((prev) => ({ ...prev, [vId]: json }));
+          } else {
+            reportAttemptedRef.current.delete(vId);
+          }
+        } catch {
+          reportAttemptedRef.current.delete(vId);
         }
-      })
-      .catch(() => {
-        // Fallback memakai profil laporan PVMBG lokal bila jaringan tidak menjangkau MAGMA
-      });
-
+      }
+    })();
     return () => {
       cancelled = true;
+      pending.forEach((vId) => {
+        if (!liveVolcanoReportsRef.current[vId]) reportAttemptedRef.current.delete(vId);
+      });
     };
-  }, [selectedEval?.volcano.id, liveVolcanoReports, data.current_state.seismograph.eruption?.visual_photo_url]);
+  }, [selectedEval?.volcano.id, displayedIdsKey, merapiHasLivePhoto]);
 
   const fetchedVolcanoReport = liveVolcanoReports[selectedEval.volcano.id];
   const liveReport =
@@ -671,7 +922,7 @@ export function ObservatoryPages({
 
   const confirmedLevel = isMerapiFocus
     ? data.current_state.confirmed_level
-    : liveReport?.level || selectedEval.volcano.defaultLevel;
+    : liveReport?.level || getLiveLevel(selectedEval.volcano);
   const activeMeta = LEVEL_META[confirmedLevel] || LEVEL_META[1];
   const viewVolcanoName = isMerapiFocus ? data.current_state.volcano_name : selectedEval.volcano.name;
   const viewDistanceKm = isMerapiFocus ? geoInfo.merapiDistanceKm : selectedEval.distanceKm;
@@ -727,7 +978,7 @@ export function ObservatoryPages({
           frequency_hz: viewReportProfile.frequencyHz,
           quake_count_6h: viewReportProfile.quakeCount6h,
           dominant_event: viewReportProfile.dominantEvent,
-          is_illustrative: false,
+          is_illustrative: true,
           vona: {
             color_code: viewReportProfile.vonaCode,
             issued_at: "Laporan rutin PVMBG",
@@ -745,8 +996,10 @@ export function ObservatoryPages({
             elevation_m: selectedEval.volcano.elevation_m,
           },
           climatology: {
-            wind_speed_label: selectedEval.volcano.defaultWindKmh > 12 ? "Sedang" : "Tenang",
-            wind_speed_kmh: selectedEval.volcano.defaultWindKmh,
+            wind_speed_label: "Belum tersedia",
+            wind_speed_kmh: null,
+            wind_source: "Profil acuan Magnovac (laporan langsung belum termuat)",
+            official_wind_text: "Laporan resmi PVMBG untuk gunung ini belum termuat.",
             wind_direction_label: viewWindLabel,
             temp_c: viewReportProfile.tempC,
             humidity_pct: viewReportProfile.humidityPct,
@@ -795,6 +1048,29 @@ export function ObservatoryPages({
             : `Nihil sebaran abu — aman dari arah ${viewWindLabel}`,
       };
 
+  const usingReferenceProfile = !isMerapiFocus && !liveReport;
+  const viewReportObservedAt = fetchedVolcanoReport?.observed_at || viewSeismoState.observed_at;
+  const viewReportTz =
+    (!isMerapiFocus ? fetchedVolcanoReport?.report_timezone : "") ||
+    (viewPeriodLabel.includes("WITA") ? "WITA" : viewPeriodLabel.includes("WIT") ? "WIT" : "WIB");
+  const viewReportIana =
+    viewReportTz === "WITA" ? "Asia/Makassar" : viewReportTz === "WIT" ? "Asia/Jayapura" : "Asia/Jakarta";
+  const noticeTime = reportTimeFromNotice(
+    isMerapiFocus ? data.current_state.report_id : (fetchedVolcanoReport as { report_id?: string } | undefined)?.report_id,
+    viewReportTz
+  );
+  const viewReportTimeText = noticeTime
+    ? noticeTime.timeText
+    : usingReferenceProfile
+    ? "Laporan langsung belum termuat — menampilkan profil acuan"
+    : `Laporan s.d. pukul ${parseApiDate(viewReportObservedAt).toLocaleTimeString("id-ID", {
+        hour: "2-digit",
+        minute: "2-digit",
+        hour12: false,
+        timeZone: viewReportIana,
+      })} ${viewReportTz}`;
+  const clim = viewSeismoState.seismograph.climatology;
+
   const viewHazardZones = getHazardZonesForVolcano(
     selectedEval.volcano,
     data.parameter_set.hazard_zones
@@ -805,8 +1081,15 @@ export function ObservatoryPages({
 
   const isSim = data.active_mode === "SIMULATION";
 
+  // Warga hanya melihat alert yang radius targetnya mencakup lokasi mereka
+  const targetedAlerts = alerts.filter((a) => a.is_targeted_to_you);
   const activeAlert: SmartAlert | undefined =
-    alerts.find((a) => a.volcano_id === selectedEval?.volcano.id) || alerts[0];
+    targetedAlerts.find((a) => a.volcano_id === selectedEval?.volcano.id) || targetedAlerts[0];
+  const isAcked = (a: SmartAlert) => Boolean(a.you_acknowledged) || ackDoneIds.includes(a.id);
+  const ackPillText = (a: SmartAlert) =>
+    a.target_recipients > 0
+      ? `${a.ack_count}/${a.target_recipients} warga (${a.ack_ratio_pct}%)`
+      : `${a.ack_count} warga sudah konfirmasi`;
   const officialRecommendationText =
     ((liveReport as { official_recommendation?: string } | undefined)?.official_recommendation) ||
     data.current_state.official_recommendation ||
@@ -835,6 +1118,8 @@ export function ObservatoryPages({
       area_label: userCoords.label.split("(")[0].trim() || "Wilayah Sekitar",
       condition_status: condition,
       notes: ackNotes.trim(),
+      lat: userCoords.lat,
+      lon: userCoords.lon,
     });
     setAckSubmitting(false);
     if (ok) {
@@ -843,28 +1128,107 @@ export function ObservatoryPages({
     }
   };
 
+  const officerScope = String(adminSession.scope || "NASIONAL").toUpperCase();
+  const isNationalOfficer = officerScope === "NASIONAL";
+  const scopeLabel = isNationalOfficer
+    ? "Cakupan: Nasional (seluruh Indonesia)"
+    : `Cakupan: Posko wilayah ${
+        VOLCANO_CATALOG.find((v) => MAGMA_CODE_BY_ID[v.id] === officerScope)?.name || officerScope
+      } (${officerScope})`;
+  const alertVolcanoOptions = VOLCANO_CATALOG.filter(
+    (v) => isNationalOfficer || MAGMA_CODE_BY_ID[v.id] === officerScope
+  );
+  const effectiveAlertVolcanoId = alertVolcanoOptions.some((v) => v.id === newAlertVolcanoId)
+    ? newAlertVolcanoId
+    : alertVolcanoOptions.find((v) => v.id === selectedEval.volcano.id)?.id ||
+      alertVolcanoOptions[0]?.id ||
+      selectedEval.volcano.id;
+  const alertTargetVolcano =
+    VOLCANO_CATALOG.find((v) => v.id === effectiveAlertVolcanoId) || selectedEval.volcano;
+  const alertTargetLevel = getLiveLevel(alertTargetVolcano);
+  const alertDefaultRadius = ({ 1: 5, 2: 8, 3: 15, 4: 20 } as Record<number, number>)[alertTargetLevel] || 15;
+  const alertTargetOfficialRec =
+    alertTargetVolcano.id === selectedEval.volcano.id
+      ? officialRecommendationText
+      : liveVolcanoReports[alertTargetVolcano.id]?.official_recommendation || "";
+
   const handleCreateAlertSubmit = async (e: FormEvent) => {
     e.preventDefault();
-    if (!newAlertTitle.trim()) {
+    const title = newAlertTitle.trim();
+    if (!title) {
       onNotify("Judul peringatan harus diisi.");
       return;
     }
+    const rec = newAlertRec.trim() || alertTargetOfficialRec;
+    if (!rec) {
+      onNotify("Rekomendasi resmi PVMBG untuk gunung ini belum termuat. Tempel teks rekomendasi resmi secara utuh.");
+      return;
+    }
+    const radius = Math.min(100, Math.max(1, Number(newAlertRadius) || alertDefaultRadius));
+    const tMeta = LEVEL_META[alertTargetLevel] || LEVEL_META[1];
     setCreatingAlert(true);
     const ok = await onCreateAlert({
-      volcano_id: selectedEval?.volcano.id || data.current_state.volcano_id,
-      volcano_name: viewVolcanoName,
-      level: confirmedLevel,
-      title: newAlertTitle.trim(),
-      summary: `${viewVolcanoName} (Level ${activeMeta.roman} — ${activeMeta.name}): ${newAlertTitle.trim()}`,
-      official_recommendation: newAlertRec.trim() || officialRecommendationText,
-      target_area: newAlertArea.trim() || "Wilayah Terdampak KRB",
-      target_recipients: Math.max(1, Number(newAlertRecipients) || 120),
+      volcano_id: alertTargetVolcano.id,
+      volcano_code: MAGMA_CODE_BY_ID[alertTargetVolcano.id],
+      volcano_name: alertTargetVolcano.name,
+      level: alertTargetLevel,
+      title,
+      summary: `${alertTargetVolcano.name} (Level ${tMeta.roman} — ${tMeta.name}): ${title}`,
+      official_recommendation: rec,
+      target_area: newAlertArea.trim() || `Radius ${radius} km dari puncak ${alertTargetVolcano.name}`,
+      target_recipients: Math.max(0, Number(newAlertRecipients) || 0),
+      target_lat: alertTargetVolcano.lat,
+      target_lon: alertTargetVolcano.lon,
+      target_radius_km: radius,
       mode: data.active_mode,
     });
     setCreatingAlert(false);
     if (ok) {
       setNewAlertTitle("");
       setNewAlertRec("");
+    }
+  };
+
+  const incidentCodeOptions = VOLCANO_CATALOG.filter(
+    (v) => isNationalOfficer || MAGMA_CODE_BY_ID[v.id] === officerScope
+  );
+  const effectiveIncCode =
+    incVolcanoCode && incidentCodeOptions.some((v) => MAGMA_CODE_BY_ID[v.id] === incVolcanoCode)
+      ? incVolcanoCode
+      : MAGMA_CODE_BY_ID[incidentCodeOptions[0]?.id || "merapi"] || "MER";
+
+  const handleCreateIncidentSubmit = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!incArea.trim()) {
+      onNotify("Isi nama dusun/desa lokasi laporan.");
+      return;
+    }
+    if (!incSource.trim()) {
+      onNotify("Sumber laporan wajib diisi (mis. Pusdalops BPBD, Kepala Dusun, Relawan Posko).");
+      return;
+    }
+    const n = (v: string) => Math.max(0, Math.floor(Number(v) || 0));
+    setSavingIncident(true);
+    const ok = await onCreateIncidentReport({
+      volcano_code: effectiveIncCode,
+      area_label: incArea.trim(),
+      deaths: n(incDeaths),
+      missing: n(incMissing),
+      injured: n(incInjured),
+      evacuated: n(incEvacuated),
+      safe_count: n(incSafe),
+      shelter_name: incShelter.trim(),
+      notes: incNotes.trim(),
+      source_note: incSource.trim(),
+    });
+    setSavingIncident(false);
+    if (ok) {
+      setIncDeaths("0");
+      setIncMissing("0");
+      setIncInjured("0");
+      setIncEvacuated("0");
+      setIncSafe("0");
+      setIncNotes("");
     }
   };
 
@@ -1045,6 +1409,284 @@ export function ObservatoryPages({
 
   // Tema Beranda selalu mengikuti tingkat aktivitas gunung yang sedang dilihat/fokus (mis. Sumbing Level I -> Hijau, Merapi Level III -> Jingga/Tembaga)
   const atmosphereLevel = confirmedLevel;
+
+  // Kamera gunung di sekitar pengguna tampil lebih dulu
+  const nearbyVolcanoKeys = new Set(displayedVolcanoes.map((d) => normalizeVolcanoKey(d.volcano.name)));
+  const sortedVisuals = [...visuals].sort(
+    (a, b) =>
+      Number(nearbyVolcanoKeys.has(normalizeVolcanoKey(b.volcano_name))) -
+      Number(nearbyVolcanoKeys.has(normalizeVolcanoKey(a.volcano_name)))
+  );
+
+  // Pantauan gunung api se-Indonesia dalam bahasa sederhana (dipakai di tampilan warga & dasbor petugas)
+  const nationalPanel = (
+                <section className="panel panel--full" aria-label="Pantauan gunung api Indonesia hari ini">
+                  <div className="panel-title-row">
+                    <div>
+                      <h3 className="panel-heading" style={{ marginBottom: "2px" }}>
+                        Pantauan Gunung Api Indonesia Hari Ini
+                      </h3>
+                      <p className="panel-subtitle">
+                        Status resmi seluruh gunung api, foto kamera pos pengamatan, dan kabar letusan terbaru dari PVMBG.
+                      </p>
+                    </div>
+                    <span className="magma-attrib-note">Sumber: MAGMA Indonesia, PVMBG</span>
+                  </div>
+
+                  {geohazardOverview?.level_counts && geohazardOverview.level_counts.length > 0 && (
+                    <div className="overview-stat-pills" aria-label="Sebaran status gunung api nasional">
+                      {geohazardOverview.level_counts.map((lc) => (
+                        <span key={lc.level} className={`overview-stat-chip overview-stat-chip--l${lc.level}`}>
+                          {lc.status}: <strong>{lc.count}</strong>
+                        </span>
+                      ))}
+                      {geohazardOverview.statistics && (
+                        <span className="overview-stat-chip">
+                          Hari ini: {geohazardOverview.statistics.var ?? 0} laporan aktivitas • {geohazardOverview.statistics.ven ?? 0} kabar letusan • {geohazardOverview.statistics.vona ?? 0} peringatan penerbangan
+                        </span>
+                      )}
+                    </div>
+                  )}
+
+                  {visuals.length > 0 && (
+                    <div className="cctv-gallery-wrap">
+                      <h4 className="panel-subheading">Kamera pos pengamatan ({visuals.length} kamera aktif — gunung terdekat ditampilkan lebih dulu)</h4>
+                      <div className="cctv-gallery-grid">
+                        {sortedVisuals.slice(0, 6).map((cam) => (
+                          <button
+                            key={cam.id}
+                            type="button"
+                            className="cctv-card-btn"
+                            onClick={() =>
+                              setActiveLightboxExtra({
+                                title: `${cam.volcano_name} — ${cam.station} (${cam.sensor})`,
+                                imageUrl: cam.image_url,
+                                caption: `Diambil pada ${cam.captured_at} • ${cam.source_attribution}`,
+                              })
+                            }
+                          >
+                            <img src={cam.image_url} alt={`CCTV ${cam.volcano_name} ${cam.station}`} className="cctv-thumb-img" loading="lazy" />
+                            <div className="cctv-card-meta">
+                              <strong>{cam.volcano_name}</strong>
+                              <span>{cam.station} • {cam.sensor}</span>
+                            </div>
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  <div className="geohazard-feed-tabs" role="tablist" aria-label="Pilih jenis kabar terbaru">
+                    <button
+                      type="button"
+                      className={`btn ${geohazardFeedTab === "notices" ? "btn--active" : ""}`}
+                      onClick={() => setGeohazardFeedTab("notices")}
+                    >
+                      Kabar letusan ({notices.length})
+                    </button>
+                    <button
+                      type="button"
+                      className={`btn ${geohazardFeedTab === "gm" ? "btn--active" : ""}`}
+                      onClick={() => setGeohazardFeedTab("gm")}
+                    >
+                      Tanah longsor ({groundMovements.length})
+                    </button>
+                    <button
+                      type="button"
+                      className={`btn ${geohazardFeedTab === "press" ? "btn--active" : ""}`}
+                      onClick={() => setGeohazardFeedTab("press")}
+                    >
+                      Siaran pers ({geohazardOverview?.press_releases?.length || 0})
+                    </button>
+                  </div>
+
+                  <div className="eq-items-scroll" style={{ marginTop: "10px" }}>
+                    {geohazardFeedTab === "notices" &&
+                      (notices.length === 0 ? (
+                        <p className="panel-subtitle">Belum ada kabar letusan terbaru.</p>
+                      ) : (
+                        notices.slice(0, 6).map((nt) => (
+                          <div key={nt.id} className="eq-item-row">
+                            <span className={`eq-mag-badge ${nt.kind === "VONA" ? "eq-mag--mid" : "eq-mag--shallow"}`}>
+                              {nt.kind}
+                            </span>
+                            <div className="eq-item-meta">
+                              <strong>{nt.volcano_name} — {nt.status_or_code}</strong>
+                              <span>{nt.issued_at} • {nt.summary}</span>
+                              {nt.official_recommendation && (
+                                <span style={{ color: "#132B57", fontWeight: 600 }}>
+                                  Rekomendasi PVMBG: {nt.official_recommendation.slice(0, 220)}
+                                </span>
+                              )}
+                            </div>
+                          </div>
+                        ))
+                      ))}
+
+                    {geohazardFeedTab === "gm" &&
+                      (groundMovements.length === 0 ? (
+                        <p className="panel-subtitle">Belum ada laporan gerakan tanah.</p>
+                      ) : (
+                        groundMovements.slice(0, 6).map((gm) => (
+                          <div key={gm.id} className="eq-item-row">
+                            <span className="eq-mag-badge" style={{ background: "#9333EA" }}>Longsor</span>
+                            <div className="eq-item-meta">
+                              <strong>{gm.title}</strong>
+                              <span>{gm.city}, {gm.province} • {gm.occurred_at} ({gm.reporter})</span>
+                              {gm.vulnerability && <span>{gm.vulnerability}</span>}
+                            </div>
+                          </div>
+                        ))
+                      ))}
+
+                    {geohazardFeedTab === "press" &&
+                      (geohazardOverview?.press_releases?.length ? (
+                        geohazardOverview.press_releases.map((pr) => (
+                          <div key={pr.id} className="eq-item-row">
+                            <span className="eq-mag-badge eq-mag--deep">Pers</span>
+                            <div className="eq-item-meta">
+                              <strong>{pr.title}</strong>
+                              <span>{pr.letter_number ? `${pr.letter_number} • ` : ""}{pr.date} • {pr.author}</span>
+                            </div>
+                          </div>
+                        ))
+                      ) : (
+                        <p className="panel-subtitle">Belum ada siaran pers khusus terbaru.</p>
+                      ))}
+                  </div>
+                </section>
+  );
+
+  const citizenPins = (adminOverview?.recent_acks || [])
+    .filter((r) => typeof r.lat === "number" && typeof r.lon === "number")
+    .map((r) => ({
+      lat: r.lat as number,
+      lon: r.lon as number,
+      label: `${r.recipient_name} — ${r.area_label} (${ACK_STATUS_LABEL[r.condition_status] || r.condition_status})`,
+      status: r.condition_status,
+    }));
+
+  // Peringatan darurat layar penuh: alert untuk lokasi warga, belum dikonfirmasi/ditutup, terbit < 24 jam
+  const ewsAlert = targetedAlerts.find(
+    (a) =>
+      !isAcked(a) &&
+      !targetedAlerts.some(
+        (o) =>
+          o.id !== a.id &&
+          o.volcano_id === a.volcano_id &&
+          isAcked(o) &&
+          parseApiDate(o.issued_at).getTime() >= parseApiDate(a.issued_at).getTime()
+      ) &&
+      !ewsDismissed.includes(a.id) &&
+      Date.now() - parseApiDate(a.issued_at).getTime() < 24 * 3600 * 1000
+  );
+  const ewsMeta = ewsAlert ? LEVEL_META[ewsAlert.level] || LEVEL_META[1] : null;
+  const ewsHeadline = !ewsAlert
+    ? ""
+    : ewsAlert.level >= 4
+      ? "Segera tinggalkan zona bahaya dan menuju titik kumpul bersama petugas."
+      : ewsAlert.level === 3
+        ? "Bersiap mengungsi. Prioritaskan lansia, anak, dan penyandang disabilitas."
+        : ewsAlert.level === 2
+          ? "Tingkatkan kewaspadaan dan jauhi area yang disebut dalam rekomendasi."
+          : "Pantau informasi resmi dan ikuti arahan petugas setempat.";
+  // "Ingatkan nanti" menunda semua peringatan yang sedang antre agar layar tidak muncul beruntun
+  const dismissEws = (id: string) => {
+    const pendingIds = targetedAlerts.filter((a) => !isAcked(a)).map((a) => a.id);
+    setEwsDismissed((prev) => {
+      const ids = Array.from(new Set([id, ...pendingIds]));
+      const next = [...prev.filter((x) => !ids.includes(x)), ...ids].slice(-50);
+      try {
+        localStorage.setItem("magnovac_ews_dismissed", JSON.stringify(next));
+      } catch {
+        // ignore
+      }
+      return next;
+    });
+  };
+  useEffect(() => {
+    if (ewsAlert && profile === "disabilitas" && speech.supported) {
+      speech.speak(`Peringatan ${ewsAlert.volcano_name}. ${ewsAlert.title}. ${ewsHeadline}`);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ewsAlert?.id]);
+
+  const requestNotificationPermission = async () => {
+    if (typeof Notification === "undefined") {
+      onNotify("Browser ini belum mendukung notifikasi. Peringatan tetap muncul di layar saat aplikasi dibuka.");
+      return;
+    }
+    const res = await Notification.requestPermission().catch(() => "denied" as NotificationPermission);
+    setNotifPermission(res);
+    onNotify(
+      res === "granted"
+        ? "Notifikasi peringatan darurat aktif."
+        : "Izin notifikasi ditolak. Aktifkan lewat pengaturan situs di browser."
+    );
+  };
+
+  // Menu samping dasbor petugas (gaya WordPress)
+  const needHelpCount = adminOverview?.ack_summary.butuh_bantuan ?? 0;
+  const unverifiedCount = incidentReports.filter((r) => r.verification !== "TERVERIFIKASI").length;
+  const adminNavItems: Array<{ id: AdminSectionId; label: string; desc: string; badge?: number; tone?: "danger" | "warn" }> = [
+    { id: "ringkasan", label: "Ringkasan", desc: "Gambaran cepat wilayah Anda dan hal yang perlu segera ditindaklanjuti." },
+    { id: "alert", label: "Smart Alert", desc: "Kirim peringatan ke warga dalam radius tertentu dari puncak dan pantau konfirmasinya." },
+    { id: "warga", label: "Kondisi Warga", desc: "Siapa yang sudah aman, sedang menuju pos, atau butuh bantuan — lengkap dengan lokasinya.", badge: needHelpCount, tone: "danger" },
+    { id: "korban", label: "Korban & Pengungsi", desc: "Catat dan verifikasi laporan korban, pengungsi, dan warga selamat dari lapangan.", badge: unverifiedCount, tone: "warn" },
+    { id: "tugas", label: "Tugas Mitigasi", desc: "Bagi tugas ke tim lapangan dan pantau progresnya.", badge: taskSummary.belum, tone: "warn" },
+    { id: "pemantauan", label: "Pemantauan Gunung", desc: "Status resmi gunung api se-Indonesia, kamera pos, dan kabar letusan terbaru." },
+    { id: "evakuasi", label: "Pos & Zona Aman", desc: "Kelola pos evakuasi, titik kumpul, dan saran zona berlindung." },
+    { id: "perangkat", label: "Sirene IoT", desc: "Pantau dan uji node sirene dusun (MQTT)." },
+    ...(isNationalOfficer
+      ? [{ id: "petugas" as AdminSectionId, label: "Akun Petugas", desc: "Tambah, nonaktifkan, atau ganti sandi akun petugas posko per wilayah." }]
+      : []),
+    { id: "data", label: "Sumber Data", desc: "Pilih data Live MAGMA atau skenario simulasi untuk latihan." },
+  ];
+  const currentAdminNav = adminNavItems.find((n) => n.id === adminSection) || adminNavItems[0];
+  useEffect(() => {
+    if (activePage !== "admin") return;
+    const el = document.querySelector(".wp-nav-item.is-active");
+    if (el && "scrollIntoView" in el) {
+      (el as HTMLElement).scrollIntoView({ block: "nearest", inline: "center", behavior: "smooth" });
+    }
+  }, [adminSection, activePage]);
+  const goAdmin = (id: AdminSectionId) => {
+    setAdminSection(id);
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  };
+
+  const generatePassword = () => {
+    const chars = "abcdefghjkmnpqrstuvwxyz23456789";
+    let out = "";
+    const rnd = new Uint32Array(12);
+    crypto.getRandomValues(rnd);
+    rnd.forEach((v, i) => {
+      out += chars[v % chars.length];
+      if (i === 3 || i === 7) out += "-";
+    });
+    setOffPass(out);
+  };
+
+  const handleCreateOfficerSubmit = async (e: FormEvent) => {
+    e.preventDefault();
+    const uname = offUser.trim().toLowerCase();
+    if (!/^[a-z0-9._-]{3,40}$/.test(uname)) {
+      onNotify("Username 3–40 karakter: huruf kecil, angka, titik, strip, atau garis bawah.");
+      return;
+    }
+    if (offPass.length < 8) {
+      onNotify("Kata sandi minimal 8 karakter. Tekan 'Buat sandi acak' bila perlu.");
+      return;
+    }
+    setSavingOfficer(true);
+    const ok = await onCreateOfficer({ username: uname, display_name: offName.trim(), password: offPass, scope: offScope });
+    setSavingOfficer(false);
+    if (ok) {
+      setOffUser("");
+      setOffName("");
+      setOffPass("");
+    }
+  };
 
   const handleSwitchRole = (nextRole: RoleView) => {
     setRoleView(nextRole);
@@ -1269,11 +1911,7 @@ export function ObservatoryPages({
                   isSim={isSim}
                   isActive
                   profile={profile}
-                  windKmh={
-                    isMerapiFocus
-                      ? data.current_state.seismograph.climatology?.wind_speed_kmh ?? 6.5
-                      : selectedEval.volcano.defaultWindKmh
-                  }
+                  windKmh={clim?.wind_speed_kmh ?? null}
                   windLabel={viewWindLabel}
                   windDeg={viewWindDeg}
                   quakeCount6h={viewSeismoState.seismograph.quake_count_6h}
@@ -1321,16 +1959,19 @@ export function ObservatoryPages({
                       >
                         {displayedVolcanoes.map((item, idx) => {
                           const isItemMerapi = item.volcano.id === "merapi";
-                          const itemLvl = isItemMerapi
-                            ? data.current_state.confirmed_level
-                            : item.volcano.defaultLevel;
+                          const itemLvl = getLiveLevel(item.volcano);
                           const itemMeta = LEVEL_META[itemLvl] || LEVEL_META[1];
+                          const itemLive =
+                            !isItemMerapi && data.active_mode === "LIVE" ? liveVolcanoReports[item.volcano.id] : undefined;
                           const itemWindDeg = isItemMerapi
                             ? data.parameter_set.wind_direction_deg
-                            : item.volcano.defaultWindDeg;
+                            : itemLive?.wind_direction_deg ?? item.volcano.defaultWindDeg;
                           const itemWindLbl = isItemMerapi
                             ? data.parameter_set.wind_direction_label
-                            : item.volcano.defaultWindLabel;
+                            : itemLive?.wind_direction_label || item.volcano.defaultWindLabel;
+                          const itemWindKmh = isItemMerapi
+                            ? data.current_state.seismograph.climatology?.wind_speed_kmh ?? null
+                            : itemLive?.seismograph?.climatology?.wind_speed_kmh ?? null;
                           const isActive = idx === activeIdx;
                           const rel = (idx - activeIdx + displayedVolcanoes.length) % displayedVolcanoes.length;
                           const posAttr =
@@ -1364,11 +2005,7 @@ export function ObservatoryPages({
                                 isSim={isSim}
                                 isActive={isActive}
                                 profile={profile}
-                                windKmh={
-                                  isItemMerapi
-                                    ? data.current_state.seismograph.climatology?.wind_speed_kmh ?? 6.5
-                                    : item.volcano.defaultWindKmh
-                                }
+                                windKmh={itemWindKmh}
                                 windLabel={itemWindLbl}
                                 windDeg={itemWindDeg}
                                 quakeCount6h={
@@ -1434,7 +2071,7 @@ export function ObservatoryPages({
                     className="explorer-nav-pill explorer-nav-pill--alert"
                     onClick={() => setAlertModalOpen(true)}
                   >
-                    🔔 Peringatan & Konfirmasi ({activeAlert.ack_count}/{activeAlert.target_recipients})
+                    🔔 Peringatan untuk Wilayah Anda
                   </button>
                 )}
               </nav>
@@ -1565,7 +2202,8 @@ export function ObservatoryPages({
                     <div>
                       <span className="detail-hud-kicker">Arah Hembusan Abu</span>
                       <strong className="detail-hud-val">
-                        {viewWindLabel} ({viewWindDeg}°) • {isMerapiFocus ? data.current_state.seismograph.climatology?.wind_speed_kmh ?? 6.5 : selectedEval.volcano.defaultWindKmh} km/j
+                        {viewWindLabel} ({Math.round(viewWindDeg)}°)
+                        {typeof clim?.wind_speed_kmh === "number" ? ` • ${Math.round(clim.wind_speed_kmh)} km/j` : ""}
                       </strong>
                     </div>
                   </div>
@@ -1597,10 +2235,7 @@ export function ObservatoryPages({
                     <div className="detail-volcano-pills" role="group" aria-label="Pilih gunung dalam radius dampak">
                       {displayedVolcanoes.map((vItem) => {
                         const isSel = vItem.volcano.id === selectedEval.volcano.id;
-                        const vLvl =
-                          vItem.volcano.id === "merapi"
-                            ? data.current_state.confirmed_level
-                            : vItem.volcano.defaultLevel;
+                        const vLvl = getLiveLevel(vItem.volcano);
                         const vMeta = LEVEL_META[vLvl] || LEVEL_META[1];
                         return (
                           <button
@@ -1702,12 +2337,13 @@ export function ObservatoryPages({
                     <div className="smart-alert-ack-head">
                       <div>
                         <span className="smart-alert-kicker">
-                          Smart Alert • Level {activeAlert.level} ({activeAlert.target_area})
+                          Smart Alert • Level {LEVEL_META[activeAlert.level]?.roman || activeAlert.level} • {activeAlert.target_area}
+                          {typeof activeAlert.distance_km === "number" ? ` • Anda ±${activeAlert.distance_km} km dari pusat` : ""}
                         </span>
                         <h3 className="smart-alert-title">{activeAlert.title}</h3>
                       </div>
                       <span className="ack-ratio-pill">
-                        {activeAlert.ack_count}/{activeAlert.target_recipients} warga ({activeAlert.ack_ratio_pct}%)
+                        {ackPillText(activeAlert)}
                       </span>
                     </div>
                     <p className="smart-alert-desc">{activeAlert.summary}</p>
@@ -1729,7 +2365,7 @@ export function ObservatoryPages({
                         disabled={ackSubmitting}
                         onClick={() => void handleQuickAckSubmit(activeAlert, "AMAN")}
                       >
-                        {ackDoneIds.includes(activeAlert.id)
+                        {isAcked(activeAlert)
                           ? "✓ Terkonfirmasi Aman"
                           : ackSubmitting
                             ? "Mengirim..."
@@ -1741,9 +2377,20 @@ export function ObservatoryPages({
                         disabled={ackSubmitting}
                         onClick={() => void handleQuickAckSubmit(activeAlert, "SIAGA_EVAKUASI")}
                       >
-                        Siaga Evakuasi
+                        Menuju Pos Evakuasi
+                      </button>
+                      <button
+                        type="button"
+                        className="ack-tap-btn ack-tap-btn--help"
+                        disabled={ackSubmitting}
+                        onClick={() => void handleQuickAckSubmit(activeAlert, "BUTUH_BANTUAN")}
+                      >
+                        Butuh Bantuan
                       </button>
                     </div>
+                    <p className="magma-attrib-note" style={{ marginTop: "6px" }}>
+                      Konfirmasi mengirim nama, kondisi, dan perkiraan lokasi Anda (dibulatkan ±100 m) hanya ke petugas posko.
+                    </p>
                   </section>
                 )}
 
@@ -1878,7 +2525,7 @@ export function ObservatoryPages({
                     <div className="magma-author-row">
                       <span className="magma-meta-label">Pelapor / Penyusun:</span>
                       <strong className="magma-author-name">{viewAuthor}</strong>
-                      <span className="magma-author-time">{lastUpdatedText}</span>
+                      <span className="magma-author-time">{viewReportTimeText}</span>
                     </div>
 
                     <div className="magma-visual-box" aria-label="Pengamatan visual gunung api">
@@ -1894,9 +2541,8 @@ export function ObservatoryPages({
                         <div>
                           <span className="magma-meta-label">Laporan Terakhir</span>
                           <span className="magma-meta-val">
-                            {new Date(
-                              fetchedVolcanoReport?.observed_at || viewSeismoState.observed_at
-                            ).toLocaleDateString("id-ID", {
+                            {noticeTime ? noticeTime.dateText : parseApiDate(viewReportObservedAt).toLocaleDateString("id-ID", {
+                              timeZone: viewReportIana,
                               weekday: "long",
                               day: "numeric",
                               month: "long",
@@ -1946,7 +2592,7 @@ export function ObservatoryPages({
                   </p>
                   <div className="nearby-eval-list">
                     {(geoInfo.impactVolcanoes.length > 0 ? geoInfo.impactVolcanoes : [geoInfo.closestFallback]).map((item, idx) => {
-                      const lvl = item.volcano.id === "merapi" ? data.current_state.confirmed_level : item.volcano.defaultLevel;
+                      const lvl = getLiveLevel(item.volcano);
                       const meta = LEVEL_META[lvl] || LEVEL_META[1];
                       const active = item.volcano.id === (selectedEval?.volcano.id || "merapi");
                       return (
@@ -1976,142 +2622,7 @@ export function ObservatoryPages({
                   </div>
                 </section>
 
-                {/* Panel Lengkap Data MAGMA API v2: CCTV Live, VEN/VONA, Gerakan Tanah & Statistik Nasional */}
-                <section className="panel" aria-label="Galeri CCTV dan Kajian Resmi MAGMA PVMBG" style={{ gridColumn: "1 / -1" }}>
-                  <div className="panel-title-row">
-                    <div>
-                      <h3 className="panel-heading" style={{ marginBottom: "2px" }}>
-                        Pemantauan Nasional & Galeri CCTV PVMBG
-                      </h3>
-                      <p className="panel-subtitle">
-                        Data langsung `/api/v2/volcano/visual`, `/ven`, `/vona`, `/ground-movement`, & `/geohazard-dashboard`
-                      </p>
-                    </div>
-                    <span className="magma-attrib-note">Sumber: MAGMA Indonesia, PVMBG</span>
-                  </div>
-
-                  {geohazardOverview?.level_counts && geohazardOverview.level_counts.length > 0 && (
-                    <div className="overview-stat-pills" aria-label="Sebaran status gunung api nasional">
-                      {geohazardOverview.level_counts.map((lc) => (
-                        <span key={lc.level} className={`overview-stat-chip overview-stat-chip--l${lc.level}`}>
-                          {lc.status}: <strong>{lc.count}</strong>
-                        </span>
-                      ))}
-                      {geohazardOverview.statistics && (
-                        <span className="overview-stat-chip">
-                          Hari ini: VAR {geohazardOverview.statistics.var ?? 0} • VEN {geohazardOverview.statistics.ven ?? 0} • VONA {geohazardOverview.statistics.vona ?? 0}
-                        </span>
-                      )}
-                    </div>
-                  )}
-
-                  {visuals.length > 0 && (
-                    <div className="cctv-gallery-wrap">
-                      <h4 className="panel-subheading">Kamera Visual & IRCAM Langsung ({visuals.length} stasiun aktif)</h4>
-                      <div className="cctv-gallery-grid">
-                        {visuals.slice(0, 6).map((cam) => (
-                          <button
-                            key={cam.id}
-                            type="button"
-                            className="cctv-card-btn"
-                            onClick={() =>
-                              setActiveLightboxExtra({
-                                title: `${cam.volcano_name} — ${cam.station} (${cam.sensor})`,
-                                imageUrl: cam.image_url,
-                                caption: `Diambil pada ${cam.captured_at} • ${cam.source_attribution}`,
-                              })
-                            }
-                          >
-                            <img src={cam.image_url} alt={`CCTV ${cam.volcano_name} ${cam.station}`} className="cctv-thumb-img" loading="lazy" />
-                            <div className="cctv-card-meta">
-                              <strong>{cam.volcano_name}</strong>
-                              <span>{cam.station} • {cam.sensor}</span>
-                            </div>
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-                  )}
-
-                  <div className="geohazard-feed-tabs" role="tablist" aria-label="Pilih kategori feed MAGMA v2">
-                    <button
-                      type="button"
-                      className={`btn ${geohazardFeedTab === "notices" ? "btn--active" : ""}`}
-                      onClick={() => setGeohazardFeedTab("notices")}
-                    >
-                      VEN & VONA ({notices.length})
-                    </button>
-                    <button
-                      type="button"
-                      className={`btn ${geohazardFeedTab === "gm" ? "btn--active" : ""}`}
-                      onClick={() => setGeohazardFeedTab("gm")}
-                    >
-                      Gerakan Tanah ({groundMovements.length})
-                    </button>
-                    <button
-                      type="button"
-                      className={`btn ${geohazardFeedTab === "press" ? "btn--active" : ""}`}
-                      onClick={() => setGeohazardFeedTab("press")}
-                    >
-                      Siaran Pers & Rektek ({geohazardOverview?.press_releases?.length || 0})
-                    </button>
-                  </div>
-
-                  <div className="eq-items-scroll" style={{ marginTop: "10px" }}>
-                    {geohazardFeedTab === "notices" &&
-                      (notices.length === 0 ? (
-                        <p className="panel-subtitle">Belum ada VEN/VONA terbaru.</p>
-                      ) : (
-                        notices.slice(0, 6).map((nt) => (
-                          <div key={nt.id} className="eq-item-row">
-                            <span className={`eq-mag-badge ${nt.kind === "VONA" ? "eq-mag--mid" : "eq-mag--shallow"}`}>
-                              {nt.kind}
-                            </span>
-                            <div className="eq-item-meta">
-                              <strong>{nt.volcano_name} — {nt.status_or_code}</strong>
-                              <span>{nt.issued_at} • {nt.summary}</span>
-                              {nt.official_recommendation && (
-                                <span style={{ color: "#132B57", fontWeight: 600 }}>
-                                  Rekomendasi PVMBG: {nt.official_recommendation.slice(0, 220)}
-                                </span>
-                              )}
-                            </div>
-                          </div>
-                        ))
-                      ))}
-
-                    {geohazardFeedTab === "gm" &&
-                      (groundMovements.length === 0 ? (
-                        <p className="panel-subtitle">Belum ada laporan gerakan tanah.</p>
-                      ) : (
-                        groundMovements.slice(0, 6).map((gm) => (
-                          <div key={gm.id} className="eq-item-row">
-                            <span className="eq-mag-badge" style={{ background: "#9333EA" }}>Longsor</span>
-                            <div className="eq-item-meta">
-                              <strong>{gm.title}</strong>
-                              <span>{gm.city}, {gm.province} • {gm.occurred_at} ({gm.reporter})</span>
-                              {gm.vulnerability && <span>{gm.vulnerability}</span>}
-                            </div>
-                          </div>
-                        ))
-                      ))}
-
-                    {geohazardFeedTab === "press" &&
-                      (geohazardOverview?.press_releases?.length ? (
-                        geohazardOverview.press_releases.map((pr) => (
-                          <div key={pr.id} className="eq-item-row">
-                            <span className="eq-mag-badge eq-mag--deep">Pers</span>
-                            <div className="eq-item-meta">
-                              <strong>{pr.title}</strong>
-                              <span>{pr.letter_number ? `${pr.letter_number} • ` : ""}{pr.date} • {pr.author}</span>
-                            </div>
-                          </div>
-                        ))
-                      ) : (
-                        <p className="panel-subtitle">Belum ada siaran pers khusus terbaru.</p>
-                      ))}
-                  </div>
-                </section>
+                {nationalPanel}
               </div>
             </div>
 
@@ -2233,10 +2744,12 @@ export function ObservatoryPages({
                       <WindCompassDial deg={viewWindDeg} />
                       <div>
                         <strong>
-                          Angin {viewSeismoState.seismograph.climatology?.wind_speed_label || "Tenang"} (±{viewSeismoState.seismograph.climatology?.wind_speed_kmh ?? 6.5} km/jam)
+                          Angin bertiup ke arah {viewWindLabel} ({Math.round(viewWindDeg)}°)
+                          {typeof clim?.wind_speed_kmh === "number" ? ` • ±${Math.round(clim.wind_speed_kmh)} km/jam` : ""}
                         </strong>
                         <div className="panel-subtitle">
-                          Mengarah {viewWindLabel} ({viewWindDeg}°) • {viewSeismoState.seismograph.climatology?.weather || "Cerah berawan"}
+                          {clim?.wind_source || (isSim ? "Data skenario simulasi (bukan laporan resmi)" : "Arah dari laporan PVMBG")}
+                          {clim?.wind_model_time ? ` • ${clim.wind_model_time}` : ""}
                         </div>
                       </div>
                     </div>
@@ -2248,14 +2761,23 @@ export function ObservatoryPages({
                           <td>{viewSeismoState.seismograph.climatology?.period_label || "Periode 6 jam terbaru"}</td>
                         </tr>
                         <tr>
+                          <th scope="row">Kalimat angin di laporan PVMBG</th>
+                          <td>{clim?.official_wind_text || "Tidak dicantumkan pada laporan ini."}</td>
+                        </tr>
+                        <tr>
+                          <th scope="row">Sumber data angin</th>
+                          <td>{clim?.wind_attribution || clim?.wind_source || (isSim ? "Skenario simulasi Magnovac" : "Laporan PVMBG")}</td>
+                        </tr>
+                        <tr>
                           <th scope="row">Suhu & kelembaban</th>
                           <td>
-                            {viewSeismoState.seismograph.climatology?.temp_c || "19.8-21.5°C"} • Kelembaban {viewSeismoState.seismograph.climatology?.humidity_pct || "94.5%"}
+                            {clim?.temp_c || "—"}
+                            {clim?.humidity_pct && clim.humidity_pct !== clim.temp_c ? ` • Kelembaban ${clim.humidity_pct}` : ""}
                           </td>
                         </tr>
                         <tr>
                           <th scope="row">Tekanan udara</th>
-                          <td>{viewSeismoState.seismograph.climatology?.pressure_mmhg || "873.5-917.6 mmHg"}</td>
+                          <td>{clim?.pressure_mmhg || "—"}</td>
                         </tr>
                         <tr>
                           <th scope="row">Dampak abu & agri</th>
@@ -2583,46 +3105,176 @@ export function ObservatoryPages({
               </form>
             </div>
           ) : (
-          <div className="admin-content-grid">
-            <section className="admin-card admin-kpi-card" aria-label="Ringkasan KPI Respons Magnovac">
+          <div className="wp-admin">
+            <aside className="wp-sidebar" aria-label="Menu dasbor petugas">
+              <div className="wp-sidebar-user">
+                <span className="officer-avatar" aria-hidden="true">
+                  {String(adminSession.username || "P").slice(0, 1).toUpperCase()}
+                </span>
+                <div>
+                  <strong>{adminSession.username}</strong>
+                  <span>{isNationalOfficer ? "Admin Pusat Nasional" : `Posko ${SCOPE_NAME[officerScope] || officerScope}`}</span>
+                </div>
+              </div>
+              <nav className="wp-nav">
+                {adminNavItems.map((item) => (
+                  <button
+                    key={item.id}
+                    type="button"
+                    className={`wp-nav-item ${adminSection === item.id ? "is-active" : ""}`}
+                    aria-current={adminSection === item.id ? "page" : undefined}
+                    onClick={() => goAdmin(item.id)}
+                  >
+                    <AdminNavIcon id={item.id} />
+                    <span className="wp-nav-label">{item.label}</span>
+                    {item.badge ? <span className={`wp-badge wp-badge--${item.tone || "warn"}`}>{item.badge}</span> : null}
+                  </button>
+                ))}
+              </nav>
+            </aside>
+
+            <div className="wp-main">
+              <div className="wp-page-head">
+                <div>
+                  <span className="wp-breadcrumb">Dasbor Petugas / {currentAdminNav.label}</span>
+                  <h1 className="wp-page-title">{currentAdminNav.label}</h1>
+                  <p className="wp-page-desc">{currentAdminNav.desc}</p>
+                </div>
+                {adminSection !== "alert" && (
+                  <button type="button" className="admin-btn is-active wp-cta" onClick={() => goAdmin("alert")}>
+                    + Smart Alert
+                  </button>
+                )}
+              </div>
+
+              <div key={adminSection} className="admin-content-grid wp-section-animate">
+                {adminSection === "ringkasan" && (
+                  <>
+            <section className="admin-card admin-wide-card wp-glance" aria-label="Sekilas">
               <div className="admin-card-header">
                 <div>
-                  <h2 className="admin-card-title">KPI Kesiapsiagaan & Respons Posko</h2>
+                  <h2 className="admin-card-title">Sekilas</h2>
                   <p className="admin-card-sub">
-                    Magnovac — Kenali Risikonya, Siapkan Responsnya • Sumber: MAGMA Indonesia, PVMBG
+                    {scopeLabel} • {data.current_state.volcano_name}: Level {activeMeta.roman} ({activeMeta.name}) • Mode{" "}
+                    {isSim ? "Simulasi (latihan)" : "Live MAGMA"} • {lastUpdatedText}
                   </p>
                 </div>
               </div>
-              <div className="admin-kpi-grid">
-                <div className="admin-kpi-box">
-                  <span className="admin-kpi-label">Rasio Konfirmasi Alert</span>
-                  <strong className="admin-kpi-val">{alertMetrics.overall_ack_ratio_pct}%</strong>
-                  <span className="admin-meta-note">{alertMetrics.total_acks} konfirmasi • rata-rata {alertMetrics.avg_response_sec} dtk</span>
-                </div>
-                <div className="admin-kpi-box">
-                  <span className="admin-kpi-label">Tugas Mitigasi Selesai</span>
-                  <strong className="admin-kpi-val">{taskSummary.selesai} / {taskSummary.total}</strong>
-                  <span className="admin-meta-note">{taskSummary.proses} proses • {taskSummary.belum} belum</span>
-                </div>
-                <div className="admin-kpi-box">
-                  <span className="admin-kpi-label">Peringatan Aktif</span>
-                  <strong className="admin-kpi-val">{alertMetrics.total_alerts}</strong>
-                  <span className="admin-meta-note">Terpantau di ringkasan warga</span>
-                </div>
-                <div className="admin-kpi-box">
-                  <span className="admin-kpi-label">Node Sirine Online</span>
-                  <strong className="admin-kpi-val">{onlineDevices} / {data.devices.length}</strong>
-                  <span className="admin-meta-note">Telemetry posko</span>
-                </div>
+              <div className="wp-glance-grid">
+                <button type="button" className="wp-glance-tile wp-glance-tile--danger" onClick={() => goAdmin("warga")}>
+                  <strong>{needHelpCount}</strong>
+                  <span>warga butuh bantuan</span>
+                </button>
+                <button type="button" className="wp-glance-tile" onClick={() => goAdmin("warga")}>
+                  <strong>{adminOverview?.ack_summary.aman ?? 0}</strong>
+                  <span>warga melapor aman</span>
+                </button>
+                <button type="button" className="wp-glance-tile" onClick={() => goAdmin("alert")}>
+                  <strong>{adminAlerts.reduce((n, al) => n + al.ack_count, 0)}</strong>
+                  <span>konfirmasi dari {adminAlerts.length} Smart Alert</span>
+                </button>
+                <button type="button" className="wp-glance-tile wp-glance-tile--warn" onClick={() => goAdmin("korban")}>
+                  <strong>{unverifiedCount}</strong>
+                  <span>laporan lapangan belum diverifikasi</span>
+                </button>
+                <button type="button" className="wp-glance-tile" onClick={() => goAdmin("tugas")}>
+                  <strong>
+                    {taskSummary.selesai}/{taskSummary.total}
+                  </strong>
+                  <span>tugas mitigasi selesai</span>
+                </button>
+                <button type="button" className="wp-glance-tile" onClick={() => goAdmin("perangkat")}>
+                  <strong>
+                    {onlineDevices}/{data.devices.length}
+                  </strong>
+                  <span>sirene dusun online</span>
+                </button>
               </div>
             </section>
 
+            <section className="admin-card wp-widget" aria-label="Perlu tindakan sekarang">
+              <div className="admin-card-header">
+                <h2 className="admin-card-title">Perlu Tindakan Sekarang</h2>
+                <button type="button" className="wp-link-btn" onClick={() => goAdmin("warga")}>
+                  Lihat semua →
+                </button>
+              </div>
+              {(adminOverview?.need_help.length ?? 0) === 0 ? (
+                <p className="admin-meta-note">Tidak ada warga yang meminta bantuan saat ini.</p>
+              ) : (
+                adminOverview?.need_help.slice(0, 5).map((r) => (
+                  <div key={r.id} className="admin-device-item need-help-item">
+                    <div>
+                      <strong>{r.recipient_name}</strong> — {r.area_label}
+                      <div className="admin-meta-note">
+                        {formatWib(r.acknowledged_at)}
+                        {typeof r.distance_to_volcano_km === "number" ? ` • ±${r.distance_to_volcano_km} km dari puncak` : ""}
+                        {r.notes ? ` • ${r.notes}` : ""}
+                      </div>
+                    </div>
+                  </div>
+                ))
+              )}
+            </section>
+
+            <section className="admin-card wp-widget" aria-label="Aktivitas terbaru">
+              <div className="admin-card-header">
+                <h2 className="admin-card-title">Aktivitas Terbaru</h2>
+                <button type="button" className="wp-link-btn" onClick={() => goAdmin("alert")}>
+                  Buat Smart Alert →
+                </button>
+              </div>
+              {adminAlerts.length === 0 ? (
+                <p className="admin-meta-note">Belum ada Smart Alert. Mulai dari menu Smart Alert.</p>
+              ) : (
+                <ul className="wp-activity-list">
+                  {adminAlerts.slice(0, 6).map((al) => (
+                    <li key={al.id}>
+                      <span className="wp-activity-time">{formatWib(al.issued_at)}</span>
+                      <span>
+                        <strong>{al.volcano_name}</strong> — {al.title}{" "}
+                        <em>
+                          ({al.ack_count} konfirmasi{al.ack_need_help ? `, ${al.ack_need_help} butuh bantuan` : ""})
+                        </em>
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </section>
+
+            {isNationalOfficer && (adminOverview?.elevated_volcanoes.length ?? 0) > 0 && (
+              <section className="admin-card admin-wide-card wp-widget" aria-label="Gunung di atas normal">
+                <div className="admin-card-header">
+                  <h2 className="admin-card-title">Gunung di Atas Normal ({adminOverview?.elevated_volcanoes.length})</h2>
+                  <button type="button" className="wp-link-btn" onClick={() => goAdmin("pemantauan")}>
+                    Pemantauan lengkap →
+                  </button>
+                </div>
+                <div className="wp-chip-row">
+                  {adminOverview?.elevated_volcanoes
+                    .slice()
+                    .sort((x, y) => y.level - x.level)
+                    .slice(0, 12)
+                    .map((v) => (
+                      <span key={v.normalized} className="wp-level-chip" style={{ borderColor: (LEVEL_META[v.level] || LEVEL_META[1]).accentHex }}>
+                        <LevelShapeIcon level={v.level} size={12} /> {v.name} · {(LEVEL_META[v.level] || LEVEL_META[1]).name}
+                      </span>
+                    ))}
+                </div>
+              </section>
+            )}
+                  </>
+                )}
+                {adminSection === "alert" && (
+                  <>
             <section className="admin-card admin-wide-card" aria-label="Pembuat Smart Alert dan Konfirmasi Warga">
               <div className="admin-card-header">
                 <div>
-                  <h2 className="admin-card-title">Smart Alert & Pemantauan Konfirmasi Warga</h2>
+                  <h2 className="admin-card-title">Kirim Peringatan Baru</h2>
                   <p className="admin-card-sub">
-                    Kirim arahan berbasis rekomendasi PVMBG ke sektor terdampak dan pantau bukti penerimaan warga.
+                    Warga yang lokasinya berada di dalam radius akan langsung melihat peringatan layar penuh (plus bunyi,
+                    getar, dan notifikasi HP bila diizinkan). Mode Simulasi otomatis ditandai LATIHAN agar tidak dikira kejadian nyata.
                   </p>
                 </div>
                 {notices.length > 0 && (
@@ -2631,8 +3283,12 @@ export function ObservatoryPages({
                     className="admin-btn"
                     onClick={() => {
                       const top = notices[0];
+                      const match = VOLCANO_CATALOG.find(
+                        (v) => normalizeVolcanoKey(v.name) === normalizeVolcanoKey(top.volcano_name)
+                      );
+                      if (match) setNewAlertVolcanoId(match.id);
                       setNewAlertTitle(`${top.kind} ${top.volcano_name}: ${top.status_or_code}`);
-                      setNewAlertArea(`Wilayah sekitar ${top.volcano_name}`);
+                      setNewAlertArea("");
                       setNewAlertRec(top.official_recommendation || top.summary);
                     }}
                   >
@@ -2640,14 +3296,39 @@ export function ObservatoryPages({
                   </button>
                 )}
               </div>
-              <form className="admin-add-post-form" onSubmit={(e) => void handleCreateAlertSubmit(e)}>
+              <form className="alert-compose-form" onSubmit={(e) => void handleCreateAlertSubmit(e)}>
+                <select
+                  aria-label="Gunung api sumber peringatan"
+                  className="admin-select"
+                  value={effectiveAlertVolcanoId}
+                  onChange={(e) => setNewAlertVolcanoId(e.target.value)}
+                >
+                  {alertVolcanoOptions.map((v) => {
+                    const lv = getLiveLevel(v);
+                    return (
+                      <option key={v.id} value={v.id}>
+                        {v.name} ({MAGMA_CODE_BY_ID[v.id] || "-"}) • Level {LEVEL_META[lv]?.roman || lv}
+                      </option>
+                    );
+                  })}
+                </select>
+                <input
+                  type="number"
+                  min={1}
+                  max={100}
+                  aria-label="Radius sasaran peringatan dalam kilometer"
+                  className="admin-input"
+                  value={newAlertRadius}
+                  onChange={(e) => setNewAlertRadius(e.target.value)}
+                  placeholder={`Radius sasaran (km) — bawaan ${alertDefaultRadius} km`}
+                />
                 <input
                   type="text"
                   aria-label="Judul Smart Alert"
-                  className="admin-input"
+                  className="admin-input alert-compose-title"
                   value={newAlertTitle}
                   onChange={(e) => setNewAlertTitle(e.target.value)}
-                  placeholder={`Judul alert ${viewVolcanoName} (mis. Siaga Hujan Abu Sektor Selatan)`}
+                  placeholder={`Judul alert ${alertTargetVolcano.name} (mis. Siaga Hujan Abu Sektor Selatan)`}
                 />
                 <input
                   type="text"
@@ -2655,15 +3336,15 @@ export function ObservatoryPages({
                   className="admin-input"
                   value={newAlertArea}
                   onChange={(e) => setNewAlertArea(e.target.value)}
-                  placeholder="Wilayah target"
+                  placeholder={`Nama wilayah (bawaan: radius ${Number(newAlertRadius) || alertDefaultRadius} km dari puncak)`}
                 />
-                <input
-                  type="text"
+                <textarea
                   aria-label="Rekomendasi resmi PVMBG"
-                  className="admin-input"
+                  className="admin-input alert-compose-rec"
+                  rows={3}
                   value={newAlertRec}
                   onChange={(e) => setNewAlertRec(e.target.value)}
-                  placeholder="Rekomendasi resmi PVMBG (opsional)"
+                  placeholder={alertTargetOfficialRec ? "Rekomendasi resmi PVMBG (otomatis terisi dari laporan terbaru)" : "Tempel rekomendasi resmi PVMBG (belum termuat otomatis)"}
                 />
                 <input
                   type="number"
@@ -2671,27 +3352,259 @@ export function ObservatoryPages({
                   className="admin-input"
                   value={newAlertRecipients}
                   onChange={(e) => setNewAlertRecipients(e.target.value)}
-                  placeholder="Target warga"
+                  placeholder="Perkiraan jumlah warga sasaran (opsional)"
                 />
                 <button type="submit" className="admin-btn is-active" disabled={creatingAlert}>
                   {creatingAlert ? "Mengirim..." : "Kirim Smart Alert"}
                 </button>
               </form>
               <div className="admin-alerts-list">
-                {alerts.slice(0, 4).map((al) => (
+                {adminAlerts.length === 0 && (
+                  <p className="admin-meta-note">Belum ada Smart Alert dalam cakupan wilayah Anda.</p>
+                )}
+                {adminAlerts.slice(0, 8).map((al) => (
                   <div key={al.id} className="admin-device-item">
                     <div>
-                      <strong>{al.title}</strong>
+                      <strong>
+                        <span className="alert-source-chip">{al.source_type === "VEN" ? "Letusan (VEN) otomatis" : al.source_type === "MANUAL_ADMIN" ? "Manual petugas" : al.source_type === "STATUS_CHANGE" ? "Perubahan status" : al.source_type}
+                        {al.mode === "SIMULATION" ? " • Latihan" : ""}</span>{" "}
+                        {al.title}
+                      </strong>
                       <div className="admin-meta-note">
-                        {al.volcano_name} (Lv {al.level}) • {al.target_area} • Terkonfirmasi {al.ack_count}/{al.target_recipients} ({al.ack_ratio_pct}%)
+                        {al.volcano_name} (Level {LEVEL_META[al.level]?.roman || al.level}) • {al.target_area}
+                        {typeof al.target_radius_km === "number" ? ` • radius ${Math.round(al.target_radius_km)} km` : ""} • {formatWib(al.issued_at)}
+                      </div>
+                      <div className="admin-meta-note">
+                        Aman {al.ack_safe ?? 0} • Menuju pos {al.ack_evacuating ?? 0} • <strong style={{ color: "#FCA5A5" }}>Butuh bantuan {al.ack_need_help ?? 0}</strong>
                       </div>
                     </div>
-                    <span className="ack-ratio-pill">{al.ack_ratio_pct}%</span>
+                    <span className="ack-ratio-pill">
+                      {al.target_recipients > 0 ? `${al.ack_ratio_pct}%` : `${al.ack_count} konfirmasi`}
+                    </span>
                   </div>
                 ))}
               </div>
             </section>
 
+                  </>
+                )}
+                {adminSection === "warga" && (
+                  <>
+            <section className="admin-card admin-wide-card" aria-label="Kondisi dan lokasi warga yang sudah konfirmasi">
+              <div className="admin-card-header">
+                <div>
+                  <h2 className="admin-card-title">Kondisi & Lokasi Warga</h2>
+                  <p className="admin-card-sub">
+                    Rekap konfirmasi warga dari Smart Alert dalam cakupan Anda. Titik lokasi dibulatkan ±100 m.
+                    Sumber: tombol konfirmasi warga di aplikasi Magnovac.
+                  </p>
+                </div>
+                <span className="admin-badge-pill">{scopeLabel}</span>
+              </div>
+              <div className="admin-kpi-grid">
+                <div className="admin-kpi-box">
+                  <span className="admin-kpi-label">Total konfirmasi</span>
+                  <strong className="admin-kpi-val">{adminOverview?.ack_summary.total ?? 0}</strong>
+                </div>
+                <div className="admin-kpi-box">
+                  <span className="admin-kpi-label">Aman</span>
+                  <strong className="admin-kpi-val" style={{ color: "#86EFAC" }}>{adminOverview?.ack_summary.aman ?? 0}</strong>
+                </div>
+                <div className="admin-kpi-box">
+                  <span className="admin-kpi-label">Menuju pos evakuasi</span>
+                  <strong className="admin-kpi-val" style={{ color: "#FDBA74" }}>{adminOverview?.ack_summary.siaga_evakuasi ?? 0}</strong>
+                </div>
+                <div className="admin-kpi-box">
+                  <span className="admin-kpi-label">Butuh bantuan</span>
+                  <strong className="admin-kpi-val" style={{ color: "#FCA5A5" }}>{adminOverview?.ack_summary.butuh_bantuan ?? 0}</strong>
+                </div>
+              </div>
+
+              {citizenPins.length > 0 ? (
+                <div className="admin-citizen-map">
+                  <OsmImpactRadarMap
+                    userCoords={userCoords}
+                    volcanoes={displayedVolcanoes.length > 0 ? displayedVolcanoes : [geoInfo.closestFallback]}
+                    selectedId={selectedEval.volcano.id}
+                    merapiLevel={data.current_state.confirmed_level}
+                    windDeg={viewWindDeg}
+                    onSelectVolcano={setSelectedVolcanoId}
+                    heightPx={320}
+                    citizenPins={citizenPins}
+                    hideUserPin
+                  />
+                </div>
+              ) : (
+                <p className="admin-meta-note">Belum ada konfirmasi warga yang menyertakan lokasi.</p>
+              )}
+
+              {(adminOverview?.need_help.length ?? 0) > 0 && (
+                <div className="need-help-list">
+                  <h3 className="admin-label">Prioritas: warga butuh bantuan ({adminOverview?.need_help.length})</h3>
+                  {adminOverview?.need_help.slice(0, 12).map((r) => (
+                    <div key={r.id} className="admin-device-item need-help-item">
+                      <div>
+                        <strong>{r.recipient_name}</strong> — {r.area_label}
+                        <div className="admin-meta-note">
+                          {r.volcano_name || r.volcano_code} • {formatWib(r.acknowledged_at)}
+                          {typeof r.distance_to_volcano_km === "number" ? ` • ±${r.distance_to_volcano_km} km dari puncak` : ""}
+                          {typeof r.lat === "number" && typeof r.lon === "number" ? ` • ${r.lat.toFixed(3)}, ${r.lon.toFixed(3)}` : ""}
+                        </div>
+                        {r.notes && <div className="admin-meta-note">Catatan: {r.notes}</div>}
+                      </div>
+                      <span className="task-status-badge task-status-badge--belum">Butuh bantuan</span>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              {(adminOverview?.recent_acks.length ?? 0) > 0 && (
+                <div className="data-table-wrap">
+                  <table className="data-table">
+                    <thead>
+                      <tr>
+                        <th scope="col">Warga</th>
+                        <th scope="col">Wilayah</th>
+                        <th scope="col">Kondisi</th>
+                        <th scope="col">Jarak ke puncak</th>
+                        <th scope="col">Waktu</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {adminOverview?.recent_acks.slice(0, 15).map((r) => (
+                        <tr key={r.id}>
+                          <td data-label="Warga">{r.recipient_name}</td>
+                          <td data-label="Wilayah">{r.area_label} ({r.volcano_code})</td>
+                          <td data-label="Kondisi">{ACK_STATUS_LABEL[r.condition_status] || r.condition_status}</td>
+                          <td data-label="Jarak ke puncak">
+                            {typeof r.distance_to_volcano_km === "number" ? `±${r.distance_to_volcano_km} km` : "—"}
+                          </td>
+                          <td data-label="Waktu">{formatWib(r.acknowledged_at)}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </section>
+
+                  </>
+                )}
+                {adminSection === "korban" && (
+                  <>
+            <section className="admin-card admin-wide-card" aria-label="Laporan korban dan pengungsi">
+              <div className="admin-card-header">
+                <div>
+                  <h2 className="admin-card-title">Laporan Korban, Pengungsi & Warga Selamat</h2>
+                  <p className="admin-card-sub">
+                    Diisi petugas dari laporan lapangan (BPBD, posko, kepala dusun). Angka hanya dihitung resmi setelah
+                    diverifikasi. MAGMA/PVMBG tidak menerbitkan data korban.
+                  </p>
+                </div>
+              </div>
+              <div className="admin-kpi-grid">
+                <div className="admin-kpi-box">
+                  <span className="admin-kpi-label">Meninggal (terverifikasi)</span>
+                  <strong className="admin-kpi-val">{incidentTotalsVerified.deaths}</strong>
+                  <span className="admin-meta-note">Semua laporan: {incidentTotalsAll.deaths}</span>
+                </div>
+                <div className="admin-kpi-box">
+                  <span className="admin-kpi-label">Hilang</span>
+                  <strong className="admin-kpi-val">{incidentTotalsVerified.missing}</strong>
+                  <span className="admin-meta-note">Semua laporan: {incidentTotalsAll.missing}</span>
+                </div>
+                <div className="admin-kpi-box">
+                  <span className="admin-kpi-label">Luka-luka</span>
+                  <strong className="admin-kpi-val">{incidentTotalsVerified.injured}</strong>
+                  <span className="admin-meta-note">Semua laporan: {incidentTotalsAll.injured}</span>
+                </div>
+                <div className="admin-kpi-box">
+                  <span className="admin-kpi-label">Mengungsi / selamat</span>
+                  <strong className="admin-kpi-val">
+                    {incidentTotalsVerified.evacuated} / {incidentTotalsVerified.safe_count}
+                  </strong>
+                  <span className="admin-meta-note">
+                    Semua laporan: {incidentTotalsAll.evacuated} / {incidentTotalsAll.safe_count}
+                  </span>
+                </div>
+              </div>
+
+              <form className="admin-add-post-form incident-form" onSubmit={(e) => void handleCreateIncidentSubmit(e)}>
+                <select
+                  aria-label="Gunung api terkait laporan"
+                  className="admin-select"
+                  value={effectiveIncCode}
+                  onChange={(e) => setIncVolcanoCode(e.target.value)}
+                >
+                  {incidentCodeOptions.map((v) => (
+                    <option key={v.id} value={MAGMA_CODE_BY_ID[v.id]}>
+                      {v.name} ({MAGMA_CODE_BY_ID[v.id]})
+                    </option>
+                  ))}
+                </select>
+                <input type="text" className="admin-input" aria-label="Dusun atau desa" value={incArea} onChange={(e) => setIncArea(e.target.value)} placeholder="Dusun / desa (mis. Dsn. Kalitengah Lor)" />
+                <label className="incident-num"><span>Meninggal</span><input type="number" min={0} className="admin-input" value={incDeaths} onChange={(e) => setIncDeaths(e.target.value)} /></label>
+                <label className="incident-num"><span>Hilang</span><input type="number" min={0} className="admin-input" value={incMissing} onChange={(e) => setIncMissing(e.target.value)} /></label>
+                <label className="incident-num"><span>Luka</span><input type="number" min={0} className="admin-input" value={incInjured} onChange={(e) => setIncInjured(e.target.value)} /></label>
+                <label className="incident-num"><span>Mengungsi</span><input type="number" min={0} className="admin-input" value={incEvacuated} onChange={(e) => setIncEvacuated(e.target.value)} /></label>
+                <label className="incident-num"><span>Selamat / aman</span><input type="number" min={0} className="admin-input" value={incSafe} onChange={(e) => setIncSafe(e.target.value)} /></label>
+                <input type="text" className="admin-input" aria-label="Lokasi pengungsian" value={incShelter} onChange={(e) => setIncShelter(e.target.value)} placeholder="Lokasi pengungsian (opsional)" />
+                <input type="text" className="admin-input" aria-label="Sumber laporan" value={incSource} onChange={(e) => setIncSource(e.target.value)} placeholder="Sumber laporan (wajib), mis. Pusdalops BPBD Sleman" />
+                <input type="text" className="admin-input" aria-label="Catatan laporan" value={incNotes} onChange={(e) => setIncNotes(e.target.value)} placeholder="Catatan (opsional)" />
+                <button type="submit" className="admin-btn is-active" disabled={savingIncident}>
+                  {savingIncident ? "Menyimpan..." : "Simpan Laporan Lapangan"}
+                </button>
+              </form>
+
+              <div className="admin-alerts-list">
+                {incidentReports.length === 0 && (
+                  <p className="admin-meta-note">Belum ada laporan lapangan dalam cakupan Anda.</p>
+                )}
+                {incidentReports.slice(0, 12).map((r) => (
+                  <div key={r.id} className="admin-device-item">
+                    <div>
+                      <strong>{r.area_label} ({r.volcano_code})</strong>
+                      <div className="admin-meta-note">
+                        Meninggal {r.deaths} • Hilang {r.missing} • Luka {r.injured} • Mengungsi {r.evacuated} • Selamat {r.safe_count}
+                        {r.shelter_name ? ` • Pengungsian: ${r.shelter_name}` : ""}
+                      </div>
+                      <div className="admin-meta-note">
+                        Sumber: {r.source_note} • Dilaporkan {r.reported_by} • {formatWib(r.updated_at)}
+                      </div>
+                      {r.notes && <div className="admin-meta-note">Catatan: {r.notes}</div>}
+                    </div>
+                    <div className="incident-actions">
+                      <button
+                        type="button"
+                        className={`task-status-badge task-status-badge-btn ${r.verification === "TERVERIFIKASI" ? "task-status-badge--selesai" : "task-status-badge--proses"}`}
+                        onClick={() =>
+                          void onUpdateIncidentVerification(
+                            r.id,
+                            r.verification === "TERVERIFIKASI" ? "BELUM_TERVERIFIKASI" : "TERVERIFIKASI"
+                          )
+                        }
+                        disabled={!isNationalOfficer}
+                        title={
+                          isNationalOfficer
+                            ? "Ketuk untuk mengubah status verifikasi"
+                            : "Verifikasi ditetapkan oleh Admin Pusat Nasional"
+                        }
+                      >
+                        {r.verification === "TERVERIFIKASI" ? "✓ Terverifikasi" : "Belum terverifikasi"}
+                      </button>
+                      <button type="button" className="admin-btn admin-btn--danger" onClick={() => void onDeleteIncidentReport(r.id)}>
+                        Hapus
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </section>
+
+                  </>
+                )}
+                {adminSection === "tugas" && (
+                  <>
             <section className="admin-card admin-wide-card" aria-label="Pelacak Tugas Mitigasi Posko">
               <div className="admin-card-header">
                 <div>
@@ -2776,179 +3689,46 @@ export function ObservatoryPages({
               </div>
             </section>
             {/* Panel 1 Admin: Sumber Data & Engine Simulasi Anti-Flapping */}
-            <section className="admin-card" aria-label="Kendali sumber data dan mesin replay">
-              <div className="admin-card-header">
-                <div>
-                  <h2 className="admin-card-title">Sumber Data & Replay Simulasi</h2>
-                  <p className="admin-card-sub">
-                    Status saat ini: <strong>{data.current_state.volcano_name} — {activeMeta.name} (Level {activeMeta.roman})</strong> • {lastUpdatedText}
-                  </p>
-                </div>
-                <span className={`mode-status-pill ${isSim ? "mode-status-pill--sim" : "mode-status-pill--live"}`}>
-                  <span className="mode-pill-dot" aria-hidden="true" />
-                  <span>{isSim ? "SIMULATION" : "LIVE PVMBG"}</span>
-                </span>
-              </div>
-
-              <div className="admin-btn-row" role="group" aria-label="Pilih sumber data">
-                <button
-                  type="button"
-                  className={`admin-btn ${isSim ? "is-active" : ""}`}
-                  onClick={() => onModeChange("SIMULATION")}
-                >
-                  Simulasi
-                </button>
-                <button
-                  type="button"
-                  className={`admin-btn ${!isSim ? "is-active" : ""}`}
-                  onClick={() => onModeChange("LIVE")}
-                >
-                  Live PVMBG
-                </button>
-              </div>
-
-              {isSim ? (
-                <div className="admin-replay-box">
-                  <label htmlFor="admin-scenario-select" className="admin-label">
-                    Skenario Uji Coba
-                  </label>
-                  <select
-                    id="admin-scenario-select"
-                    className="admin-select"
-                    value={data.replay.scenario_id}
-                    onChange={(e) => void onReplayControl("load", e.target.value)}
-                  >
-                    {scenarios.map((sc) => (
-                      <option key={sc.scenario_id} value={sc.scenario_id}>
-                        {sc.title}
-                      </option>
-                    ))}
-                  </select>
-
-                  <div className="admin-btn-row">
-                    <button
-                      type="button"
-                      className="admin-btn is-active"
-                      onClick={() => void onReplayControl(data.replay.playing ? "pause" : "play")}
-                    >
-                      {data.replay.playing ? "Jeda skenario" : "Putar skenario"}
-                    </button>
-                    <button type="button" className="admin-btn" onClick={() => void onReplayControl("step")}>
-                      Langkah berikutnya
-                    </button>
-                    <button type="button" className="admin-btn" onClick={() => void onReplayControl("reset")}>
-                      Ulang dari awal
-                    </button>
+                  </>
+                )}
+                {adminSection === "pemantauan" && (
+                  <>
+            {isNationalOfficer && (adminOverview?.elevated_volcanoes.length ?? 0) > 0 && (
+              <section className="admin-card admin-wide-card" aria-label="Gunung api berstatus di atas normal">
+                <div className="admin-card-header">
+                  <div>
+                    <h2 className="admin-card-title">Gunung Api di Atas Normal ({adminOverview?.elevated_volcanoes.length})</h2>
+                    <p className="admin-card-sub">
+                      Rekap status resmi seluruh Indonesia dari MAGMA <code>/api/v2/volcano/list/status-date</code>.
+                    </p>
                   </div>
-
-                  <p className="admin-meta-note">
-                    Progres: Langkah {data.replay.current_step} / {data.replay.total_steps} — {data.replay.current_step_label}
-                  </p>
                 </div>
-              ) : (
-                <div className="admin-replay-box">
-                  <p className="admin-meta-note">
-                    {data.current_state.is_stale
-                      ? `Peringatan: Data terakhir diperbarui ${data.current_state.stale_minutes} menit lalu. Sistem menahan alarm palsu.`
-                      : "Terhubung ke portal laporan PVMBG (MAGMA Indonesia)."}
-                  </p>
-                  <button
-                    type="button"
-                    className="admin-btn is-active"
-                    onClick={() => void onManualLivePoll()}
-                  >
-                    Periksa laporan terbaru sekarang
-                  </button>
+                <div className="elevated-volcano-grid">
+                  {adminOverview?.elevated_volcanoes
+                    .slice()
+                    .sort((a, b) => b.level - a.level)
+                    .map((v) => {
+                      const m = LEVEL_META[v.level] || LEVEL_META[1];
+                      return (
+                        <div key={v.normalized} className="elevated-volcano-chip" style={{ borderColor: m.accentHex }}>
+                          <LevelShapeIcon level={v.level} size={14} />
+                          <strong>{v.name}</strong>
+                          <span style={{ color: m.accentHex }}>Level {m.roman} ({m.name})</span>
+                          {v.date && <span className="admin-meta-note">sejak {v.date}</span>}
+                        </div>
+                      );
+                    })}
                 </div>
-              )}
-            </section>
+                <p className="magma-attrib-note">Sumber: MAGMA Indonesia, PVMBG</p>
+              </section>
+            )}
 
-            {/* Panel 2 Admin: Jaringan Node ESP32 IoT, Tambah Perangkat, & Uji Sirine */}
-            <section className="admin-card" aria-label="Node IoT Dusun dan Uji Notifikasi MQTT">
-              <div className="admin-card-header">
-                <div>
-                  <h2 className="admin-card-title">Node Sirene IoT Dusun (MQTT)</h2>
-                  <p className="admin-card-sub">
-                    <strong>{onlineDevices} dari {data.devices.length} perangkat dusun aktif</strong> • Broker MQTT:{" "}
-                    {data.mqtt_connected ? "Terhubung (QoS 1 + LWT)" : "Offline / Cadangan Lokal"}
-                  </p>
-                </div>
-                <button type="button" className="admin-btn is-active" onClick={handleTriggerIot}>
-                  Uji notifikasi
-                </button>
-              </div>
+            <div className="admin-wide-card admin-national-wrap">{nationalPanel}</div>
 
-              <form className="admin-add-device-form" onSubmit={(e) => void handleSubmitAddDevice(e)} aria-label="Form tambah perangkat dusun">
-                <input
-                  type="text"
-                  aria-label="ID perangkat dusun baru"
-                  className="admin-input"
-                  value={newDeviceId}
-                  onChange={(e) => setNewDeviceId(e.target.value)}
-                  placeholder="ID perangkat (mis. esp32-kemalang-01)"
-                />
-                <input
-                  type="text"
-                  aria-label="Lokasi dusun perangkat"
-                  className="admin-input"
-                  value={newDeviceLocation}
-                  onChange={(e) => setNewDeviceLocation(e.target.value)}
-                  placeholder="Lokasi dusun (mis. Tegalmulyo, Klaten)"
-                />
-                <select
-                  aria-label="Status awal perangkat"
-                  className="admin-select"
-                  value={newDeviceStatus}
-                  onChange={(e) => setNewDeviceStatus(e.target.value as "ONLINE" | "OFFLINE")}
-                >
-                  <option value="ONLINE">ONLINE</option>
-                  <option value="OFFLINE">OFFLINE</option>
-                </select>
-                <button type="submit" className="admin-btn is-active" disabled={addingDevice}>
-                  {addingDevice ? "Menyimpan..." : "+ Tambah perangkat"}
-                </button>
-              </form>
-
-              <div className="admin-device-list">
-                {data.devices.map((d) => (
-                  <div key={d.device_id} className="admin-device-item">
-                    <div>
-                      <strong>{d.device_id}</strong>
-                      <div className="admin-meta-note">{d.location_label}</div>
-                    </div>
-                    <div className="admin-row-actions">
-                      <span className={`device-badge ${d.status === "ONLINE" ? "is-online" : ""}`}>
-                        {d.status}
-                      </span>
-                      <button
-                        type="button"
-                        className="admin-del-btn"
-                        onClick={() => void onDeleteDevice(d.device_id)}
-                        aria-label={`Hapus perangkat ${d.device_id}`}
-                      >
-                        Hapus
-                      </button>
-                    </div>
-                  </div>
-                ))}
-              </div>
-
-              <h3 className="admin-label" style={{ marginTop: "12px" }}>
-                Log Event Rule Engine Terbaru
-              </h3>
-              <div className="admin-event-list">
-                {data.events.slice(0, 3).map((ev) => (
-                  <div key={ev.event_id} className="admin-event-row">
-                    <span>
-                      [{ev.mode}] Level {ev.level} — {ev.pattern}
-                    </span>
-                    <span className="admin-meta-note">{ev.urgency}</span>
-                  </div>
-                ))}
-              </div>
-            </section>
-
-            {/* Panel 3 Admin: Kelola Pos Evakuasi & Titik Kumpul */}
+                  </>
+                )}
+                {adminSection === "evakuasi" && (
+                  <>
             <section className="admin-card admin-posts-card" aria-label="Kelola Pos Evakuasi dan Titik Kumpul">
               <div className="admin-card-header">
                 <div>
@@ -3091,6 +3871,315 @@ export function ObservatoryPages({
                 ))}
               </div>
             </section>
+                  </>
+                )}
+                {adminSection === "perangkat" && (
+                  <>
+            <section className="admin-card" aria-label="Node IoT Dusun dan Uji Notifikasi MQTT">
+              <div className="admin-card-header">
+                <div>
+                  <h2 className="admin-card-title">Node Sirene IoT Dusun (MQTT)</h2>
+                  <p className="admin-card-sub">
+                    <strong>{onlineDevices} dari {data.devices.length} perangkat dusun aktif</strong> • Broker MQTT:{" "}
+                    {data.mqtt_connected ? "Terhubung (QoS 1 + LWT)" : "Offline / Cadangan Lokal"}
+                  </p>
+                </div>
+                <button type="button" className="admin-btn is-active" onClick={handleTriggerIot}>
+                  Uji notifikasi
+                </button>
+              </div>
+
+              <form className="admin-add-device-form" onSubmit={(e) => void handleSubmitAddDevice(e)} aria-label="Form tambah perangkat dusun">
+                <input
+                  type="text"
+                  aria-label="ID perangkat dusun baru"
+                  className="admin-input"
+                  value={newDeviceId}
+                  onChange={(e) => setNewDeviceId(e.target.value)}
+                  placeholder="ID perangkat (mis. esp32-kemalang-01)"
+                />
+                <input
+                  type="text"
+                  aria-label="Lokasi dusun perangkat"
+                  className="admin-input"
+                  value={newDeviceLocation}
+                  onChange={(e) => setNewDeviceLocation(e.target.value)}
+                  placeholder="Lokasi dusun (mis. Tegalmulyo, Klaten)"
+                />
+                <select
+                  aria-label="Status awal perangkat"
+                  className="admin-select"
+                  value={newDeviceStatus}
+                  onChange={(e) => setNewDeviceStatus(e.target.value as "ONLINE" | "OFFLINE")}
+                >
+                  <option value="ONLINE">ONLINE</option>
+                  <option value="OFFLINE">OFFLINE</option>
+                </select>
+                <button type="submit" className="admin-btn is-active" disabled={addingDevice}>
+                  {addingDevice ? "Menyimpan..." : "+ Tambah perangkat"}
+                </button>
+              </form>
+
+              <div className="admin-device-list">
+                {data.devices.map((d) => (
+                  <div key={d.device_id} className="admin-device-item">
+                    <div>
+                      <strong>{d.device_id}</strong>
+                      <div className="admin-meta-note">{d.location_label}</div>
+                    </div>
+                    <div className="admin-row-actions">
+                      <span className={`device-badge ${d.status === "ONLINE" ? "is-online" : ""}`}>
+                        {d.status}
+                      </span>
+                      <button
+                        type="button"
+                        className="admin-del-btn"
+                        onClick={() => void onDeleteDevice(d.device_id)}
+                        aria-label={`Hapus perangkat ${d.device_id}`}
+                      >
+                        Hapus
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+
+              <h3 className="admin-label" style={{ marginTop: "12px" }}>
+                Log Event Rule Engine Terbaru
+              </h3>
+              <div className="admin-event-list">
+                {data.events.slice(0, 3).map((ev) => (
+                  <div key={ev.event_id} className="admin-event-row">
+                    <span>
+                      [{ev.mode}] Level {ev.level} — {ev.pattern}
+                    </span>
+                    <span className="admin-meta-note">{ev.urgency}</span>
+                  </div>
+                ))}
+              </div>
+            </section>
+
+            {/* Panel 3 Admin: Kelola Pos Evakuasi & Titik Kumpul */}
+                  </>
+                )}
+                {adminSection === "petugas" && isNationalOfficer && (
+                  <>
+            <section className="admin-card admin-wide-card" aria-label="Kelola akun petugas">
+              <div className="admin-card-header">
+                <div>
+                  <h2 className="admin-card-title">Tambah Petugas</h2>
+                  <p className="admin-card-sub">
+                    Petugas wilayah hanya melihat dan mengurus gunung sesuai cakupannya. Sandi hanya disimpan dalam bentuk
+                    hash PBKDF2 sehingga tidak bisa dilihat lagi — berikan langsung ke petugas yang bersangkutan.
+                  </p>
+                </div>
+              </div>
+              <form className="officer-form" onSubmit={(e) => void handleCreateOfficerSubmit(e)}>
+                <label className="officer-field">
+                  <span>Nama tampilan</span>
+                  <input className="admin-input" value={offName} onChange={(e) => setOffName(e.target.value)} placeholder="mis. Posko Kemalang — Pak Budi" maxLength={80} />
+                </label>
+                <label className="officer-field">
+                  <span>Username</span>
+                  <input className="admin-input" value={offUser} onChange={(e) => setOffUser(e.target.value.toLowerCase())} placeholder="mis. posko-kemalang" autoComplete="off" maxLength={40} />
+                </label>
+                <label className="officer-field">
+                  <span>Cakupan wilayah</span>
+                  <select className="admin-select" value={offScope} onChange={(e) => setOffScope(e.target.value)}>
+                    {SCOPE_LABELS.map(([code, name]) => (
+                      <option key={code} value={code}>
+                        {code === "NASIONAL" ? name : `${name} (${code})`}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label className="officer-field">
+                  <span>Kata sandi awal</span>
+                  <div className="officer-pass-row">
+                    <input className="admin-input" value={offPass} onChange={(e) => setOffPass(e.target.value)} placeholder="minimal 8 karakter" autoComplete="new-password" />
+                    <button type="button" className="admin-btn" onClick={generatePassword}>
+                      Buat sandi acak
+                    </button>
+                  </div>
+                </label>
+                <button type="submit" className="admin-btn is-active officer-submit" disabled={savingOfficer}>
+                  {savingOfficer ? "Menyimpan..." : "+ Tambah Petugas"}
+                </button>
+              </form>
+            </section>
+
+            <section className="admin-card admin-wide-card" aria-label="Daftar akun petugas">
+              <div className="admin-card-header">
+                <h2 className="admin-card-title">Semua Petugas ({officers.length})</h2>
+              </div>
+              <div className="officer-list">
+                {officers.map((o) => (
+                  <div key={`${o.source}-${o.username}`} className={`officer-row ${o.active ? "" : "is-inactive"}`}>
+                    <span className="officer-avatar" aria-hidden="true">
+                      {(o.display_name || o.username).slice(0, 1).toUpperCase()}
+                    </span>
+                    <div className="officer-info">
+                      <strong>{o.display_name || o.username}</strong>
+                      <span className="admin-meta-note">
+                        @{o.username} • {o.scope === "NASIONAL" ? "Admin Pusat Nasional" : `Posko ${SCOPE_NAME[o.scope] || o.scope} (${o.scope})`} •{" "}
+                        {o.source === "ENV" ? "dari berkas .env" : `dibuat ${o.created_at ? formatWib(o.created_at) : ""}`}
+                        {o.active ? "" : " • NONAKTIF"}
+                      </span>
+                      {resetFor === o.username && (
+                        <div className="officer-pass-row" style={{ marginTop: "6px" }}>
+                          <input className="admin-input" value={resetPass} onChange={(e) => setResetPass(e.target.value)} placeholder="Sandi baru (min. 8)" autoComplete="new-password" />
+                          <button
+                            type="button"
+                            className="admin-btn is-active"
+                            onClick={async () => {
+                              if (resetPass.length < 8) {
+                                onNotify("Sandi baru minimal 8 karakter.");
+                                return;
+                              }
+                              if (await onUpdateOfficer(o.username, { password: resetPass })) {
+                                setResetFor(null);
+                                setResetPass("");
+                              }
+                            }}
+                          >
+                            Simpan
+                          </button>
+                          <button type="button" className="admin-btn" onClick={() => setResetFor(null)}>
+                            Batal
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                    {o.source === "DASBOR" ? (
+                      <div className="officer-actions">
+                        <button type="button" className="admin-btn" onClick={() => void onUpdateOfficer(o.username, { active: !o.active })}>
+                          {o.active ? "Nonaktifkan" : "Aktifkan"}
+                        </button>
+                        <button type="button" className="admin-btn" onClick={() => { setResetFor(o.username); setResetPass(""); }}>
+                          Ganti sandi
+                        </button>
+                        {confirmDeleteOfficer === o.username ? (
+                          <button
+                            type="button"
+                            className="admin-btn admin-btn--danger"
+                            onClick={() => {
+                              setConfirmDeleteOfficer(null);
+                              void onDeleteOfficer(o.username);
+                            }}
+                          >
+                            Yakin hapus?
+                          </button>
+                        ) : (
+                          <button type="button" className="admin-btn admin-btn--danger" onClick={() => setConfirmDeleteOfficer(o.username)}>
+                            Hapus
+                          </button>
+                        )}
+                      </div>
+                    ) : (
+                      <span className="officer-env-tag" title="Akun dari berkas .env hanya bisa diubah lewat berkas tersebut">
+                        Terkunci (.env)
+                      </span>
+                    )}
+                  </div>
+                ))}
+              </div>
+            </section>
+                  </>
+                )}
+                {adminSection === "data" && (
+                  <>
+            <section className="admin-card" aria-label="Kendali sumber data dan mesin replay">
+              <div className="admin-card-header">
+                <div>
+                  <h2 className="admin-card-title">Sumber Data & Replay Simulasi</h2>
+                  <p className="admin-card-sub">
+                    Status saat ini: <strong>{data.current_state.volcano_name} — {activeMeta.name} (Level {activeMeta.roman})</strong> • {lastUpdatedText}
+                  </p>
+                </div>
+                <span className={`mode-status-pill ${isSim ? "mode-status-pill--sim" : "mode-status-pill--live"}`}>
+                  <span className="mode-pill-dot" aria-hidden="true" />
+                  <span>{isSim ? "SIMULATION" : "LIVE PVMBG"}</span>
+                </span>
+              </div>
+
+              <div className="admin-btn-row" role="group" aria-label="Pilih sumber data">
+                <button
+                  type="button"
+                  className={`admin-btn ${isSim ? "is-active" : ""}`}
+                  onClick={() => onModeChange("SIMULATION")}
+                >
+                  Simulasi
+                </button>
+                <button
+                  type="button"
+                  className={`admin-btn ${!isSim ? "is-active" : ""}`}
+                  onClick={() => onModeChange("LIVE")}
+                >
+                  Live PVMBG
+                </button>
+              </div>
+
+              {isSim ? (
+                <div className="admin-replay-box">
+                  <label htmlFor="admin-scenario-select" className="admin-label">
+                    Skenario Uji Coba
+                  </label>
+                  <select
+                    id="admin-scenario-select"
+                    className="admin-select"
+                    value={data.replay.scenario_id}
+                    onChange={(e) => void onReplayControl("load", e.target.value)}
+                  >
+                    {scenarios.map((sc) => (
+                      <option key={sc.scenario_id} value={sc.scenario_id}>
+                        {sc.title}
+                      </option>
+                    ))}
+                  </select>
+
+                  <div className="admin-btn-row">
+                    <button
+                      type="button"
+                      className="admin-btn is-active"
+                      onClick={() => void onReplayControl(data.replay.playing ? "pause" : "play")}
+                    >
+                      {data.replay.playing ? "Jeda skenario" : "Putar skenario"}
+                    </button>
+                    <button type="button" className="admin-btn" onClick={() => void onReplayControl("step")}>
+                      Langkah berikutnya
+                    </button>
+                    <button type="button" className="admin-btn" onClick={() => void onReplayControl("reset")}>
+                      Ulang dari awal
+                    </button>
+                  </div>
+
+                  <p className="admin-meta-note">
+                    Progres: Langkah {data.replay.current_step} / {data.replay.total_steps} — {data.replay.current_step_label}
+                  </p>
+                </div>
+              ) : (
+                <div className="admin-replay-box">
+                  <p className="admin-meta-note">
+                    {data.current_state.is_stale
+                      ? `Peringatan: Data terakhir diperbarui ${data.current_state.stale_minutes} menit lalu. Sistem menahan alarm palsu.`
+                      : "Terhubung ke portal laporan PVMBG (MAGMA Indonesia)."}
+                  </p>
+                  <button
+                    type="button"
+                    className="admin-btn is-active"
+                    onClick={() => void onManualLivePoll()}
+                  >
+                    Periksa laporan terbaru sekarang
+                  </button>
+                </div>
+              )}
+            </section>
+
+            {/* Panel 2 Admin: Jaringan Node ESP32 IoT, Tambah Perangkat, & Uji Sirine */}
+                  </>
+                )}
+              </div>
+            </div>
           </div>
           )}
         </section>
@@ -3299,6 +4388,21 @@ export function ObservatoryPages({
               disabled={locatingGps}
             >
               {locatingGps ? "Membaca GPS..." : "Gunakan GPS Lokasi Saya"}
+            </button>
+
+            <button
+              type="button"
+              className={`drawer-notif-btn ${notifPermission === "granted" ? "is-on" : ""}`}
+              onClick={() => void requestNotificationPermission()}
+              disabled={notifPermission === "granted" || notifPermission === "unsupported"}
+            >
+              {notifPermission === "granted"
+                ? "🔔 Notifikasi peringatan darurat aktif"
+                : notifPermission === "unsupported"
+                  ? "Browser ini belum mendukung notifikasi"
+                  : notifPermission === "denied"
+                    ? "🔕 Notifikasi diblokir — buka pengaturan situs"
+                    : "🔔 Aktifkan notifikasi peringatan darurat"}
             </button>
 
             <select
@@ -3553,6 +4657,26 @@ export function ObservatoryPages({
       )}
 
       {/* Modal Smart Alert & Konfirmasi Warga (Beranda 1-Tap Ack) */}
+      {ewsAlert && ewsMeta && activePage !== "admin" && (
+        <EmergencyAlertOverlay
+          alert={ewsAlert}
+          levelRoman={ewsMeta.roman}
+          levelName={ewsMeta.name}
+          accentHex={ewsMeta.accentHex}
+          headline={ewsHeadline}
+          submitting={ackSubmitting}
+          onAck={(cond) => void handleQuickAckSubmit(ewsAlert, cond)}
+          onDismiss={() => dismissEws(ewsAlert.id)}
+          onOpenDetail={() => {
+            dismissEws(ewsAlert.id);
+            const target = displayedVolcanoes.find((d) => d.volcano.id === ewsAlert.volcano_id);
+            if (target) setSelectedVolcanoId(target.volcano.id);
+            onDetailTabChange("peta");
+            onNavigatePage("detail");
+          }}
+        />
+      )}
+
       {alertModalOpen && activeAlert && (
         <div
           className="briefing-backdrop modal-backdrop-animate"
@@ -3581,7 +4705,7 @@ export function ObservatoryPages({
 
             <div className="smart-alert-modal-meta">
               <span className="ack-ratio-pill">
-                Terkonfirmasi {activeAlert.ack_count}/{activeAlert.target_recipients} ({activeAlert.ack_ratio_pct}%)
+                {ackPillText(activeAlert)}
               </span>
               <span className="magma-attrib-note">
                 Sumber: MAGMA Indonesia, PVMBG • Target: {activeAlert.target_area}
@@ -3634,7 +4758,7 @@ export function ObservatoryPages({
                 disabled={ackSubmitting}
                 onClick={() => void handleQuickAckSubmit(activeAlert, ackCondition)}
               >
-                {ackDoneIds.includes(activeAlert.id)
+                {isAcked(activeAlert)
                   ? "✓ Konfirmasi Tercatat (Perbarui Kondisi)"
                   : ackSubmitting
                     ? "Mengirim konfirmasi..."

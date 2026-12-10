@@ -35,6 +35,99 @@ ALLOWED_IMAGE_HOSTS = {
     "bpptkg.esdm.go.id",
 }
 
+HARI_ID = ["Senin", "Selasa", "Rabu", "Kamis", "Jumat", "Sabtu", "Minggu"]
+BULAN_ID = [
+    "",
+    "Januari",
+    "Februari",
+    "Maret",
+    "April",
+    "Mei",
+    "Juni",
+    "Juli",
+    "Agustus",
+    "September",
+    "Oktober",
+    "November",
+    "Desember",
+]
+
+
+def _tz_from_lon(lon: Optional[float]) -> tuple[str, timezone]:
+    if lon is None or lon < 114.6:
+        return "WIB", timezone(timedelta(hours=7))
+    if lon < 126.0:
+        return "WITA", timezone(timedelta(hours=8))
+    return "WIT", timezone(timedelta(hours=9))
+
+
+def _tz_from_label(tz_label: str) -> timezone:
+    up = tz_label.upper()
+    if up == "WITA":
+        return timezone(timedelta(hours=8))
+    if up == "WIT":
+        return timezone(timedelta(hours=9))
+    return timezone(timedelta(hours=7))
+
+
+def _format_id_date(dt: datetime) -> str:
+    return f"{HARI_ID[dt.weekday()]}, {dt.day} {BULAN_ID[dt.month]} {dt.year}"
+
+
+def _parse_notice_period(notice: str, tz_label: str = "WIB") -> tuple[datetime, datetime, str]:
+    """Parse noticenumber YYYYMMDDHHMM menjadi (start_dt, end_dt, label berbahasa Indonesia)."""
+    tz = _tz_from_label(tz_label)
+    digits = re.sub(r"[^0-9]", "", notice or "")
+    if len(digits) < 12:
+        now_loc = utc_now().astimezone(tz)
+        return now_loc - timedelta(hours=6), now_loc, f"Periode terbaru ({tz_label})"
+    year = int(digits[0:4])
+    month = int(digits[4:6])
+    day = int(digits[6:8])
+    hhmm = digits[8:12]
+    try:
+        base_day = datetime(year, month, day, 0, 0, tzinfo=tz)
+    except ValueError:
+        now_loc = utc_now().astimezone(tz)
+        return now_loc - timedelta(hours=6), now_loc, f"Periode terbaru ({tz_label})"
+
+    if hhmm == "2400":
+        start_dt = base_day
+        end_dt = base_day + timedelta(days=1)
+        label = f"Laporan 24 jam, {_format_id_date(start_dt)} 00:00–24:00 {tz_label}"
+        return start_dt, end_dt, label
+
+    hour = min(23, int(hhmm[0:2]))
+    minute = min(59, int(hhmm[2:4]))
+    end_dt = base_day.replace(hour=hour, minute=minute)
+    start_dt = end_dt - timedelta(hours=6)
+    label = (
+        f"Periode {start_dt.strftime('%H:%M')}–{end_dt.strftime('%H:%M')} {tz_label}, "
+        f"{HARI_ID[end_dt.weekday()]} {end_dt.day} {BULAN_ID[end_dt.month]} {end_dt.year}"
+    )
+    return start_dt, end_dt, label
+
+
+def _classify_quake_line_into_bucket(qtype: str) -> str:
+    low = qtype.lower()
+    if "tektonik jauh" in low:
+        return "tektonik_jauh"
+    if "tektonik lokal" in low or "tektonik terasa" in low or "terasa" in low:
+        return "tektonik_lokal"
+    if "vulkanik dangkal" in low:
+        return "vulkanik_dangkal"
+    if "vulkanik dalam" in low:
+        return "vulkanik_dalam"
+    if "hybrid" in low or "fase banyak" in low:
+        return "hybrid"
+    if "low freq" in low or "frekuensi rendah" in low or "tremor" in low:
+        return "low_freq"
+    if "guguran" in low:
+        return "guguran"
+    if "hembusan" in low:
+        return "hembusan"
+    return "lainnya"
+
 
 def _to_proxy_url(raw_url: str) -> str:
     clean = (raw_url or "").strip()
@@ -695,6 +788,9 @@ class MagmaOpenApiV2Client:
         if vona_res.get("ok") and isinstance(vona_res.get("data"), dict):
             vd = vona_res["data"].get("data") or vona_res["data"]
             if isinstance(vd, dict) and vd.get("noticenumber"):
+                v_info = vd.get("volcano_information") or {}
+                v_lat = v_info.get("latitude")
+                v_lon = v_info.get("longitude")
                 notices.append(
                     VolcanoNoticeItemSchema(
                         id=f"vona-{vd.get('uuid') or vd.get('noticenumber')}",
@@ -705,6 +801,8 @@ class MagmaOpenApiV2Client:
                         status_or_code=f"VONA {vd.get('cu_code') or 'ORANGE'}",
                         summary=str(vd.get("description") or vd.get("vas") or ""),
                         official_recommendation=str(vd.get("vas") or vd.get("description") or ""),
+                        lat=float(v_lat) if isinstance(v_lat, (int, float)) else None,
+                        lon=float(v_lon) if isinstance(v_lon, (int, float)) else None,
                         share_url=((vd.get("share") or {}).get("url")),
                     )
                 )
@@ -728,6 +826,8 @@ class MagmaOpenApiV2Client:
                         status_or_code=str(r.get("tingkat_aktivitas") or "VEN Erupsi"),
                         summary=vis_str or f"Informasi Letusan {r.get('nama_gunung_api')}",
                         official_recommendation=_strip_html(str(r.get("rekomendasi") or "")),
+                        lat=float(r["latitude"]) if isinstance(r.get("latitude"), (int, float)) else None,
+                        lon=float(r["longitude"]) if isinstance(r.get("longitude"), (int, float)) else None,
                         photo_url=_to_proxy_url(str(r.get("foto") or "")) or None,
                         share_url=((r.get("share") or {}).get("url")) if isinstance(r.get("share"), dict) else r.get("url"),
                     )
@@ -894,6 +994,97 @@ class MagmaOpenApiV2Client:
             "items": [it.model_dump() for it in items],
         }
 
+    async def get_var_history(
+        self, code: str, days: int = 14, fallback_arr: Optional[list[dict[str, Any]]] = None
+    ) -> list[Any]:
+        """Bangun deret harian kegempaan dari laporan VAR nyata (/api/v2/volcano/var/filter)."""
+        from app.models import DailyQuakePoint
+
+        clean = re.sub(r"[^A-Za-z0-9]", "", code.upper())[:8]
+        utc_today = utc_now().date()
+        start_d = (utc_today - timedelta(days=days)).isoformat()
+        end_d = (utc_today - timedelta(days=1)).isoformat()
+
+        rows: list[dict[str, Any]] = []
+        for pg in (1, 2, 3):
+            res = await self.fetch_cached_json(
+                f"v2:var:hist:{clean}:p{pg}",
+                "/api/v2/volcano/var/filter",
+                ttl_seconds=1800,
+                params={"code": clean, "start_date": start_d, "end_date": end_d, "page": pg},
+                require_auth=True,
+            )
+            if not res.get("ok"):
+                break
+            raw = res.get("data")
+            if isinstance(raw, dict):
+                inner = raw.get("data")
+                if isinstance(inner, dict):
+                    batch = inner.get("data") or []
+                    last_pg = int(inner.get("last_page") or 1)
+                elif isinstance(inner, list):
+                    batch = inner
+                    last_pg = 1
+                else:
+                    batch = []
+                    last_pg = 1
+            elif isinstance(raw, list):
+                batch = raw
+                last_pg = 1
+            else:
+                batch = []
+                last_pg = 1
+            if not batch:
+                break
+            rows.extend(x for x in batch if isinstance(x, dict))
+            if pg >= last_pg:
+                break
+
+        if not rows and fallback_arr:
+            rows = [x for x in fallback_arr if isinstance(x, dict)]
+
+        grouped: dict[str, list[dict[str, Any]]] = {}
+        for item in rows:
+            lap = item.get("laporan_terakhir") or item
+            if not isinstance(lap, dict):
+                continue
+            tgl = str(lap.get("tanggal") or "").strip()[:10]
+            if tgl:
+                grouped.setdefault(tgl, []).append(lap)
+
+        series: list[DailyQuakePoint] = []
+        for tgl in sorted(grouped.keys())[-days:]:
+            day_laps = grouped[tgl]
+            daily_24 = [l for l in day_laps if str(l.get("noticenumber") or "").endswith("2400")]
+            chosen_laps = daily_24[:1] if daily_24 else day_laps
+            counts = {
+                "tektonik_jauh": 0,
+                "tektonik_lokal": 0,
+                "vulkanik_dangkal": 0,
+                "vulkanik_dalam": 0,
+                "hybrid": 0,
+                "low_freq": 0,
+                "guguran": 0,
+                "hembusan": 0,
+                "lainnya": 0,
+            }
+            for lap in chosen_laps:
+                q_lines = ((lap.get("gempa") or {}).get("deskripsi")) or []
+                if isinstance(q_lines, str):
+                    q_lines = [q_lines]
+                for line in q_lines:
+                    clean_line = _strip_html(str(line))
+                    m_q = re.search(
+                        r"(\d+)\s*kali\s*gempa\s*([^\d]+?)(?:\s+dengan|\s+amplitudo|,|$)",
+                        clean_line,
+                        flags=re.I,
+                    )
+                    if m_q:
+                        bucket = _classify_quake_line_into_bucket(m_q.group(2))
+                        counts[bucket] += int(m_q.group(1))
+            series.append(DailyQuakePoint(date=tgl, **counts))
+        return series
+
     async def fetch_volcano_observation(self, volcano_id: str):
         """Bangun SourceObservation resmi dari endpoint JSON /api/v2/volcano/var/{code} tanpa mengubah status PVMBG."""
         from app.database import default_parameter_set
@@ -910,11 +1101,12 @@ class MagmaOpenApiV2Client:
         from app.sources.base import FetchResult, SourceObservation
         from app.sources.magma import (
             MAGMA_VOLCANO_CODES,
-            build_quake_history_series,
             clean_magma_author,
+            compass_label_16_from_deg,
             extract_wind_direction,
             extract_wind_speed,
         )
+        from app.sources.weather import get_summit_wind
 
         key = volcano_id.replace("-", " ").strip().lower()
         code = MAGMA_VOLCANO_CODES.get(key) or MAGMA_VOLCANO_CODES.get(volcano_id.lower()) or volcano_id[:3].upper()
@@ -923,10 +1115,16 @@ class MagmaOpenApiV2Client:
             return FetchResult(ok=False, error_message=str(var_res.get("error") or "Gagal mengambil VAR API v2"))
 
         raw = var_res.get("data") or {}
-        arr = raw.get("data") if isinstance(raw, dict) else raw
-        if not isinstance(arr, list) or not arr:
+        arr_raw = raw.get("data") if isinstance(raw, dict) else raw
+        if not isinstance(arr_raw, list) or not arr_raw:
             return FetchResult(ok=False, error_message=f"Data VAR kosong untuk kode {code}.")
 
+        # Urutkan laporan berdasarkan noticenumber terbaru agar laporan_terakhir benar-benar paling baru
+        arr = sorted(
+            [x for x in arr_raw if isinstance(x, dict)],
+            key=lambda x: str((x.get("laporan_terakhir") or {}).get("noticenumber") or ""),
+            reverse=True,
+        )
         item = arr[0]
         ga = item.get("gunung_api") or {}
         lap = item.get("laporan_terakhir") or {}
@@ -934,19 +1132,45 @@ class MagmaOpenApiV2Client:
         klim = lap.get("klimatologi") or {}
         gempa = lap.get("gempa") or {}
 
+        coords_obj = ga.get("koordinat") or {}
+        lat_v = float(coords_obj["latitude"]) if isinstance(coords_obj.get("latitude"), (int, float)) else None
+        lon_v = float(coords_obj["longitude"]) if isinstance(coords_obj.get("longitude"), (int, float)) else None
+        tz_label, _ = _tz_from_lon(lon_v)
+
         level = int(ga.get("status") or 1)
         level = max(1, min(4, level))
         level_label = LEVEL_LABELS.get(level, "Normal")
         name_raw = str(ga.get("nama") or volcano_id.title())
         volcano_name = name_raw if name_raw.lower().startswith("gunung ") else f"Gunung {name_raw}"
+        elevation_m = int(float(ga.get("elevation") or 2968))
 
         klim_text = _strip_html(str(klim.get("deskripsi") or ""))
         vis_text = _strip_html(str(vis.get("deskripsi") or ""))
         vis_other = _strip_html(str(vis.get("lainnya") or ""))
         rek_text = _strip_html(str(lap.get("rekomendasi") or ""))
 
-        wind_deg, wind_label = extract_wind_direction(klim_text or vis_text)
-        wind_speed_lbl, wind_kmh = extract_wind_speed(klim_text)
+        pvmbg_deg, _ = extract_wind_direction(klim_text or vis_text)
+        wind_speed_lbl, _ = extract_wind_speed(klim_text)
+
+        wx_data = (
+            await get_summit_wind(lat_v, lon_v, elevation_m)
+            if (lat_v is not None and lon_v is not None)
+            else None
+        )
+        if wx_data:
+            wind_deg = int(wx_data["toward_deg"])
+            wind_label = compass_label_16_from_deg(wind_deg)
+            wind_kmh: Optional[float] = float(wx_data["speed_kmh"])
+            wind_source = f"Model Open-Meteo {wx_data['level_label']}"
+            wind_model_time = str(wx_data["model_time"])
+            wind_attribution = str(wx_data["attribution"])
+        else:
+            wind_deg = pvmbg_deg
+            wind_label = compass_label_16_from_deg(wind_deg)
+            wind_kmh = None
+            wind_source = "Teks laporan PVMBG"
+            wind_model_time = ""
+            wind_attribution = "Arah angin dari teks resmi PVMBG (kecepatan numerik tidak dipublikasikan PVMBG)"
 
         temp_m = re.search(r"suhu udara(?:\s+sekitar)?\s*([0-9.,-]+\s*°?\s*C)", klim_text, flags=re.I)
         hum_m = re.search(r"kelembaban\s*([0-9.,%-]+)", klim_text, flags=re.I)
@@ -959,8 +1183,8 @@ class MagmaOpenApiV2Client:
 
         breakdown: list[QuakeTypeStat] = []
         total_quakes = 0
-        max_amp = 4.0
-        dominant_event = "Gempa hembusan / tektonik"
+        max_amp = 0.0
+        dominant_event = "Tidak ada kegempaan menonjol"
         dominant_count = -1
 
         for line in quake_lines:
@@ -976,8 +1200,8 @@ class MagmaOpenApiV2Client:
             qtype = m_q.group(2).strip(" .,-")
             amp_m = re.search(r"amplitudo\s*([\d.]+)(?:-([\d.]+))?\s*mm", clean_line, flags=re.I)
             dur_m = re.search(r"lama gempa\s*([\d.]+(?:-[\d.]+)?)\s*detik", clean_line, flags=re.I)
-            amin = float(amp_m.group(1)) if amp_m else 2.0
-            amax = float(amp_m.group(2) or amp_m.group(1)) if amp_m else 8.0
+            amin = float(amp_m.group(1)) if amp_m else 0.0
+            amax = float(amp_m.group(2) or amp_m.group(1)) if amp_m else amin
             total_quakes += cnt
             max_amp = max(max_amp, amax)
             if cnt > dominant_count:
@@ -993,19 +1217,21 @@ class MagmaOpenApiV2Client:
                 )
             )
 
-        coords_obj = ga.get("koordinat") or {}
-        lat_v = coords_obj.get("latitude")
-        lon_v = coords_obj.get("longitude")
         coords_label = (
             f"Latitude {lat_v}°LU, Longitude {lon_v}°BT"
             if lat_v is not None and lon_v is not None
             else str(ga.get("deskripsi") or "")[:90]
         )
 
+        notice_num = str(lap.get("noticenumber") or "")
+        period_date = str(lap.get("tanggal") or "")
+        _, period_end_dt, period_human = _parse_notice_period(notice_num, tz_label)
+        full_period_label = f"{period_human} (No. {notice_num})" if notice_num else period_human
+
         # Gabungkan VONA terbaru bila cocok dengan kode gunung
         vona_color = {1: "GREEN", 2: "YELLOW", 3: "ORANGE", 4: "RED"}.get(level, "GREEN")
         vona_summary = f"{volcano_name}: Kode VONA {vona_color} (Sumber: MAGMA Indonesia, PVMBG)."
-        vona_issued = str(lap.get("tanggal") or "")
+        vona_issued = period_date
         vona_res = await self.get_latest_vona()
         if vona_res.get("ok") and isinstance(vona_res.get("data"), dict):
             v_data = (vona_res["data"].get("data") or vona_res["data"]) if isinstance(vona_res["data"], dict) else {}
@@ -1042,32 +1268,40 @@ class MagmaOpenApiV2Client:
             }
         )
 
-        notice_num = str(lap.get("noticenumber") or utc_now().strftime("%Y%m%d%H%M"))
-        period_date = str(lap.get("tanggal") or "")
-
-        # Cari foto resmi terbaru yang benar-benar bisa dimuat (status 200 image/*) dari histori VAR ini
+        # Cari foto resmi terbaru yang benar-benar bisa dimuat (status 200 image/*) + simpan caption periode foto tsb
         chosen_raw_photo = ""
+        chosen_photo_caption = ""
         for cand_item in arr[:8]:
             if not isinstance(cand_item, dict):
                 continue
-            cand_foto = str((((cand_item.get("laporan_terakhir") or {}).get("visual") or {}).get("foto")) or "").strip()
+            cand_lap = cand_item.get("laporan_terakhir") or {}
+            cand_foto = str(((cand_lap.get("visual") or {}).get("foto")) or "").strip()
             if cand_foto and await self.validate_image_url(cand_foto):
                 chosen_raw_photo = cand_foto
+                cand_notice = str(cand_lap.get("noticenumber") or "")
+                _, _, cand_period_lbl = _parse_notice_period(cand_notice, tz_label)
+                chosen_photo_caption = f"Foto laporan {cand_period_lbl}"
                 break
         if not chosen_raw_photo:
             vis_gal = await self.get_volcano_visuals(code)
             gal_items = vis_gal.get("items") or []
             if gal_items:
                 chosen_photo_url = str(gal_items[0].get("image_url") or "")
+                cap_iso = str(gal_items[0].get("captured_at") or "")
+                cap_dt = _parse_iso_or_local(cap_iso)
+                cap_loc = cap_dt.astimezone(_tz_from_label(tz_label)).strftime(f"%d %b %Y %H:%M {tz_label}") if cap_dt else cap_iso
+                chosen_photo_caption = f"Kamera {gal_items[0].get('station', 'Pos')} • diambil {cap_loc}"
             else:
                 chosen_photo_url = ""
         else:
             chosen_photo_url = _to_proxy_url(chosen_raw_photo)
 
+        real_history = await self.get_var_history(code, days=14, fallback_arr=arr)
+
         seismo = SeismographReading(
             amplitude_mm=round(max_amp, 1),
-            frequency_hz=round(1.5 + level * 0.7, 1),
-            quake_count_6h=max(1, total_quakes),
+            frequency_hz=0.0,
+            quake_count_6h=total_quakes,
             dominant_event=dominant_event,
             is_illustrative=False,
             vona=VonaInfo(
@@ -1083,35 +1317,40 @@ class MagmaOpenApiV2Client:
                 river_sectors=rek_text[:180] if rek_text else "Sektor puncak dan hulu sungai berhulu puncak",
                 ash_column_m=0,
                 visual_photo_url=chosen_photo_url,
+                visual_photo_caption=chosen_photo_caption,
                 volcano_coords_label=coords_label,
-                elevation_m=int(float(ga.get("elevation") or 2968)),
+                elevation_m=elevation_m,
             ),
             climatology=ClimatologyInfo(
-                weather=klim_text.split(",")[0][:60] if klim_text else "Berawan",
+                weather=klim_text.split(",")[0][:60] if klim_text else "Tidak dilaporkan PVMBG",
                 wind_speed_label=wind_speed_lbl,
                 wind_speed_kmh=wind_kmh,
                 wind_direction_label=wind_label,
-                temp_c=temp_m.group(1) if temp_m else "20-24°C",
-                humidity_pct=hum_m.group(1) if hum_m else "85%",
-                pressure_mmhg=press_m.group(1) if press_m else "875 mmHg",
-                period_label=f"Laporan PVMBG {period_date} ({notice_num})" if period_date else "Laporan terbaru PVMBG",
+                official_wind_text=klim_text or "Tidak ada kalimat klimatologi pada laporan ini.",
+                wind_source=wind_source,
+                wind_model_time=wind_model_time,
+                wind_attribution=wind_attribution,
+                temp_c=temp_m.group(1) if temp_m else "Tidak dilaporkan PVMBG",
+                humidity_pct=hum_m.group(1) if hum_m else "Tidak dilaporkan PVMBG",
+                pressure_mmhg=press_m.group(1) if press_m else "Tidak dilaporkan PVMBG",
+                period_label=full_period_label,
                 author=clean_magma_author(str(lap.get("dibuat_oleh") or "Petugas Pos PVMBG")),
                 visual_observation=" ".join(p for p in (vis_text, vis_other) if p) or "Pengamatan visual rutin PVMBG.",
             ),
             quake_breakdown=breakdown,
-            quake_history_series=build_quake_history_series(level, breakdown, days=20),
+            quake_history_series=real_history,
         )
 
-        observed_dt = _parse_iso_or_local(var_res.get("fetched_at")) or utc_now()
+        observed_dt = period_end_dt.astimezone(timezone.utc)
         obs = SourceObservation(
             volcano_id=volcano_id,
             volcano_name=volcano_name,
             mode=DataMode.LIVE,
-            report_id=f"MAGMA-V2-{code}-{notice_num}",
+            report_id=f"MAGMA-V2-{code}-{notice_num or utc_now().strftime('%Y%m%d%H%M')}",
             level=level,
             observed_at=observed_dt,
             activity_summary=rek_text or vis_text or f"Laporan resmi {volcano_name} (Level {level}).",
-            wind_status=f"Angin {wind_speed_lbl.lower()} ke arah {wind_label.lower()}.",
+            wind_status=f"Angin {wind_speed_lbl.lower()} menuju {wind_label.lower()}.",
             ash_impact_status=vis_other or "Pantau arah angin dari puncak.",
             parameter_set=param,
             seismograph=seismo,

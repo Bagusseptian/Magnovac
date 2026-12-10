@@ -43,33 +43,76 @@ def parse_level_from_badge(text: str) -> Optional[int]:
     return None
 
 
+COMPASS_16_ID = [
+    "Utara",
+    "Utara Timur Laut",
+    "Timur Laut",
+    "Timur Timur Laut",
+    "Timur",
+    "Timur Tenggara",
+    "Tenggara",
+    "Selatan Tenggara",
+    "Selatan",
+    "Selatan Barat Daya",
+    "Barat Daya",
+    "Barat Barat Daya",
+    "Barat",
+    "Barat Barat Laut",
+    "Barat Laut",
+    "Utara Barat Laut",
+]
+
+
+def compass_label_16_from_deg(deg: float) -> str:
+    idx = int(((deg % 360) + 11.25) // 22.5) % 16
+    return COMPASS_16_ID[idx]
+
+
+def extract_wind_directions(summary: str) -> list[tuple[int, str]]:
+    """Ekstrak semua arah angin sesuai urutan kemunculan setelah 'ke arah' hingga akhir kalimat."""
+    m_after = re.search(r"ke arah\s+([^.]+)", summary or "", flags=re.I)
+    segment = (m_after.group(1) if m_after else (summary or "")).lower()
+    pattern = re.compile(
+        r"\b(barat laut|barat daya|timur laut|tenggara|utara|timur|selatan|barat)\b",
+        flags=re.I,
+    )
+    deg_map = {
+        "utara": (0, "Utara"),
+        "timur laut": (45, "Timur Laut"),
+        "timur": (90, "Timur"),
+        "tenggara": (135, "Tenggara"),
+        "selatan": (180, "Selatan"),
+        "barat daya": (225, "Barat Daya"),
+        "barat": (270, "Barat"),
+        "barat laut": (315, "Barat Laut"),
+    }
+    found: list[tuple[int, str]] = []
+    for match in pattern.finditer(segment):
+        item = deg_map.get(match.group(1).lower())
+        if item and item not in found:
+            found.append(item)
+    return found or [(135, "Tenggara")]
+
+
 def extract_wind_direction(summary: str) -> tuple[int, str]:
-    lowered = summary.lower()
-    directions = [
-        ("barat laut", 315, "Barat Laut"),
-        ("barat daya", 225, "Barat Daya"),
-        ("timur laut", 45, "Timur Laut"),
-        ("tenggara", 135, "Tenggara"),
-        ("utara", 0, "Utara"),
-        ("timur", 90, "Timur"),
-        ("selatan", 180, "Selatan"),
-        ("barat", 270, "Barat"),
-    ]
-    for key, deg, label in directions:
-        if key in lowered:
-            return deg, label
-    return 135, "Tenggara"
+    return extract_wind_directions(summary)[0]
 
 
-def extract_wind_speed(text: str) -> tuple[str, float]:
-    lowered = text.lower()
+def extract_wind_speed(text: str) -> tuple[str, Optional[float]]:
+    lowered = (text or "").lower()
+    if "lemah" in lowered and "sedang" in lowered:
+        return "Lemah hingga Sedang", None
+    if "lemah" in lowered:
+        return "Lemah", None
     if "kencang" in lowered:
-        return "Kencang", 26.0
+        return "Kencang", None
     if "sedang" in lowered:
-        return "Sedang", 14.0
+        return "Sedang", None
+    if "tenang" in lowered and "sedang" in lowered:
+        return "Tenang - Sedang", None
     if "tenang" in lowered:
-        return "Tenang", 5.5
-    return "Tenang - Sedang", 9.0
+        return "Tenang", None
+    return "Tidak dirinci PVMBG", None
 
 
 def clean_magma_author(raw: str) -> str:

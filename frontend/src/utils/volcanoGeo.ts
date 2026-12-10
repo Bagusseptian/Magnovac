@@ -460,10 +460,18 @@ function angularDiffDeg(a: number, b: number): number {
  * Mengembalikan gunung dalam radius dampak (IMPACT_RADIUS_KM = 38 km) secara otomatis
  * serta gunung terdekat keseluruhan sebagai cadangan bila lokasi jauh dari gunung berapi.
  */
+export function normalizeVolcanoKey(name: string): string {
+  const clean = name.toLowerCase().replace(/^\s*gunung\s+/i, "").trim();
+  if (clean === "sindoro") return "sundoro";
+  if (clean === "tangkuban" || clean === "tangkuban-parahu") return "tangkuban parahu";
+  return clean;
+}
+
 export function evaluateImpactVolcanoes(
   coords: Coordinates,
   merapiActiveLevel: number,
-  merapiWindDeg: number
+  merapiWindDeg: number,
+  levelOverrides?: Record<string, number>
 ): {
   impactVolcanoes: NearbyVolcanoEvaluation[];
   closestFallback: NearbyVolcanoEvaluation;
@@ -473,7 +481,11 @@ export function evaluateImpactVolcanoes(
     const distanceKm = haversineKm(coords.lat, coords.lon, volcano.lat, volcano.lon);
     const bearingDeg = bearingDegFromVolcano(volcano.lat, volcano.lon, coords.lat, coords.lon);
     const bearingFromVolcano = compassDirectionFromDeg(bearingDeg);
-    const activeLvl = volcano.id === "merapi" ? merapiActiveLevel : volcano.defaultLevel;
+    const normKey = normalizeVolcanoKey(volcano.name);
+    const activeLvl =
+      volcano.id === "merapi"
+        ? merapiActiveLevel
+        : levelOverrides?.[normKey] ?? volcano.defaultLevel;
     const windDeg = volcano.id === "merapi" ? merapiWindDeg : volcano.defaultWindDeg;
     const ashRiskDownwind = angularDiffDeg(bearingDeg, windDeg) <= 50 && distanceKm <= 45;
     const inImpactRadius = distanceKm <= IMPACT_RADIUS_KM || (ashRiskDownwind && activeLvl >= 2);

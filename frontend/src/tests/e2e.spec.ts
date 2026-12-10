@@ -1,7 +1,22 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
 
 const SCREENSHOT_DIR = "../docs/screenshots";
+
+/** Tutup peringatan darurat layar penuh (EWS) bila sedang tampil agar langkah uji berikutnya tidak tertutup. */
+async function closeEws(page: Page) {
+  await page.waitForTimeout(500);
+  const ews = page.locator(".ews-backdrop");
+  if (await ews.isVisible().catch(() => false)) {
+    await page.getByRole("button", { name: "Tutup, ingatkan nanti" }).click();
+    await expect(ews).toHaveCount(0);
+  }
+}
+
+async function adminGo(page: Page, label: string) {
+  await page.locator(".wp-nav-item", { hasText: label }).first().click();
+  await expect(page.locator(".wp-page-title")).toContainText(label);
+}
 
 test.describe("Magnovac Mode Warga, Dasbor Admin, & Animasi Vulkanik", () => {
   test("Alur lengkap Mode Warga vs Dasbor Admin, font tanpa TNR, abu vulkanik bergerak, multi-halaman I-IV, dan audit axe-core", async ({
@@ -33,6 +48,8 @@ test.describe("Magnovac Mode Warga, Dasbor Admin, & Animasi Vulkanik", () => {
     await page
       .getByLabel("Pilih wilayah contoh koordinat")
       .selectOption("Desa Tegalmulyo, Kemalang, Klaten (Kaki Merapi)");
+    // Lokasi di kaki Merapi: alert simulasi yang menyasar wilayah ini tampil sebagai peringatan layar penuh
+    await closeEws(page);
 
     // Beralih ke Dasbor Admin -> wajib login Petugas Posko terlebih dahulu
     await page.getByRole("dialog").getByRole("button", { name: "Dasbor Admin", exact: true }).click();
@@ -41,12 +58,15 @@ test.describe("Magnovac Mode Warga, Dasbor Admin, & Animasi Vulkanik", () => {
     await page.getByLabel("Username Petugas").fill("petugas");
     await page.getByLabel("Kata Sandi").fill("magnovac-posko-2026");
     await page.getByRole("button", { name: "Masuk Dasbor Admin" }).click();
-    await expect(page.locator(".admin-kpi-grid")).toBeVisible();
+    await expect(page.locator(".wp-nav")).toBeVisible();
+    await expect(page.locator(".wp-glance-grid")).toBeVisible();
+    await adminGo(page, "Sumber Data");
     await page.getByRole("button", { name: "Simulasi", exact: true }).click();
     await page.getByLabel("Skenario Uji Coba").selectOption("eskalasi_bertahap");
     await page.getByRole("button", { name: "Ulang dari awal" }).click();
 
     // Verifikasi Admin dapat menambah tugas mitigasi & mengubah status serta mengirim Smart Alert
+    await adminGo(page, "Tugas Mitigasi");
     const uniqueTaskTitle = `Tugas Uji ${Date.now().toString().slice(-4)}`;
     await page.getByLabel("Nama tugas mitigasi").fill(uniqueTaskTitle);
     await page.getByRole("button", { name: "+ Tambah Tugas" }).click();
@@ -55,19 +75,25 @@ test.describe("Magnovac Mode Warga, Dasbor Admin, & Animasi Vulkanik", () => {
     await page.getByRole("button", { name: `Hapus tugas ${uniqueTaskTitle}` }).click();
     await expect(page.locator("body")).not.toContainText(uniqueTaskTitle);
 
+    await adminGo(page, "Smart Alert");
     const uniqueAlertTitle = `Alert Uji ${Date.now().toString().slice(-4)}`;
+    await page.getByLabel("Radius sasaran peringatan dalam kilometer").fill("10");
     await page.getByLabel("Judul Smart Alert").fill(uniqueAlertTitle);
     await page.getByRole("button", { name: "Kirim Smart Alert" }).click();
     await expect(page.locator("body")).toContainText(uniqueAlertTitle);
 
     // Verifikasi Admin dapat melihat status perangkat dusun, menambah & menghapus perangkat serta menambah & menghapus Pos Evakuasi
+    await adminGo(page, "Sirene IoT");
     await expect(page.locator(".screen-admin")).toContainText("perangkat dusun aktif");
     const uniqueDevId = `esp32-test-${Date.now().toString().slice(-4)}`;
     await page.getByLabel("ID perangkat dusun baru").fill(uniqueDevId);
     await page.getByLabel("Lokasi dusun perangkat").fill("Dusun Tegalmulyo, Kemalang");
     await page.getByRole("button", { name: "+ Tambah perangkat" }).click();
     await expect(page.locator(".admin-device-list").first()).toContainText(uniqueDevId);
+    await page.getByRole("button", { name: `Hapus perangkat ${uniqueDevId}` }).click();
+    await expect(page.locator(".admin-device-list").first()).not.toContainText(uniqueDevId);
 
+    await adminGo(page, "Pos & Zona Aman");
     const uniquePosName = `Pos Uji ${Date.now().toString().slice(-4)}`;
     await page.getByLabel("Nama pos evakuasi baru").fill(uniquePosName);
     await page.getByLabel("Rute evakuasi menuju pos").fill("Jalur aman selatan Kemalang");
@@ -83,15 +109,20 @@ test.describe("Magnovac Mode Warga, Dasbor Admin, & Animasi Vulkanik", () => {
     await page.screenshot({ path: `${SCREENSHOT_DIR}/desktop-admin-panel.png` });
 
     // Hapus kembali perangkat, pos uji & zona berlindung agar data tetap bersih
-    await page.getByRole("button", { name: `Hapus perangkat ${uniqueDevId}` }).click();
-    await expect(page.locator(".admin-device-list").first()).not.toContainText(uniqueDevId);
     await page.getByRole("button", { name: `Hapus pos ${uniquePosName}` }).click();
     await expect(page.locator(".admin-posts-card").first()).not.toContainText(uniquePosName);
     await page.getByRole("button", { name: `Hapus zona ${uniqueShelterName}` }).click();
     await expect(page.locator("body")).not.toContainText(uniqueShelterName);
 
-    // Kembali ke Mode Warga (Beranda)
+    // Kembali ke Mode Warga (Beranda): alert yang baru dikirim muncul sebagai peringatan layar penuh bertanda LATIHAN
     await page.getByRole("button", { name: "Lihat Tampilan Warga" }).click();
+    const ews = page.locator(".ews-backdrop");
+    await expect(ews).toBeVisible();
+    await expect(ews).toContainText("LATIHAN");
+    await expect(ews).toContainText("Sumber: MAGMA Indonesia, PVMBG");
+    await page.screenshot({ path: `${SCREENSHOT_DIR}/desktop-ews-latihan.png` });
+    await ews.getByRole("button", { name: "✓ Saya Aman" }).click();
+    await closeEws(page);
 
     // Verifikasi Beranda Warga pada Desa Tegalmulyo (Kaki Merapi): otomatis HANYA 1 gunung (Merapi) + tidak ada titik dekoratif atau Arah Puncak ambigu
     await expect(page.locator("h1")).toContainText("Gunung Merapi");
@@ -125,6 +156,7 @@ test.describe("Magnovac Mode Warga, Dasbor Admin, & Animasi Vulkanik", () => {
       .getByLabel("Pilih wilayah contoh koordinat")
       .selectOption("Kota Magelang (Dekat Sumbing, Merapi, Sindoro)");
     await page.getByRole("button", { name: "Tutup menu" }).click();
+    await closeEws(page);
     await page.waitForTimeout(420);
 
     await expect(page.locator(".context-location-line")).toContainText("3 gunung dalam radius dampak");
@@ -152,6 +184,7 @@ test.describe("Magnovac Mode Warga, Dasbor Admin, & Animasi Vulkanik", () => {
       .getByLabel("Pilih wilayah contoh koordinat")
       .selectOption("Jakarta (±430 km — Luar radius gunung)");
     await page.getByRole("button", { name: "Tutup menu" }).click();
+    await closeEws(page);
     await page.waitForTimeout(420);
     await expect(page.locator(".context-location-line")).toContainText("0 gunung dalam radius dampak");
     await expect(page.locator(".empty-volcano-card")).toContainText("Wilayah Anda Relatif Aman");
@@ -164,6 +197,7 @@ test.describe("Magnovac Mode Warga, Dasbor Admin, & Animasi Vulkanik", () => {
       .getByLabel("Pilih wilayah contoh koordinat")
       .selectOption("Bandung / Lembang (±13 km selatan Tangkuban Parahu)");
     await page.getByRole("button", { name: "Tutup menu" }).click();
+    await closeEws(page);
     await page.waitForTimeout(420);
 
     await expect(page.locator("h1")).toContainText("Gunung Tangkuban Parahu");
@@ -198,6 +232,7 @@ test.describe("Magnovac Mode Warga, Dasbor Admin, & Animasi Vulkanik", () => {
       .getByLabel("Pilih wilayah contoh koordinat")
       .selectOption("Desa Tegalmulyo, Kemalang, Klaten (Kaki Merapi)");
     await page.getByRole("button", { name: "Tutup menu" }).click();
+    await closeEws(page);
     await page.waitForTimeout(420);
 
     // 3. Verifikasi drawer Profil & Tampilan serta tombol membingungkan Mode Agri sudah dihapus dari Beranda + tanpa panel samping tambahan + audit axe-core
@@ -219,9 +254,11 @@ test.describe("Magnovac Mode Warga, Dasbor Admin, & Animasi Vulkanik", () => {
 
     // 4. Dari Dasbor Admin, naikkan simulasi ke Level II, III, IV lalu inspeksi halaman Detail Warga
     await page.getByRole("button", { name: "Dasbor Admin", exact: true }).click();
+    await adminGo(page, "Sumber Data");
     await page.getByRole("button", { name: "Langkah berikutnya" }).click();
     await page.getByRole("button", { name: "Langkah berikutnya" }).click(); // Level II
     await page.getByRole("button", { name: "Lihat Tampilan Warga" }).click();
+    await closeEws(page);
     await page.locator(".slide-cta-btn").click();
     await page.waitForTimeout(540);
     await expect(page.locator(".detail-title")).toContainText("Waspada");
@@ -230,9 +267,11 @@ test.describe("Magnovac Mode Warga, Dasbor Admin, & Animasi Vulkanik", () => {
     // Naik ke Level III (Siaga)
     await page.getByRole("button", { name: "Buka menu dan koordinat" }).click();
     await page.getByRole("dialog").getByRole("button", { name: "Dasbor Admin", exact: true }).click();
+    await adminGo(page, "Sumber Data");
     await page.getByRole("button", { name: "Langkah berikutnya" }).click();
     await page.getByRole("button", { name: "Langkah berikutnya" }).click(); // Level III
     await page.getByRole("button", { name: "Lihat Tampilan Warga" }).click();
+    await closeEws(page);
     await page.locator(".slide-cta-btn").click();
     await page.getByRole("tab", { name: "Laporan" }).click();
     await page.waitForTimeout(480);
@@ -242,7 +281,8 @@ test.describe("Magnovac Mode Warga, Dasbor Admin, & Animasi Vulkanik", () => {
     await expect(page.locator(".magma-author-name")).not.toContainText("Tweet");
     await expect(page.locator(".magma-author-name")).not.toContainText("Gunung Api");
     await expect(page.locator("body")).toContainText("Gunung dalam Radius Dampak");
-    await expect(page.locator("body")).toContainText("Pemantauan Nasional & Galeri CCTV PVMBG");
+    // Panel teknis nasional hanya untuk dasbor petugas, tidak tampil di tampilan warga
+    await expect(page.locator("body")).not.toContainText("Pemantauan Nasional");
     await page.getByRole("button", { name: /Perbesar foto pengamatan visual/i }).click();
     await expect(page.getByRole("dialog", { name: /Foto Pengamatan Visual/i })).toBeVisible();
     await page.getByRole("button", { name: "Tutup foto visual" }).click();
@@ -256,7 +296,11 @@ test.describe("Magnovac Mode Warga, Dasbor Admin, & Animasi Vulkanik", () => {
     await expect(page.locator("body")).toContainText("VONA ORANGE");
     await expect(page.locator("body")).toContainText("Klimatologi & Laju Angin");
     await expect(page.locator(".eq-list-card")).toContainText("Gempa Terkini PVMBG & BMKG");
-    await expect(page.locator(".eq-list-card .panel-heading")).not.toContainText("(0)");
+    // Butuh akses internet ke MAGMA/BMKG; lewati di lingkungan uji tanpa jaringan (E2E_OFFLINE=1)
+    const env = (globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env || {};
+    if (!env.E2E_OFFLINE) {
+      await expect(page.locator(".eq-list-card .panel-heading")).not.toContainText("(0)");
+    }
     await page.waitForTimeout(420);
     await page.screenshot({ path: `${SCREENSHOT_DIR}/desktop-level3.png` });
 
@@ -276,15 +320,18 @@ test.describe("Magnovac Mode Warga, Dasbor Admin, & Animasi Vulkanik", () => {
     await page.waitForTimeout(360);
     await page.getByRole("dialog").getByRole("button", { name: "Dasbor Admin", exact: true }).click();
     await page.waitForTimeout(260);
+    await adminGo(page, "Sumber Data");
     await page.getByRole("button", { name: "Simulasi", exact: true }).click();
     await page.getByRole("button", { name: "Langkah berikutnya" }).click();
     await page.getByRole("button", { name: "Langkah berikutnya" }).click(); // Level IV
 
     // Uji Mode LIVE (konfirmasi dialog uji notifikasi + ketahanan fetch gagal is_stale)
     await page.getByRole("button", { name: "Live PVMBG", exact: true }).click();
+    await adminGo(page, "Sirene IoT");
     await page.getByRole("button", { name: "Uji notifikasi" }).click();
     await expect(page.getByRole("dialog")).toContainText("Konfirmasi uji notifikasi pada mode Live");
     await page.getByRole("button", { name: "Batal" }).click();
+    await adminGo(page, "Sumber Data");
 
     await page.route("**/api/live/poll", async (route) => {
       const currRes = await page.request.get("/api/dashboard?mode=LIVE");
@@ -299,12 +346,13 @@ test.describe("Magnovac Mode Warga, Dasbor Admin, & Animasi Vulkanik", () => {
       });
     });
     await page.getByRole("button", { name: "Periksa laporan terbaru sekarang" }).click();
-    await expect(page.locator("body")).toContainText("Data terakhir diperbarui 7 menit lalu");
+    await expect(page.locator("body")).toContainText(/Data terakhir (diperbarui|disinkronkan) 7 menit lalu/);
     await page.unroute("**/api/live/poll");
 
     // Kembalikan Mode Simulasi & tampilkan Beranda Warga pada Level IV Awas
     await page.getByRole("button", { name: "Simulasi", exact: true }).click();
     await page.getByRole("button", { name: "Lihat Tampilan Warga" }).click();
+    await closeEws(page);
 
     // Verifikasi saat di Kota Magelang (Level IV Merapi vs Level I Sumbing), tema Beranda ikut berubah sesuai gunung yang dilihat
     await page.locator(".context-location-line").click();
@@ -313,6 +361,7 @@ test.describe("Magnovac Mode Warga, Dasbor Admin, & Animasi Vulkanik", () => {
       .getByLabel("Pilih wilayah contoh koordinat")
       .selectOption("Kota Magelang (Dekat Sumbing, Merapi, Sindoro)");
     await page.getByRole("button", { name: "Tutup menu" }).click();
+    await closeEws(page);
     await page.waitForTimeout(420);
 
     await page.locator(".multi-volcano-carousel .volcano-slide").filter({ hasText: "Gunung Sumbing" }).click();
@@ -351,14 +400,17 @@ test.describe("Magnovac Mode Warga, Dasbor Admin, & Animasi Vulkanik", () => {
       .getByLabel("Pilih wilayah contoh koordinat")
       .selectOption("Desa Tegalmulyo, Kemalang, Klaten (Kaki Merapi)");
     await page.getByRole("button", { name: "Tutup menu" }).click();
+    await closeEws(page);
     await page.waitForTimeout(420);
     await expect(page.locator(".screen-explorer")).toHaveAttribute("data-volcano-level", "4");
 
     await page.locator(".slide-cta-btn").click();
     await page.waitForTimeout(540);
     await expect(page.locator(".detail-title")).toContainText("Awas");
+    await closeEws(page);
     await expect(page.locator(".smart-alert-ack-card")).toContainText("Smart Alert");
-    await page.getByRole("button", { name: "✓ Saya Terima & Aman" }).click();
+    // Tombol aman di kartu (bisa sudah "Terkonfirmasi" bila warga menjawab lewat peringatan layar penuh)
+    await page.locator(".smart-alert-ack-card .ack-tap-btn--safe").click();
     await expect(page.locator(".smart-alert-ack-card")).toContainText("Terkonfirmasi Aman");
     const firstRatioText = await page.locator(".smart-alert-ack-card .ack-ratio-pill").textContent();
     await page.getByRole("button", { name: /Terkonfirmasi Aman/i }).click();
