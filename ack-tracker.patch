@@ -1,0 +1,746 @@
+diff --git a/backend/app/main.py b/backend/app/main.py
+index 0ecd98f..49d6255 100644
+--- a/backend/app/main.py
++++ b/backend/app/main.py
+@@ -37,6 +37,7 @@ from app.models import (
+     SystemSettingRow,
+     utc_now,
+ )
++from app import response as response_module
+ from app.mqtt_dispatcher import MqttDispatcher
+ from app.rule_engine import RuleEngine
+ from app.sources.magma import MagmaSource
+@@ -151,6 +152,7 @@ def build_dashboard_payload(db: Session, mode: Optional[DataMode] = None) -> Das
+         events=[rule_engine.to_event_schema(e) for e in events],
+         replay=replay_source.get_status(),
+         mqtt_connected=mqtt_dispatcher.connected,
++        response=response_module.build_response_summary(db, resolved_mode).model_dump(mode="json"),
+     )
+ 
+ 
+@@ -348,6 +350,8 @@ async def handle_mqtt_conn(_connected: bool) -> None:
+ async def lifespan(app: FastAPI):
+     global _scheduler
+     init_db()
++    with SessionLocal() as seed_db:
++        response_module.seed_demo_recipients(seed_db)
+     loop = asyncio.get_running_loop()
+ 
+     mqtt_dispatcher.configure(
+@@ -385,6 +389,10 @@ app.add_middleware(
+ )
+ 
+ 
++response_module.set_broadcaster(broadcast_dashboard_update)
++app.include_router(response_module.router)
++
++
+ @app.get("/api/health")
+ async def get_health(db: Session = Depends(get_db)) -> dict[str, Any]:
+     online_count = db.query(DeviceRow).filter(DeviceRow.status == "ONLINE").count()
+diff --git a/backend/app/models.py b/backend/app/models.py
+index 356d3bd..2d16e70 100644
+--- a/backend/app/models.py
++++ b/backend/app/models.py
+@@ -257,6 +257,8 @@ class DashboardPayload(BaseModel):
+     events: list[EventSchema]
+     replay: ReplayStatusSchema
+     mqtt_connected: bool
++    # Ringkasan Acknowledgement + Mitigation Tracker (lihat app/response.py)
++    response: Optional[dict[str, Any]] = None
+ 
+ 
+ # --- SQLAlchemy ORM Tables ---
+diff --git a/backend/app/response.py b/backend/app/response.py
+new file mode 100644
+index 0000000..243dc56
+--- /dev/null
++++ b/backend/app/response.py
+@@ -0,0 +1,392 @@
++"""Acknowledgement (konfirmasi penerimaan) dan Mitigation Tracker.
++
++Modul mandiri supaya perubahan di file lain minimal:
++- Tabel ORM memakai Base yang sama, sehingga dibuat otomatis oleh init_db().
++- Router dipasang dari main.py; main.py mengisi broadcaster agar SSE ikut diperbarui.
++- Semua data membawa `mode` (LIVE / SIMULATION) agar data simulasi tidak tercampur data nyata.
++"""
++
++from __future__ import annotations
++
++import statistics
++import uuid
++from datetime import datetime, timezone
++from typing import Awaitable, Callable, Literal, Optional
++
++from fastapi import APIRouter, Depends, HTTPException
++from pydantic import BaseModel, Field
++from sqlalchemy import DateTime, Integer, String, Text, UniqueConstraint
++from sqlalchemy.orm import Mapped, Session, mapped_column
++
++from app.config import get_settings
++from app.database import get_db
++from app.models import Base, DataMode, EventRow, SystemSettingRow, utc_now
++
++settings = get_settings()
++
++# Jenis event yang dianggap "informasi/peringatan resmi" dan perlu dikonfirmasi.
++ALERT_EVENT_TYPES = ("LEVEL_CONFIRMED", "IOT_TEST")
++
++RecipientRole = Literal["warga", "petugas", "relawan", "sekolah"]
++TaskStatus = Literal["TODO", "DOING", "DONE"]
++
++
++# ---------------------------------------------------------------- ORM tables
++class RecipientRow(Base):
++    __tablename__ = "recipients"
++
++    recipient_id: Mapped[str] = mapped_column(String(32), primary_key=True)
++    volcano_id: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
++    name: Mapped[str] = mapped_column(String(120), nullable=False)
++    role: Mapped[str] = mapped_column(String(20), nullable=False, default="warga")
++    area: Mapped[str] = mapped_column(String(120), nullable=False, default="")
++    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
++
++
++class AckRow(Base):
++    __tablename__ = "acknowledgements"
++    __table_args__ = (UniqueConstraint("event_id", "recipient_id", name="uq_ack_event_recipient"),)
++
++    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
++    event_id: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
++    recipient_id: Mapped[str] = mapped_column(String(32), nullable=False, index=True)
++    channel: Mapped[str] = mapped_column(String(20), nullable=False, default="web")
++    mode: Mapped[str] = mapped_column(String(20), nullable=False)
++    acked_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
++
++
++class TaskRow(Base):
++    __tablename__ = "mitigation_tasks"
++
++    task_id: Mapped[str] = mapped_column(String(32), primary_key=True)
++    volcano_id: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
++    event_id: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
++    mode: Mapped[str] = mapped_column(String(20), nullable=False, index=True)
++    title: Mapped[str] = mapped_column(String(200), nullable=False)
++    assignee: Mapped[str] = mapped_column(String(120), nullable=False, default="")
++    due_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
++    status: Mapped[str] = mapped_column(String(10), nullable=False, default="TODO")
++    note: Mapped[str] = mapped_column(Text, nullable=False, default="")
++    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
++    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
++
++
++# ------------------------------------------------------------ Pydantic schema
++class RecipientIn(BaseModel):
++    name: str = Field(min_length=1, max_length=120)
++    role: RecipientRole = "warga"
++    area: str = Field(default="", max_length=120)
++    volcano_id: Optional[str] = None
++
++
++class RecipientOut(BaseModel):
++    recipient_id: str
++    volcano_id: str
++    name: str
++    role: str
++    area: str
++
++
++class AckIn(BaseModel):
++    recipient_id: str
++    channel: Literal["web", "mqtt", "petugas"] = "web"
++
++
++class AckSummary(BaseModel):
++    event_id: str
++    event_message: str
++    issued_at: datetime
++    recipients_total: int
++    acked: int
++    ack_rate: float
++    median_ack_seconds: Optional[float] = None
++    pending: list[RecipientOut] = []
++    acked_recipients: list[RecipientOut] = []
++
++
++class TaskIn(BaseModel):
++    title: str = Field(min_length=1, max_length=200)
++    assignee: str = Field(default="", max_length=120)
++    due_at: Optional[datetime] = None
++    event_id: Optional[str] = None
++    note: str = Field(default="", max_length=1000)
++    volcano_id: Optional[str] = None
++
++
++class TaskPatch(BaseModel):
++    title: Optional[str] = Field(default=None, min_length=1, max_length=200)
++    assignee: Optional[str] = Field(default=None, max_length=120)
++    due_at: Optional[datetime] = None
++    status: Optional[TaskStatus] = None
++    note: Optional[str] = Field(default=None, max_length=1000)
++
++
++class TaskItem(BaseModel):
++    task_id: str
++    volcano_id: str
++    event_id: Optional[str]
++    mode: DataMode
++    title: str
++    assignee: str
++    due_at: Optional[datetime]
++    status: TaskStatus
++    note: str
++    updated_at: datetime
++
++
++class ResponseSummary(BaseModel):
++    """Ringkasan kecil yang ikut dikirim di /api/dashboard (dan SSE)."""
++
++    latest_ack: Optional[AckSummary] = None
++    tasks_total: int = 0
++    tasks_done: int = 0
++    tasks: list[TaskItem] = []
++    recipients: list[RecipientOut] = []
++
++
++# ------------------------------------------------------------------ helpers
++def _ensure_utc(dt: datetime) -> datetime:
++    return dt.replace(tzinfo=timezone.utc) if dt.tzinfo is None else dt.astimezone(timezone.utc)
++
++
++def _active_mode(db: Session) -> DataMode:
++    row = db.query(SystemSettingRow).filter(SystemSettingRow.key == "active_mode").first()
++    if row and row.value in (DataMode.LIVE.value, DataMode.SIMULATION.value):
++        return DataMode(row.value)
++    return DataMode.SIMULATION
++
++
++def _recipient_out(r: RecipientRow) -> RecipientOut:
++    return RecipientOut(
++        recipient_id=r.recipient_id, volcano_id=r.volcano_id, name=r.name, role=r.role, area=r.area
++    )
++
++
++def _task_item(t: TaskRow) -> TaskItem:
++    return TaskItem(
++        task_id=t.task_id,
++        volcano_id=t.volcano_id,
++        event_id=t.event_id,
++        mode=DataMode(t.mode),
++        title=t.title,
++        assignee=t.assignee,
++        due_at=_ensure_utc(t.due_at) if t.due_at else None,
++        status=t.status,  # type: ignore[arg-type]
++        note=t.note,
++        updated_at=_ensure_utc(t.updated_at),
++    )
++
++
++def build_ack_summary(db: Session, event: EventRow) -> AckSummary:
++    recipients = (
++        db.query(RecipientRow)
++        .filter(RecipientRow.volcano_id == event.volcano_id)
++        .order_by(RecipientRow.name.asc())
++        .all()
++    )
++    acks = {a.recipient_id: a for a in db.query(AckRow).filter(AckRow.event_id == event.event_id).all()}
++    issued = _ensure_utc(event.issued_at)
++
++    acked_list = [r for r in recipients if r.recipient_id in acks]
++    pending_list = [r for r in recipients if r.recipient_id not in acks]
++    durations = [
++        max(0.0, (_ensure_utc(acks[r.recipient_id].acked_at) - issued).total_seconds()) for r in acked_list
++    ]
++    total = len(recipients)
++    return AckSummary(
++        event_id=event.event_id,
++        event_message=event.message,
++        issued_at=issued,
++        recipients_total=total,
++        acked=len(acked_list),
++        ack_rate=round(len(acked_list) / total, 4) if total else 0.0,
++        median_ack_seconds=round(statistics.median(durations), 1) if durations else None,
++        pending=[_recipient_out(r) for r in pending_list],
++        acked_recipients=[_recipient_out(r) for r in acked_list],
++    )
++
++
++def build_response_summary(db: Session, mode: Optional[DataMode] = None) -> ResponseSummary:
++    mode = mode or _active_mode(db)
++    latest = (
++        db.query(EventRow)
++        .filter(EventRow.mode == mode.value, EventRow.event_type.in_(ALERT_EVENT_TYPES))
++        .order_by(EventRow.issued_at.desc())
++        .first()
++    )
++    tasks = (
++        db.query(TaskRow)
++        .filter(TaskRow.mode == mode.value)
++        .order_by(TaskRow.updated_at.desc())
++        .limit(100)
++        .all()
++    )
++    recipients = db.query(RecipientRow).order_by(RecipientRow.name.asc()).all()
++    return ResponseSummary(
++        latest_ack=build_ack_summary(db, latest) if latest else None,
++        tasks_total=len(tasks),
++        tasks_done=sum(1 for t in tasks if t.status == "DONE"),
++        tasks=[_task_item(t) for t in tasks],
++        recipients=[_recipient_out(r) for r in recipients],
++    )
++
++
++def seed_demo_recipients(db: Session) -> None:
++    """Contoh penerima agar demo tidak kosong. Dilabeli '(contoh data)'."""
++    if db.query(RecipientRow).count() > 0:
++        return
++    samples = [
++        ("Ibu Sari (contoh data)", "warga", "Dusun Kaliadem"),
++        ("Pak Budi (contoh data)", "warga", "Dusun Petung"),
++        ("Rina (contoh data)", "relawan", "Posko Kaliurang"),
++        ("Petugas BPBD (contoh data)", "petugas", "BPBD Kabupaten"),
++    ]
++    for name, role, area in samples:
++        db.add(
++            RecipientRow(
++                recipient_id=f"rcp-{uuid.uuid4().hex[:8]}",
++                volcano_id=settings.default_volcano_id,
++                name=name,
++                role=role,
++                area=area,
++            )
++        )
++    db.commit()
++
++
++# ------------------------------------------------------------------- router
++router = APIRouter(prefix="/api", tags=["respons-lokal"])
++
++# Diisi oleh main.py agar perubahan di sini memicu pembaruan SSE.
++_broadcaster: Optional[Callable[[], Awaitable[None]]] = None
++
++
++def set_broadcaster(fn: Callable[[], Awaitable[None]]) -> None:
++    global _broadcaster
++    _broadcaster = fn
++
++
++async def _notify() -> None:
++    if _broadcaster is not None:
++        await _broadcaster()
++
++
++@router.get("/recipients", response_model=list[RecipientOut])
++def list_recipients(db: Session = Depends(get_db)) -> list[RecipientOut]:
++    rows = db.query(RecipientRow).order_by(RecipientRow.name.asc()).all()
++    return [_recipient_out(r) for r in rows]
++
++
++@router.post("/recipients", response_model=RecipientOut, status_code=201)
++async def create_recipient(req: RecipientIn, db: Session = Depends(get_db)) -> RecipientOut:
++    row = RecipientRow(
++        recipient_id=f"rcp-{uuid.uuid4().hex[:8]}",
++        volcano_id=req.volcano_id or settings.default_volcano_id,
++        name=req.name.strip(),
++        role=req.role,
++        area=req.area.strip(),
++    )
++    db.add(row)
++    db.commit()
++    await _notify()
++    return _recipient_out(row)
++
++
++@router.delete("/recipients/{recipient_id}", status_code=204)
++async def delete_recipient(recipient_id: str, db: Session = Depends(get_db)) -> None:
++    row = db.query(RecipientRow).filter(RecipientRow.recipient_id == recipient_id).first()
++    if not row:
++        raise HTTPException(status_code=404, detail="Penerima tidak ditemukan.")
++    db.query(AckRow).filter(AckRow.recipient_id == recipient_id).delete()
++    db.delete(row)
++    db.commit()
++    await _notify()
++
++
++@router.post("/events/{event_id}/ack", response_model=AckSummary)
++async def acknowledge_event(event_id: str, req: AckIn, db: Session = Depends(get_db)) -> AckSummary:
++    event = db.query(EventRow).filter(EventRow.event_id == event_id).first()
++    if not event:
++        raise HTTPException(status_code=404, detail="Event tidak ditemukan.")
++    recipient = db.query(RecipientRow).filter(RecipientRow.recipient_id == req.recipient_id).first()
++    if not recipient:
++        raise HTTPException(status_code=404, detail="Penerima tidak ditemukan.")
++
++    already = (
++        db.query(AckRow)
++        .filter(AckRow.event_id == event_id, AckRow.recipient_id == req.recipient_id)
++        .first()
++    )
++    if not already:  # idempoten: menekan dua kali tidak menggandakan
++        db.add(AckRow(event_id=event_id, recipient_id=req.recipient_id, channel=req.channel, mode=event.mode))
++        db.commit()
++        await _notify()
++    return build_ack_summary(db, event)
++
++
++@router.get("/events/{event_id}/acks", response_model=AckSummary)
++def get_event_acks(event_id: str, db: Session = Depends(get_db)) -> AckSummary:
++    event = db.query(EventRow).filter(EventRow.event_id == event_id).first()
++    if not event:
++        raise HTTPException(status_code=404, detail="Event tidak ditemukan.")
++    return build_ack_summary(db, event)
++
++
++@router.get("/tasks", response_model=list[TaskItem])
++def list_tasks(
++    status: Optional[TaskStatus] = None,
++    assignee: Optional[str] = None,
++    db: Session = Depends(get_db),
++) -> list[TaskItem]:
++    q = db.query(TaskRow).filter(TaskRow.mode == _active_mode(db).value)
++    if status:
++        q = q.filter(TaskRow.status == status)
++    if assignee:
++        q = q.filter(TaskRow.assignee == assignee)
++    return [_task_item(t) for t in q.order_by(TaskRow.updated_at.desc()).all()]
++
++
++@router.post("/tasks", response_model=TaskItem, status_code=201)
++async def create_task(req: TaskIn, db: Session = Depends(get_db)) -> TaskItem:
++    now = utc_now()
++    row = TaskRow(
++        task_id=f"tsk-{uuid.uuid4().hex[:8]}",
++        volcano_id=req.volcano_id or settings.default_volcano_id,
++        event_id=req.event_id,
++        mode=_active_mode(db).value,
++        title=req.title.strip(),
++        assignee=req.assignee.strip(),
++        due_at=req.due_at,
++        status="TODO",
++        note=req.note.strip(),
++        created_at=now,
++        updated_at=now,
++    )
++    db.add(row)
++    db.commit()
++    await _notify()
++    return _task_item(row)
++
++
++@router.patch("/tasks/{task_id}", response_model=TaskItem)
++async def update_task(task_id: str, req: TaskPatch, db: Session = Depends(get_db)) -> TaskItem:
++    row = db.query(TaskRow).filter(TaskRow.task_id == task_id).first()
++    if not row:
++        raise HTTPException(status_code=404, detail="Tugas tidak ditemukan.")
++    data = req.model_dump(exclude_unset=True)
++    for key, value in data.items():
++        setattr(row, key, value.strip() if isinstance(value, str) else value)
++    row.updated_at = utc_now()
++    db.commit()
++    await _notify()
++    return _task_item(row)
++
++
++@router.delete("/tasks/{task_id}", status_code=204)
++async def delete_task(task_id: str, db: Session = Depends(get_db)) -> None:
++    row = db.query(TaskRow).filter(TaskRow.task_id == task_id).first()
++    if not row:
++        raise HTTPException(status_code=404, detail="Tugas tidak ditemukan.")
++    db.delete(row)
++    db.commit()
++    await _notify()
+diff --git a/backend/tests/test_response.py b/backend/tests/test_response.py
+new file mode 100644
+index 0000000..08b49a3
+--- /dev/null
++++ b/backend/tests/test_response.py
+@@ -0,0 +1,30 @@
++import os
++import tempfile
++
++os.environ["DATABASE_URL"] = f"sqlite:///{tempfile.mkdtemp()}/test.db"
++
++from fastapi.testclient import TestClient  # noqa: E402
++
++from app.main import app  # noqa: E402
++
++
++def test_ack_and_tasks_flow():
++    with TestClient(app) as c:
++        assert c.post("/api/iot/test", json={"mode": "SIMULATION", "level": 3, "volcano_id": "merapi", "confirmed_live": False}).status_code == 200
++        summary = c.get("/api/dashboard").json()["response"]
++        ack = summary["latest_ack"]
++        assert ack and ack["recipients_total"] >= 1 and ack["acked"] == 0
++        rid = summary["recipients"][0]["recipient_id"]
++
++        first = c.post(f"/api/events/{ack['event_id']}/ack", json={"recipient_id": rid}).json()
++        again = c.post(f"/api/events/{ack['event_id']}/ack", json={"recipient_id": rid}).json()
++        assert first["acked"] == again["acked"] == 1  # idempoten
++
++        assert c.post("/api/events/tidak-ada/ack", json={"recipient_id": rid}).status_code == 404
++
++        task = c.post("/api/tasks", json={"title": "Cek posko", "assignee": "BPBD"}).json()
++        assert task["status"] == "TODO"
++        assert c.patch(f"/api/tasks/{task['task_id']}", json={"status": "DONE"}).json()["status"] == "DONE"
++        assert c.patch(f"/api/tasks/{task['task_id']}", json={"status": "XX"}).status_code == 422
++        done = c.get("/api/dashboard").json()["response"]
++        assert done["tasks_done"] == 1 and done["tasks_total"] == 1
+diff --git a/frontend/src/components/ObservatoryPages.tsx b/frontend/src/components/ObservatoryPages.tsx
+index 0f86b2d..fc9c642 100644
+--- a/frontend/src/components/ObservatoryPages.tsx
++++ b/frontend/src/components/ObservatoryPages.tsx
+@@ -14,6 +14,7 @@ import { KrbEvacuationMap } from "./KrbEvacuationMap";
+ import { BlockEvakuasi } from "./BlockEvakuasi";
+ import { BlockEdukasi } from "./BlockEdukasi";
+ import { BlockGamifikasi } from "./BlockGamifikasi";
++import { ResponsePanel } from "./ResponsePanel";
+ import {
+   buildLocationAwareEvacuationPlan,
+   getHazardZonesForVolcano,
+@@ -2164,6 +2165,8 @@ export function ObservatoryPages({
+               </div>
+             </section>
+ 
++            <ResponsePanel response={data.response} onNotify={onNotify} />
++
+             {/* Panel 3 Admin: Kelola Pos Evakuasi & Titik Kumpul */}
+             <section className="admin-card admin-posts-card" aria-label="Kelola Pos Evakuasi dan Titik Kumpul">
+               <div className="admin-card-header">
+diff --git a/frontend/src/components/ResponsePanel.tsx b/frontend/src/components/ResponsePanel.tsx
+new file mode 100644
+index 0000000..602b9f0
+--- /dev/null
++++ b/frontend/src/components/ResponsePanel.tsx
+@@ -0,0 +1,172 @@
++import { useState } from "react";
++import type { ResponseSummary, TaskStatus } from "../types";
++
++interface Props {
++  response: ResponseSummary | null | undefined;
++  onNotify: (msg: string) => void;
++}
++
++const STATUS_LABEL: Record<TaskStatus, string> = {
++  TODO: "Belum",
++  DOING: "Berjalan",
++  DONE: "Selesai",
++};
++const NEXT_STATUS: Record<TaskStatus, TaskStatus> = { TODO: "DOING", DOING: "DONE", DONE: "TODO" };
++
++async function call(method: string, url: string, body?: unknown): Promise<string | null> {
++  try {
++    const res = await fetch(url, {
++      method,
++      headers: body ? { "Content-Type": "application/json" } : undefined,
++      body: body ? JSON.stringify(body) : undefined,
++    });
++    if (res.ok) return null;
++    const err = (await res.json().catch(() => ({}))) as { detail?: string };
++    return err.detail || "Permintaan gagal.";
++  } catch {
++    return "Server tidak dapat dihubungi. Periksa koneksi lalu coba lagi.";
++  }
++}
++
++function fmtSeconds(sec: number | null): string {
++  if (sec === null) return "-";
++  if (sec < 60) return `${Math.round(sec)} detik`;
++  return `${Math.round(sec / 60)} menit`;
++}
++
++/** Rekap konfirmasi penerimaan + pelacak tugas mitigasi (halaman admin).
++ *  Data datang dari dashboard.response; pembaruan realtime lewat SSE yang sudah ada. */
++export function ResponsePanel({ response, onNotify }: Props) {
++  const [title, setTitle] = useState("");
++  const [assignee, setAssignee] = useState("");
++  const [recipientId, setRecipientId] = useState("");
++  const [busy, setBusy] = useState(false);
++
++  const ack = response?.latest_ack ?? null;
++  const tasks = response?.tasks ?? [];
++  const recipients = response?.recipients ?? [];
++
++  const run = async (fn: () => Promise<string | null>, okMsg: string) => {
++    setBusy(true);
++    const err = await fn();
++    setBusy(false);
++    onNotify(err ?? okMsg);
++    return err === null;
++  };
++
++  const submitTask = async (e: React.FormEvent) => {
++    e.preventDefault();
++    if (title.trim().length < 3) {
++      onNotify("Isi judul tugas minimal 3 karakter.");
++      return;
++    }
++    const ok = await run(
++      () => call("POST", "/api/tasks", { title, assignee, event_id: ack?.event_id ?? null }),
++      "Tugas ditambahkan"
++    );
++    if (ok) {
++      setTitle("");
++      setAssignee("");
++    }
++  };
++
++  const confirmFor = async () => {
++    if (!ack || !recipientId) {
++      onNotify("Pilih penerima yang akan dikonfirmasi.");
++      return;
++    }
++    await run(
++      () => call("POST", `/api/events/${encodeURIComponent(ack.event_id)}/ack`, { recipient_id: recipientId, channel: "petugas" }),
++      "Konfirmasi tercatat"
++    );
++  };
++
++  return (
++    <section className="admin-card admin-posts-card" aria-label="Konfirmasi penerimaan dan pelacak tugas mitigasi">
++      <div className="admin-card-header">
++        <div>
++          <h2 className="admin-card-title">Konfirmasi &amp; Tindak Lanjut Mitigasi</h2>
++          <p className="admin-card-sub">
++            Rekap penerimaan informasi resmi dan progres tugas mitigasi lokal. Bukan pengganti arahan BPBD/PVMBG.
++          </p>
++        </div>
++      </div>
++
++      {!ack ? (
++        <p className="admin-meta-note">Belum ada peringatan yang perlu dikonfirmasi.</p>
++      ) : (
++        <>
++          <p className="admin-meta-note">{ack.event_message}</p>
++          <div className="admin-event-row" role="status">
++            <strong>
++              {ack.acked} / {ack.recipients_total} terkonfirmasi ({Math.round(ack.ack_rate * 100)}%)
++            </strong>
++            <span className="admin-meta-note">Median waktu konfirmasi: {fmtSeconds(ack.median_ack_seconds)}</span>
++          </div>
++          <progress value={ack.acked} max={Math.max(1, ack.recipients_total)} aria-label="Rasio konfirmasi" style={{ width: "100%" }} />
++          <div className="admin-add-post-form">
++            <select className="admin-select" value={recipientId} onChange={(e) => setRecipientId(e.target.value)} aria-label="Penerima belum konfirmasi">
++              <option value="">Belum konfirmasi ({ack.pending.length})</option>
++              {ack.pending.map((r) => (
++                <option key={r.recipient_id} value={r.recipient_id}>
++                  {r.name} — {r.area}
++                </option>
++              ))}
++            </select>
++            <button type="button" className="admin-btn is-active" disabled={busy} onClick={() => void confirmFor()}>
++              Catat konfirmasi
++            </button>
++          </div>
++        </>
++      )}
++
++      <h3 className="admin-label" style={{ marginTop: "12px" }}>
++        Tugas mitigasi: {response?.tasks_done ?? 0} / {response?.tasks_total ?? 0} selesai
++      </h3>
++      <form className="admin-add-post-form" onSubmit={(e) => void submitTask(e)} aria-label="Form tambah tugas mitigasi">
++        <input className="admin-input" placeholder="Judul tugas" value={title} onChange={(e) => setTitle(e.target.value)} />
++        <input className="admin-input" placeholder="Penanggung jawab" value={assignee} onChange={(e) => setAssignee(e.target.value)} list="recipient-names" />
++        <datalist id="recipient-names">
++          {recipients.map((r) => (
++            <option key={r.recipient_id} value={r.name} />
++          ))}
++        </datalist>
++        <button type="submit" className="admin-btn is-active" disabled={busy}>
++          Tambah tugas
++        </button>
++      </form>
++      <div className="admin-device-list">
++        {tasks.length === 0 && <p className="admin-meta-note">Belum ada tugas.</p>}
++        {tasks.map((t) => (
++          <div key={t.task_id} className="admin-device-item">
++            <div>
++              <strong>{t.title}</strong>
++              <div className="admin-meta-note">
++                {t.assignee || "Belum ditugaskan"} · {STATUS_LABEL[t.status]}
++              </div>
++            </div>
++            <div className="admin-row-actions">
++              <button
++                type="button"
++                className="admin-btn"
++                disabled={busy}
++                onClick={() => void run(() => call("PATCH", `/api/tasks/${t.task_id}`, { status: NEXT_STATUS[t.status] }), "Status tugas diperbarui")}
++              >
++                {STATUS_LABEL[NEXT_STATUS[t.status]]}
++              </button>
++              <button
++                type="button"
++                className="admin-del-btn"
++                disabled={busy}
++                aria-label={`Hapus tugas ${t.title}`}
++                onClick={() => void run(() => call("DELETE", `/api/tasks/${t.task_id}`), "Tugas dihapus")}
++              >
++                Hapus
++              </button>
++            </div>
++          </div>
++        ))}
++      </div>
++    </section>
++  );
++}
+diff --git a/frontend/src/types/index.ts b/frontend/src/types/index.ts
+index ad948ca..26f2070 100644
+--- a/frontend/src/types/index.ts
++++ b/frontend/src/types/index.ts
+@@ -179,6 +179,7 @@ export interface DashboardPayload {
+   events: EventItem[];
+   replay: ReplayStatus;
+   mqtt_connected: boolean;
++  response?: ResponseSummary | null;
+ }
+ 
+ export interface ScenarioSummary {
+@@ -240,3 +241,47 @@ export interface ContentBundle {
+   evacuation_scenarios: EvacuationScenario[];
+   kuis: QuizQuestion[];
+ }
++
++// --- Acknowledgement + Mitigation Tracker (backend: app/response.py) ---
++export type TaskStatus = "TODO" | "DOING" | "DONE";
++
++export interface RecipientItem {
++  recipient_id: string;
++  volcano_id: string;
++  name: string;
++  role: string;
++  area: string;
++}
++
++export interface AckSummary {
++  event_id: string;
++  event_message: string;
++  issued_at: string;
++  recipients_total: number;
++  acked: number;
++  ack_rate: number;
++  median_ack_seconds: number | null;
++  pending: RecipientItem[];
++  acked_recipients: RecipientItem[];
++}
++
++export interface TaskItem {
++  task_id: string;
++  volcano_id: string;
++  event_id: string | null;
++  mode: DataMode;
++  title: string;
++  assignee: string;
++  due_at: string | null;
++  status: TaskStatus;
++  note: string;
++  updated_at: string;
++}
++
++export interface ResponseSummary {
++  latest_ack: AckSummary | null;
++  tasks_total: number;
++  tasks_done: number;
++  tasks: TaskItem[];
++  recipients: RecipientItem[];
++}

@@ -14,6 +14,7 @@ import { KrbEvacuationMap } from "./KrbEvacuationMap";
 import { BlockEvakuasi } from "./BlockEvakuasi";
 import { BlockEdukasi } from "./BlockEdukasi";
 import { BlockGamifikasi } from "./BlockGamifikasi";
+import { ResponsePanel } from "./ResponsePanel";
 import {
   buildLocationAwareEvacuationPlan,
   getHazardZonesForVolcano,
@@ -2163,6 +2164,8 @@ export function ObservatoryPages({
                 ))}
               </div>
             </section>
+
+            <ResponsePanel response={data.response} onNotify={onNotify} />
 
             {/* Panel 3 Admin: Kelola Pos Evakuasi & Titik Kumpul */}
             <section className="admin-card admin-posts-card" aria-label="Kelola Pos Evakuasi dan Titik Kumpul">

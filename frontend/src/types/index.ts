@@ -179,6 +179,7 @@ export interface DashboardPayload {
   events: EventItem[];
   replay: ReplayStatus;
   mqtt_connected: boolean;
+  response?: ResponseSummary | null;
 }
 
 export interface ScenarioSummary {
@@ -239,4 +240,48 @@ export interface ContentBundle {
   };
   evacuation_scenarios: EvacuationScenario[];
   kuis: QuizQuestion[];
+}
+
+// --- Acknowledgement + Mitigation Tracker (backend: app/response.py) ---
+export type TaskStatus = "TODO" | "DOING" | "DONE";
+
+export interface RecipientItem {
+  recipient_id: string;
+  volcano_id: string;
+  name: string;
+  role: string;
+  area: string;
+}
+
+export interface AckSummary {
+  event_id: string;
+  event_message: string;
+  issued_at: string;
+  recipients_total: number;
+  acked: number;
+  ack_rate: number;
+  median_ack_seconds: number | null;
+  pending: RecipientItem[];
+  acked_recipients: RecipientItem[];
+}
+
+export interface TaskItem {
+  task_id: string;
+  volcano_id: string;
+  event_id: string | null;
+  mode: DataMode;
+  title: string;
+  assignee: string;
+  due_at: string | null;
+  status: TaskStatus;
+  note: string;
+  updated_at: string;
+}
+
+export interface ResponseSummary {
+  latest_ack: AckSummary | null;
+  tasks_total: number;
+  tasks_done: number;
+  tasks: TaskItem[];
+  recipients: RecipientItem[];
 }

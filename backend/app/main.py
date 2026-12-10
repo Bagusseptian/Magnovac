@@ -37,6 +37,7 @@ from app.models import (
     SystemSettingRow,
     utc_now,
 )
+from app import response as response_module
 from app.mqtt_dispatcher import MqttDispatcher
 from app.rule_engine import RuleEngine
 from app.sources.magma import MagmaSource
@@ -151,6 +152,7 @@ def build_dashboard_payload(db: Session, mode: Optional[DataMode] = None) -> Das
         events=[rule_engine.to_event_schema(e) for e in events],
         replay=replay_source.get_status(),
         mqtt_connected=mqtt_dispatcher.connected,
+        response=response_module.build_response_summary(db, resolved_mode).model_dump(mode="json"),
     )
 
 
@@ -348,6 +350,8 @@ async def handle_mqtt_conn(_connected: bool) -> None:
 async def lifespan(app: FastAPI):
     global _scheduler
     init_db()
+    with SessionLocal() as seed_db:
+        response_module.seed_demo_recipients(seed_db)
     loop = asyncio.get_running_loop()
 
     mqtt_dispatcher.configure(
@@ -383,6 +387,10 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+
+response_module.set_broadcaster(broadcast_dashboard_update)
+app.include_router(response_module.router)
 
 
 @app.get("/api/health")

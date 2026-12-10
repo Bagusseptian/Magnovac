@@ -257,6 +257,8 @@ class DashboardPayload(BaseModel):
     events: list[EventSchema]
     replay: ReplayStatusSchema
     mqtt_connected: bool
+    # Ringkasan Acknowledgement + Mitigation Tracker (lihat app/response.py)
+    response: Optional[dict[str, Any]] = None
 
 
 # --- SQLAlchemy ORM Tables ---
