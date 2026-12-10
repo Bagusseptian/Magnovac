@@ -16,3 +16,5 @@ dist/
 backend/data/*.db
 backend/data/magma_token*
 .DS_Store
+
+*.patch
