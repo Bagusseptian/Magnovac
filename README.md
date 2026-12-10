@@ -32,6 +32,21 @@ Aplikasi web dan middleware IoT untuk membantu warga sekitar gunung api memahami
 
 ---
 
+## Mengunggah ke GitHub & Kerja Tim
+- **Yang tidak ikut terunggah** (diatur `.gitignore`): `backend/.env` (kredensial MAGMA & sandi), basis data `*.db`, `.venv/`, `node_modules/`, `dist/`, dan hasil uji. Kredensial hanya ada di `.env` lokal; contoh isiannya di `.env.example`.
+- **Sandi bawaan hanya untuk lokal:** `ADMIN_PASSWORD` dan `SESSION_SECRET` bawaan ada di kode publik. Backend menolak menyala bila nilai bawaan ini dipakai dengan `APP_ENV=production`.
+- **CI otomatis** (`.github/workflows/ci.yml`): setiap *push*/*pull request* menjalankan `pytest` backend, `npm run build` (type-check + build) frontend, dan `npm audit`.
+- **Langkah pertama kali:**
+  ```bash
+  git checkout main
+  git merge fitur/magnovac-v2.3
+  git remote add origin https://github.com/<akun-anda>/magnovac.git
+  git push -u origin main
+  ```
+- **Uji E2E tanpa internet:** `E2E_OFFLINE=1 npx playwright test` (backend & frontend harus sudah berjalan).
+
+---
+
 ## Cara Menjalankan
 
 ### 0. Paling Cepat di Windows (`jalankan-dev.bat`)

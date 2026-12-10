@@ -526,9 +526,30 @@ async def handle_mqtt_conn(_connected: bool) -> None:
     await broadcast_dashboard_update()
 
 
+DEV_DEFAULT_ADMIN_PASSWORD = "magnovac-posko-2026"
+DEV_DEFAULT_SESSION_SECRET = "magnovac-local-dev-session-secret-change-in-prod"
+
+
+def _guard_default_secrets() -> None:
+    """Repo ini publik: sandi & secret bawaan hanya boleh dipakai saat pengembangan lokal."""
+    using_defaults = (
+        settings.admin_password == DEV_DEFAULT_ADMIN_PASSWORD
+        or settings.session_secret == DEV_DEFAULT_SESSION_SECRET
+    )
+    if not using_defaults:
+        return
+    if settings.app_env.lower() in ("production", "prod"):
+        raise RuntimeError(
+            "ADMIN_PASSWORD / SESSION_SECRET masih memakai nilai bawaan dari repositori publik. "
+            "Isi nilai baru di backend/.env sebelum menjalankan APP_ENV=production."
+        )
+    logger.warning("Memakai ADMIN_PASSWORD/SESSION_SECRET bawaan (hanya aman untuk pengembangan lokal).")
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     global _scheduler
+    _guard_default_secrets()
     init_db()
     loop = asyncio.get_running_loop()
 
