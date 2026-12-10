@@ -375,7 +375,7 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(
-    title="MAGMA-Bridge / Edukasi & Peringatan Dini Erupsi",
+    title="Magnovac / Edukasi & Koordinasi Mitigasi Gunung Api",
     version="2.0.0",
     lifespan=lifespan,
 )

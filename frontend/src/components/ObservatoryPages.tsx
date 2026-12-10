@@ -877,7 +877,7 @@ export function ObservatoryPages({
           }`}
           data-volcano-level={atmosphereLevel}
           data-paused={spinPaused ? "true" : "false"}
-          aria-label="Beranda Siaga Gunung Api"
+          aria-label="Beranda Magnovac"
           aria-hidden={activePage !== "explorer"}
         >
           <div className="explorer-atmosphere" aria-hidden="true" />
@@ -1962,7 +1962,7 @@ export function ObservatoryPages({
         <section
           key="page-admin"
           className="app-screen screen-admin page-transition-stage"
-          aria-label="Dasbor Admin Posko MAGMA-Bridge"
+          aria-label="Dasbor Admin Posko Magnovac"
         >
           <header className="detail-topbar detail-topbar--dark">
             <div className="detail-topbar-left">

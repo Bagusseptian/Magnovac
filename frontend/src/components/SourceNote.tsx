@@ -34,7 +34,7 @@ export function SourceNote({ state }: Props) {
         </p>
       )}
       <p>
-        Aplikasi ini <strong>bukan kanal peringatan resmi PVMBG</strong>. Keputusan evakuasi mengikuti PVMBG, BNPB, dan
+        <strong>Magnovac bukan kanal peringatan resmi PVMBG</strong>. Keputusan evakuasi mengikuti PVMBG, BNPB, dan
         BPBD setempat.
       </p>
     </div>

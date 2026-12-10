@@ -3,7 +3,7 @@ import AxeBuilder from "@axe-core/playwright";
 
 const SCREENSHOT_DIR = "../docs/screenshots";
 
-test.describe("MAGMA-Bridge Mode Warga, Dasbor Admin, & Animasi Vulkanik", () => {
+test.describe("Magnovac Mode Warga, Dasbor Admin, & Animasi Vulkanik", () => {
   test("Alur lengkap Mode Warga vs Dasbor Admin, font tanpa TNR, abu vulkanik bergerak, multi-halaman I-IV, dan audit axe-core", async ({
     page,
   }) => {

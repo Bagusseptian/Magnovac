@@ -1,6 +1,6 @@
 # Rencana Arsitektur & Kontrak Teknis (`docs/RENCANA.md`)
 
-Platform Edukasi dan Kesiapsiagaan Erupsi Gunung Api dengan Notifikasi IoT (**MAGMA-Bridge / Siaga Merapi-Edukasi**).
+Platform Edukasi dan Kesiapsiagaan Erupsi Gunung Api dengan Notifikasi IoT (**Magnovac**).
 
 ---
 

@@ -369,7 +369,7 @@ export default function App() {
               <div className="skeleton-line skeleton-line--lg" />
               <div className="skeleton-line skeleton-line--md" />
               <p className="prose-block" style={{ color: "#dce7ff", marginTop: "12px" }}>
-                Memuat data pemantauan Siaga Gunung Api...
+                Memuat data pemantauan Magnovac...
               </p>
             </div>
           </div>
@@ -420,7 +420,7 @@ export default function App() {
           <SourceNote state={dashboard.current_state} />
         ) : (
           <>
-            <strong>Keterangan resmi:</strong> Aplikasi ini bukan kanal peringatan resmi PVMBG. Keputusan evakuasi mengikuti PVMBG, BNPB, dan BPBD setempat.
+            <strong>Keterangan resmi:</strong> Magnovac bukan kanal peringatan resmi PVMBG. Keputusan evakuasi mengikuti PVMBG, BNPB, dan BPBD setempat.
           </>
         )}
       </footer>

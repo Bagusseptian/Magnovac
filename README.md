@@ -1,4 +1,4 @@
-# MAGMA-Bridge — Platform Edukasi & Kesiapsiagaan Erupsi Gunung Api dengan Notifikasi IoT
+# Magnovac — Platform Edukasi & Kesiapsiagaan Erupsi Gunung Api dengan Notifikasi IoT
 
 Aplikasi web dan middleware IoT untuk membantu warga sekitar gunung api memahami status terkini, melakukan latihan evakuasi, mempelajari mitigasi kesehatan dan pertanian/peternakan, serta menerima peringatan melalui perangkat ESP32 berbasis MQTT.
 

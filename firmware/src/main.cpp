@@ -1,5 +1,5 @@
 /**
- * MAGMA-Bridge — Firmware Perangkat Peringatan Warga (ESP32 / ESP32-S3)
+ * Magnovac — Firmware Perangkat Peringatan Warga (ESP32 / ESP32-S3)
  *
  * Topik MQTT (autentikasi user/pass, QoS 1):
  * - Subscribe : gunung/<VOLCANO_ID>/notif
