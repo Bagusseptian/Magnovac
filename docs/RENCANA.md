@@ -1,6 +1,6 @@
 # Rencana Arsitektur & Kontrak Teknis (`docs/RENCANA.md`)
 
-Platform Edukasi dan Kesiapsiagaan Erupsi Gunung Api dengan Notifikasi IoT (**MAGMA-Bridge / Siaga Merapi-Edukasi**).
+Platform Edukasi dan Kesiapsiagaan Erupsi Gunung Api dengan Notifikasi IoT (**Magnovac** — sebelumnya bernama kerja *MAGMA-Bridge*).
 
 ---
 
@@ -188,7 +188,7 @@ Seluruh endpoint REST berada di prefix `/api`:
 ## 5. Struktur Folder Target
 
 ```text
-Magma-Bridge/
+Magnovac/
 ├── .env.example
 ├── .gitignore
 ├── docker-compose.yml
@@ -255,4 +255,4 @@ Magma-Bridge/
 ---
 
 ## 6. Daftar Asumsi Ringkas
-Lihat rincian penuh di [ASUMSI.md](file:///d:/Kuliah/2.Project/Magma-Bridge/docs/ASUMSI.md) mengenai penafsiran `"Curen"` → `current_state` / `"Kondisi terkini"`, temuan respons HTML aktual dari `magma.esdm.go.id`, aturan validasi 2 siklus pada simulasi, serta pemisahan catu daya MOSFET/relay pada perangkat keras.
+Lihat rincian penuh di [ASUMSI.md](ASUMSI.md) mengenai penafsiran `"Curen"` → `current_state` / `"Kondisi terkini"`, temuan respons HTML aktual dari `magma.esdm.go.id`, aturan validasi 2 siklus pada simulasi, serta pemisahan catu daya MOSFET/relay pada perangkat keras.

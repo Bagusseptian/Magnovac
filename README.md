@@ -129,3 +129,8 @@ python firmware/virtual_device.py --device-id esp32-dusun-01 --auto-ack
 - MAGMA Indonesia (`magma.esdm.go.id`) tidak mengekspos REST JSON publik pada `/api/v1/home/vona` (mengembalikan `404`); adapter `MagmaSource` mem-parsing halaman HTML `/v1/gunung-api/laporan` dan dapat terpengaruh bila struktur HTML portal berubah.
 - Angka radius zona bahaya khusus, nama pos pengungsian, rute dusun, dan nomor darurat adalah **contoh data** yang wajib diganti sesuai dokumen BPBD setempat sebelum dipakai di lapangan.
 - Web Speech API (`id-ID`) dan Vibration API bergantung pada dukungan suara bahasa Indonesia pada sistem operasi dan peramban pengguna.
+
+---
+
+## Lisensi
+Kode sumber Magnovac dirilis dengan **Lisensi MIT** — lihat [`LICENSE`](LICENSE). Data MAGMA Indonesia (PVMBG), BMKG, Open-Meteo (CC BY 4.0), dan peta OpenStreetMap (ODbL) tetap mengikuti ketentuan pemiliknya; rincian di [`docs/OPEN_SOURCE_LICENSES.md`](docs/OPEN_SOURCE_LICENSES.md).

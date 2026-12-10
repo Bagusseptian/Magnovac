@@ -6,13 +6,14 @@ interface Props {
   onNotify: (msg: string) => void;
 }
 
-const STORAGE_KEY = "magma_bridge_quiz_score_v1";
+const STORAGE_KEY = "magnovac_quiz_score_v1";
+const LEGACY_STORAGE_KEY = "magma_bridge_quiz_score_v1";
 
 export function BlockGamifikasi({ questions, onNotify }: Props) {
   const [answers, setAnswers] = useState<Record<string, number>>({});
   const [savedScore, setSavedScore] = useState<number>(() => {
     try {
-      const raw = localStorage.getItem(STORAGE_KEY);
+      const raw = localStorage.getItem(STORAGE_KEY) ?? localStorage.getItem(LEGACY_STORAGE_KEY);
       return raw ? Number(raw) : 0;
     } catch {
       return 0;

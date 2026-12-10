@@ -1,4 +1,4 @@
-# Skrip Demo 5 Menit — MAGMA-Bridge / Siaga Gunung Api (`docs/DEMO.md`)
+# Skrip Demo 5 Menit — Magnovac (Kenali Risikonya, Siapkan Responsnya) (`docs/DEMO.md`)
 
 **Persiapan sebelum demo dimulai:**
 1. Jalankan seluruh stack (`docker compose up`) atau backend + frontend lokal + simulator perangkat virtual:

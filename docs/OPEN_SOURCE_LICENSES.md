@@ -1,5 +1,9 @@
 # Kepatuhan Lisensi Open Source, Sumber Data & Transparansi AI — Magnovac
 
+> **Lisensi proyek:** kode sumber Magnovac dirilis dengan **Lisensi MIT** (lihat berkas [`LICENSE`](../LICENSE)), © 2026 Muhammad Bagus Septian, Gilang, dan Angelyn. Lisensi ini **tidak** mencakup data/layanan pihak ketiga di bagian 1 — data tersebut tetap milik dan mengikuti ketentuan pemiliknya.
+>
+> Versi dan lisensi di bawah dibaca langsung dari paket yang terpasang di lingkungan pengembangan (`backend/.venv`, `frontend/node_modules`) pada 11 Desember 2026.
+
 Dokumen ini mencatat kepatuhan lisensi perangkat lunak sumber terbuka (*open source*), sumber data resmi pemerintah, serta penggunaan alat AI dalam pengembangan aplikasi **Magnovac — *Kenali Risikonya, Siapkan Responsnya***.
 
 ---
@@ -24,44 +28,67 @@ Dokumen ini mencatat kepatuhan lisensi perangkat lunak sumber terbuka (*open sou
    - Catatan: nilai ini adalah **model prakiraan**, bukan observasi PVMBG. Kalimat klimatologi asli PVMBG tetap ditampilkan terpisah.
 4. **Data Lapangan dari Petugas & Warga (bukan data pemerintah)**
    - Konfirmasi warga (nama/sebutan, wilayah, kondisi, lokasi dibulatkan ±100 m) dan laporan korban/pengungsi diisi oleh pengguna Magnovac. Laporan korban wajib mencantumkan sumber dan baru dihitung sebagai angka utama setelah diverifikasi Admin Pusat Nasional.
-5. **Peta Dasar OpenStreetMap & Basemap CARTO**
-   - Render peta interaktif oleh **Leaflet** dengan atribusi `© OpenStreetMap contributors`.
+5. **Peta Dasar OpenStreetMap**
+   - Ubin peta `https://tile.openstreetmap.org/{z}/{x}/{y}.png`, dirender oleh **Leaflet** dengan atribusi `© OpenStreetMap contributors`.
+   - Lisensi data peta: **Open Database License (ODbL) 1.0**; penggunaan ubin mengikuti *Tile Usage Policy* OpenStreetMap Foundation.
 
 ---
 
-## 2. Daftar Dependensi Open Source — Backend (Python)
-Seluruh pustaka Python di lingkungan backend menggunakan lisensi *open source* permisif yang kompatibel dengan distribusi proyek:
+## 2. Dependensi Open Source — Backend (Python, `backend/requirements.txt`)
 
-| Paket | Versi Terpasang | Lisensi | Fungsi |
+| Paket | Versi terpasang | Lisensi | Fungsi |
 |---|---|---|---|
-| `fastapi` | `0.165.2` | MIT | Framework REST & SSE API backend |
-| `uvicorn` | `0.56.0` | BSD-3-Clause | Server ASGI berkecepatan tinggi |
-| `starlette` | `1.10.0` | BSD-3-Clause | Routing, middleware & streaming response |
-| `pydantic` / `pydantic-settings` | `2.14.4` / `2.16.4` | MIT | Validasi skema & pembaca `.env` |
-| `SQLAlchemy` | `2.1.10` | MIT | ORM SQLite cache, alert, ack, & tugas |
-| `httpx` | `0.29.0` | BSD-3-Clause | Klien HTTP asinkron ke MAGMA & BMKG |
-| `beautifulsoup4` | `4.15.0` | MIT | Parser fallback HTML |
-| `APScheduler` | `3.11.3` | MIT | Penjadwal sinkronisasi aman (`>= 60s`) |
-| `paho-mqtt` | `2.2.0` | EPL-2.0 OR BSD-3-Clause | Penerbit perintah sirine dusun (opsional) |
-| `python-dotenv` | `1.2.4` | BSD-3-Clause | Manajemen variabel `.env` lokal |
-| `pytest` | `9.2.0` | MIT | Pengujian unit & integrasi backend |
+| `fastapi` | 0.165.2 | MIT | Framework REST & SSE API |
+| `starlette` | 1.10.0 | BSD-3-Clause | Routing, middleware, streaming |
+| `uvicorn` | 0.56.0 | BSD-3-Clause | Server ASGI |
+| `pydantic` / `pydantic-core` | 2.14.4 / 2.50.5 | MIT | Validasi skema |
+| `pydantic-settings` | 2.16.4 | MIT | Pembaca konfigurasi `.env` |
+| `SQLAlchemy` | 2.1.10 | MIT | ORM SQLite (cache, alert, ack, laporan, akun petugas) |
+| `httpx` / `httpcore` | 0.29.0 / 1.0.9 | BSD-3-Clause | Klien HTTP ke MAGMA, BMKG, Open-Meteo |
+| `APScheduler` | 3.11.3 | MIT | Penjadwal sinkronisasi |
+| `paho-mqtt` | 2.2.0 | EPL-2.0 OR BSD-3-Clause (dipakai di bawah BSD-3-Clause) | Penerbit perintah sirene MQTT |
+| `beautifulsoup4` / `soupsieve` | 4.15.0 / 4.1.4 | MIT | Parser HTML cadangan portal MAGMA |
+| `python-dotenv` | 1.2.4 | BSD-3-Clause | Membaca `.env` lokal |
+| `pytest` (+ `pluggy`, `iniconfig`) | 9.2.0 | MIT | Pengujian backend |
+
+Dependensi tidak langsung yang ikut terpasang: `anyio` (MIT), `h11` (MIT), `idna` (BSD-3-Clause), `certifi` (**MPL-2.0**, berkas sertifikat CA — tidak diubah), `click` (BSD-3-Clause), `websockets` (BSD-3-Clause), `httptools` (MIT), `watchfiles` (MIT), `PyYAML` (MIT), `typing_extensions` (PSF-2.0), `typing-inspection` (MIT), `annotated-types` (MIT), `tzdata` (Apache-2.0), `tzlocal` (MIT), `colorama` (BSD), `packaging` (Apache-2.0 OR BSD-2-Clause), `Pygments` (BSD-2-Clause), `opentelemetry-api` (Apache-2.0).
 
 ---
 
-## 3. Daftar Dependensi Open Source — Frontend (Node / React / UI)
-Seluruh paket frontend teraudit menggunakan `npm audit --omit=dev` (0 *vulnerabilities*):
+## 3. Dependensi Open Source — Frontend (`frontend/package.json`)
 
-| Paket | Lisensi Umum | Fungsi |
+| Paket | Versi terpasang | Lisensi | Jenis | Fungsi |
+|---|---|---|---|---|
+| `react` / `react-dom` | 18.3.1 | MIT | runtime | Antarmuka pengguna |
+| `leaflet` | 1.9.4 | BSD-2-Clause | runtime | Peta KRB, gempa, warga, evakuasi |
+| `@types/leaflet` | 1.9.23 | MIT | tipe | Definisi tipe TypeScript Leaflet |
+| `vite` | 6.4.6 | MIT | dev | Bundler & server pengembangan |
+| `@vitejs/plugin-react` | 4.7.0 | MIT | dev | Integrasi React untuk Vite |
+| `typescript` | 5.9.3 | Apache-2.0 | dev | Pemeriksaan tipe |
+| `@playwright/test` | 1.65.2 | Apache-2.0 | dev | Uji end-to-end |
+| `@axe-core/playwright` / `axe-core` | 4.14.1 | **MPL-2.0** | dev | Audit aksesibilitas (hanya dipakai saat uji, tidak ikut dibundel) |
+
+**Huruf (Google Fonts, dimuat dari CDN):** Montserrat, Archivo, DM Sans, Atkinson Hyperlegible Next, Andika — semuanya **SIL Open Font License 1.1**.
+
+`npm audit --omit=dev --audit-level=high` dijalankan otomatis pada setiap *push* lewat GitHub Actions (`.github/workflows/ci.yml`).
+
+---
+
+## 3b. Firmware & Infrastruktur
+
+| Komponen | Lisensi | Keterangan |
 |---|---|---|
-| `react` / `react-dom` | MIT | Antarmuka pengguna responsif |
-| `leaflet` | BSD-2-Clause | Pemetaan interaktif KRB, gempa, poligon, WMS & evakuasi |
-| `vite` / `typescript` | MIT / Apache-2.0 | Bundler & pengecekan tipe statis |
-| `@playwright/test` | Apache-2.0 | Pengujian end-to-end otomatis |
-| `@axe-core/playwright` | MPL-2.0 | Audit aksesibilitas otomatis WCAG 2.0/2.1 AA |
+| `knolleary/PubSubClient` ^2.8 | MIT | Klien MQTT ESP32 (`firmware/platformio.ini`) |
+| `bblanchon/ArduinoJson` ^7.2.0 | MIT | Parsing payload JSON di ESP32 |
+| Arduino-ESP32 core (platform `espressif32`) | LGPL-2.1 | Diunduh PlatformIO saat kompilasi; tidak disertakan di repositori |
+| Image Docker `eclipse-mosquitto:2` | EPL-2.0 / EDL-1.0 | Broker MQTT (`docker-compose.yml`); tidak disertakan di repositori |
+| Wokwi (`firmware/wokwi/`) | Layanan simulasi pihak ketiga | Hanya berkas diagram rangkaian buatan tim |
+
+**Kesimpulan kompatibilitas:** seluruh dependensi berlisensi permisif (MIT, BSD, Apache-2.0, PSF-2.0) atau *weak copyleft* tingkat berkas (MPL-2.0 untuk `certifi` dan `axe-core`, EPL-2.0 opsional untuk `paho-mqtt`) yang dipakai tanpa modifikasi, sehingga kompatibel dengan rilis kode Magnovac di bawah Lisensi MIT.
 
 ---
 
 ## 4. Pernyataan Kepatuhan & Transparansi Penggunaan AI
-- Pengembangan antarmuka, integrasi klien API, dan penyusunan tes otomatis dibantu oleh asisten AI (Google Antigravity dengan model Gemini dan Claude Opus 5.5 dari Anthropic) sebagai alat bantu produktivitas di bawah arahan langsung tim **Kang Rongsok**.
+- Pengembangan antarmuka, integrasi klien API, dan penyusunan tes otomatis dibantu oleh asisten AI (Google Antigravity dengan model Gemini dan Claude Opus 5.5 dari Anthropic) sebagai alat bantu produktivitas di bawah arahan langsung tim pengembang Magnovac (Muhammad Bagus Septian, Gilang, Angelyn).
 - Seluruh logika bisnis, kredensial `.env`, token caching, dan keluaran data telah diuji serta diverifikasi secara mandiri menggunakan `pytest`, `tsc -b`, `playwright`, dan `axe-core`.
 - **Perlindungan Rahasia:** Tidak ada `MAGMA_APP_ID`, `MAGMA_SECRET_KEY`, `SESSION_SECRET`, maupun sandi produksi di dalam kode sumber atau riwayat Git.

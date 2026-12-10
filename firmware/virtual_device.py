@@ -77,7 +77,7 @@ def build_client(args: argparse.Namespace) -> mqtt.Client:
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Simulator Perangkat MQTT Virtual MAGMA-Bridge")
+    parser = argparse.ArgumentParser(description="Simulator Perangkat MQTT Virtual Magnovac")
     parser.add_argument("--host", default=os.getenv("MQTT_HOST", "localhost"))
     parser.add_argument("--port", type=int, default=int(os.getenv("MQTT_PORT", "1883")))
     parser.add_argument("--user", default=os.getenv("MQTT_DEVICE_USER", "magma_device"))

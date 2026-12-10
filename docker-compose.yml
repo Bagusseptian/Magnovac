@@ -29,7 +29,7 @@ services:
       - "8000:8000"
     environment:
       APP_ENV: ${APP_ENV:-production}
-      DATABASE_URL: sqlite:///./data/db/magma_bridge.db
+      DATABASE_URL: sqlite:///./data/db/magnovac.db
       MQTT_HOST: mosquitto
       MQTT_PORT: 1883
       MQTT_SERVER_USER: ${MQTT_SERVER_USER:-magma_server}

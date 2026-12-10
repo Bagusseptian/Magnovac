@@ -18,7 +18,7 @@ class Settings(BaseSettings):
     )
 
     app_env: str = "development"
-    database_url: str = "sqlite:///./data/magma_bridge.db"
+    database_url: str = "sqlite:///./data/magnovac.db"
     default_volcano_id: str = "merapi"
     live_poll_seconds: int = 60
     event_expires_minutes: int = 15
@@ -55,9 +55,11 @@ class Settings(BaseSettings):
     @property
     def resolved_database_url(self) -> str:
         raw = self.database_url.strip()
-        if raw == "sqlite:///./data/magma_bridge.db":
-            abs_db = (self.data_dir / "magma_bridge.db").resolve()
-            return f"sqlite:///{abs_db.as_posix()}"
+        if raw in ("sqlite:///./data/magnovac.db", "sqlite:///./data/magma_bridge.db"):
+            new_db = self.data_dir / "magnovac.db"
+            legacy_db = self.data_dir / "magma_bridge.db"  # nama lama (MAGMA-Bridge) tetap dipakai bila sudah berisi data
+            chosen = legacy_db if (legacy_db.exists() and not new_db.exists()) else new_db
+            return f"sqlite:///{chosen.resolve().as_posix()}"
         return raw
 
 

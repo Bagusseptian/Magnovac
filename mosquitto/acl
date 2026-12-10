@@ -1,4 +1,4 @@
-# ACL per topik untuk MAGMA-Bridge
+# ACL per topik untuk Magnovac
 
 # Akun backend/server memiliki hak baca & tulis pada seluruh topik gunung
 user magma_server
