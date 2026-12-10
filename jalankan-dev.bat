@@ -7,6 +7,13 @@ if not exist "backend\.venv\Scripts\python.exe" (
   pause
   exit /b 1
 )
+REM Hentikan server lama yang masih memakai port 8000 (backend) dan 5173 (frontend),
+REM termasuk yang terikat di 127.0.0.1 maupun 0.0.0.0, agar tidak ada dua backend berjalan bersamaan.
+echo Menghentikan server lama di port 8000 dan 5173 (jika ada)...
+powershell -NoProfile -ExecutionPolicy Bypass -Command "Get-NetTCPConnection -State Listen -ErrorAction SilentlyContinue | Where-Object { $_.LocalPort -in 8000,5173 } | Select-Object -ExpandProperty OwningProcess -Unique | ForEach-Object { Write-Host (\"  - menghentikan PID \" + $_); Stop-Process -Id $_ -Force -ErrorAction SilentlyContinue }"
+timeout /t 2 /nobreak >nul
 start "Magnovac Backend :8000" cmd /k "cd /d backend && .venv\Scripts\python.exe -m uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload"
 start "Magnovac Frontend :5173" cmd /k "cd /d frontend && npm run dev"
-echo Backend: http://127.0.0.1:8000  ^|  Frontend: http://localhost:5173
+echo.
+echo Backend : http://127.0.0.1:8000/api/health  (harus berisi "api_version":"2.3")
+echo Frontend: http://localhost:5173
