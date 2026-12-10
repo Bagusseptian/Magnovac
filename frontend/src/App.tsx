@@ -1,9 +1,16 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type {
+  AdminSession,
+  AlertMetrics,
   ContentBundle,
   DashboardPayload,
   DataMode,
+  EarthquakeItem,
+  GeohazardMyLocation,
+  MitigationSummary,
+  MitigationTask,
   ScenarioSummary,
+  SmartAlert,
   UserProfile,
 } from "./types";
 import { useSpeech } from "./hooks/useSpeech";
@@ -19,6 +26,7 @@ import {
 } from "./utils/volcanoGeo";
 
 const API_BASE = "";
+const ADMIN_TOKEN_KEY = "magnovac_admin_token";
 
 export default function App() {
   const [dashboard, setDashboard] = useState<DashboardPayload | null>(null);
@@ -34,6 +42,31 @@ export default function App() {
   const [userCoords, setUserCoords] = useState<Coordinates>(PRESET_USER_LOCATIONS[0]);
   const [toast, setToast] = useState<string | null>(null);
   const [liveAnnouncement, setLiveAnnouncement] = useState("");
+  const [adminToken, setAdminToken] = useState<string>(() => {
+    try {
+      return sessionStorage.getItem(ADMIN_TOKEN_KEY) || "";
+    } catch {
+      return "";
+    }
+  });
+  const [adminSession, setAdminSession] = useState<AdminSession>({ authenticated: false });
+  const [alerts, setAlerts] = useState<SmartAlert[]>([]);
+  const [alertMetrics, setAlertMetrics] = useState<AlertMetrics>({
+    total_alerts: 0,
+    total_acks: 0,
+    overall_ack_ratio_pct: 0,
+    avg_response_sec: 0,
+  });
+  const [tasks, setTasks] = useState<MitigationTask[]>([]);
+  const [taskSummary, setTaskSummary] = useState<MitigationSummary>({
+    total: 0,
+    belum: 0,
+    proses: 0,
+    selesai: 0,
+  });
+  const [earthquakes, setEarthquakes] = useState<EarthquakeItem[]>([]);
+  const [eqLoading, setEqLoading] = useState(false);
+  const [myLocGeohazard, setMyLocGeohazard] = useState<GeohazardMyLocation | null>(null);
   const prevLevelRef = useRef<number | null>(null);
   const speech = useSpeech();
 
@@ -68,6 +101,49 @@ export default function App() {
     }
   }, []);
 
+  const loadAlertsAndTasks = useCallback(async () => {
+    try {
+      const [alRes, tkRes] = await Promise.all([
+        fetch(`${API_BASE}/api/alerts`),
+        fetch(`${API_BASE}/api/mitigation/tasks`),
+      ]);
+      if (alRes.ok) {
+        const aj = (await alRes.json()) as { alerts?: SmartAlert[]; metrics?: AlertMetrics };
+        if (Array.isArray(aj.alerts)) setAlerts(aj.alerts);
+        if (aj.metrics) setAlertMetrics(aj.metrics);
+      }
+      if (tkRes.ok) {
+        const tj = (await tkRes.json()) as { tasks?: MitigationTask[]; summary?: MitigationSummary };
+        if (Array.isArray(tj.tasks)) setTasks(tj.tasks);
+        if (tj.summary) setTaskSummary(tj.summary);
+      }
+    } catch {
+      // Abaikan gangguan sementara
+    }
+  }, []);
+
+  const loadEarthquakes = useCallback(async (search = "", startDate = "", endDate = "") => {
+    setEqLoading(true);
+    try {
+      const qs = new URLSearchParams();
+      if (search) qs.set("search", search);
+      if (startDate) qs.set("start_date", startDate);
+      if (endDate) qs.set("end_date", endDate);
+      const qStr = qs.toString() ? `?${qs.toString()}` : "";
+      const res = await fetch(`${API_BASE}/api/earthquakes${qStr}`);
+      if (res.ok) {
+        const json = (await res.json()) as { ok?: boolean; items?: EarthquakeItem[] };
+        if (json.ok && Array.isArray(json.items)) {
+          setEarthquakes(json.items);
+        }
+      }
+    } catch {
+      // Abaikan
+    } finally {
+      setEqLoading(false);
+    }
+  }, []);
+
   const loadInitial = useCallback(async () => {
     const [dashRes, scRes] = await Promise.all([
       fetch(`${API_BASE}/api/dashboard`),
@@ -80,11 +156,51 @@ export default function App() {
       const json = (await scRes.json()) as ScenarioSummary[];
       setScenarios(Array.isArray(json) ? json : []);
     }
-  }, []);
+    void loadAlertsAndTasks();
+  }, [loadAlertsAndTasks]);
 
   useEffect(() => {
     void loadInitial();
-  }, [loadInitial]);
+    void loadEarthquakes();
+  }, [loadInitial, loadEarthquakes]);
+
+  useEffect(() => {
+    let cancelled = false;
+    fetch(`${API_BASE}/api/geohazard/my-location?lat=${userCoords.lat}&lng=${userCoords.lon}`)
+      .then((res) => (res.ok ? res.json() : null))
+      .then((json: GeohazardMyLocation | null) => {
+        if (!cancelled && json && json.ok) {
+          setMyLocGeohazard(json);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [userCoords.lat, userCoords.lon]);
+
+  useEffect(() => {
+    if (!adminToken) {
+      setAdminSession({ authenticated: false });
+      return;
+    }
+    fetch(`${API_BASE}/api/auth/me`, {
+      headers: { Authorization: `Bearer ${adminToken}` },
+    })
+      .then((r) => (r.ok ? r.json() : { authenticated: false }))
+      .then((sess: AdminSession) => {
+        if (!sess.authenticated) {
+          setAdminToken("");
+          try {
+            sessionStorage.removeItem(ADMIN_TOKEN_KEY);
+          } catch {
+            // ignore
+          }
+        }
+        setAdminSession(sess);
+      })
+      .catch(() => setAdminSession({ authenticated: false }));
+  }, [adminToken]);
 
   // Bila izin GPS browser sudah diberikan sebelumnya, otomatis posisikan aplikasi pada lokasi pengguna
   useEffect(() => {
@@ -135,6 +251,7 @@ export default function App() {
       try {
         const next = JSON.parse(event.data) as DashboardPayload;
         setDashboard(next);
+        void loadAlertsAndTasks();
       } catch {
         // Keepalive
       }
@@ -159,8 +276,173 @@ export default function App() {
     prevLevelRef.current = lvl;
   }, [dashboard, profile, speech]);
 
+  const adminFetch = useCallback(
+    async (url: string, init: RequestInit = {}): Promise<Response> => {
+      const headers = new Headers(init.headers);
+      if (adminToken) {
+        headers.set("Authorization", `Bearer ${adminToken}`);
+      }
+      const res = await fetch(url, { ...init, headers });
+      if (res.status === 401) {
+        setAdminToken("");
+        setAdminSession({ authenticated: false });
+        try {
+          sessionStorage.removeItem(ADMIN_TOKEN_KEY);
+        } catch {
+          // ignore
+        }
+        showToast("Sesi petugas diperlukan — silakan login petugas posko.");
+      }
+      return res;
+    },
+    [adminToken, showToast]
+  );
+
+  const handleAdminLogin = async (username: string, password: string): Promise<{ ok: boolean; error?: string }> => {
+    try {
+      const res = await fetch(`${API_BASE}/api/auth/login`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ username, password }),
+      });
+      const json = (await res.json()) as {
+        authenticated?: boolean;
+        username?: string;
+        role?: string;
+        token?: string;
+        expires_at?: string;
+        detail?: string;
+      };
+      if (res.ok && json.token) {
+        setAdminToken(json.token);
+        setAdminSession({
+          authenticated: true,
+          username: json.username,
+          role: json.role,
+          expires_at: json.expires_at,
+        });
+        try {
+          sessionStorage.setItem(ADMIN_TOKEN_KEY, json.token);
+        } catch {
+          // ignore
+        }
+        showToast(`Selamat bertugas, ${json.username}`);
+        return { ok: true };
+      }
+      return { ok: false, error: json.detail || "Login petugas gagal." };
+    } catch {
+      return { ok: false, error: "Gagal terhubung ke server autentikasi." };
+    }
+  };
+
+  const handleAdminLogout = async () => {
+    await fetch(`${API_BASE}/api/auth/logout`, { method: "POST" }).catch(() => {});
+    setAdminToken("");
+    setAdminSession({ authenticated: false });
+    try {
+      sessionStorage.removeItem(ADMIN_TOKEN_KEY);
+    } catch {
+      // ignore
+    }
+    showToast("Sesi petugas diakhiri");
+  };
+
+  const handleAckAlert = async (
+    alertId: string,
+    ack: {
+      recipient_name: string;
+      area_label: string;
+      condition_status: "AMAN" | "SIAGA_EVAKUASI" | "BUTUH_BANTUAN";
+      notes: string;
+    }
+  ): Promise<boolean> => {
+    const res = await fetch(`${API_BASE}/api/alerts/${encodeURIComponent(alertId)}/ack`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(ack),
+    });
+    if (res.ok) {
+      await loadAlertsAndTasks();
+      showToast("Konfirmasi penerimaan & kondisi Anda tercatat");
+      return true;
+    }
+    const err = (await res.json().catch(() => ({}))) as { detail?: string };
+    showToast(err.detail || "Gagal mencatat konfirmasi");
+    return false;
+  };
+
+  const handleCreateAlert = async (payload: {
+    volcano_id: string;
+    volcano_name: string;
+    level: number;
+    title: string;
+    summary: string;
+    official_recommendation: string;
+    target_area: string;
+    target_recipients: number;
+    mode: DataMode;
+  }): Promise<boolean> => {
+    const res = await adminFetch(`${API_BASE}/api/alerts`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ ...payload, source_type: "MANUAL_ADMIN" }),
+    });
+    if (res.ok) {
+      await loadAlertsAndTasks();
+      showToast("Smart Alert dikirim ke warga & relawan");
+      return true;
+    }
+    return false;
+  };
+
+  const handleCreateTask = async (task: {
+    volcano_id: string;
+    title: string;
+    assignee: string;
+    target_area: string;
+    priority: "TINGGI" | "SEDANG" | "RENDAH";
+    notes: string;
+  }): Promise<boolean> => {
+    const res = await adminFetch(`${API_BASE}/api/mitigation/tasks`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(task),
+    });
+    if (res.ok) {
+      await loadAlertsAndTasks();
+      showToast("Tugas mitigasi ditambahkan");
+      return true;
+    }
+    return false;
+  };
+
+  const handleUpdateTaskStatus = async (
+    taskId: string,
+    status: "BELUM" | "PROSES" | "SELESAI"
+  ): Promise<void> => {
+    const res = await adminFetch(`${API_BASE}/api/mitigation/tasks/${encodeURIComponent(taskId)}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ status }),
+    });
+    if (res.ok) {
+      await loadAlertsAndTasks();
+      showToast(`Status tugas diperbarui menjadi ${status}`);
+    }
+  };
+
+  const handleDeleteTask = async (taskId: string): Promise<void> => {
+    const res = await adminFetch(`${API_BASE}/api/mitigation/tasks/${encodeURIComponent(taskId)}`, {
+      method: "DELETE",
+    });
+    if (res.ok) {
+      await loadAlertsAndTasks();
+      showToast("Tugas mitigasi dihapus");
+    }
+  };
+
   const handleModeChange = async (nextMode: DataMode) => {
-    const res = await fetch(`${API_BASE}/api/mode`, {
+    const res = await adminFetch(`${API_BASE}/api/mode`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ mode: nextMode }),
@@ -176,7 +458,7 @@ export default function App() {
     scenario?: string,
     speed?: 1 | 10 | 60
   ) => {
-    const res = await fetch(`${API_BASE}/api/replay/control`, {
+    const res = await adminFetch(`${API_BASE}/api/replay/control`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ action, scenario, speed }),
@@ -187,7 +469,7 @@ export default function App() {
   };
 
   const handleManualLivePoll = async () => {
-    const res = await fetch(`${API_BASE}/api/live/poll`, { method: "POST" });
+    const res = await adminFetch(`${API_BASE}/api/live/poll`, { method: "POST" });
     if (res.ok) {
       const next = (await res.json()) as DashboardPayload;
       setDashboard(next);
@@ -200,7 +482,7 @@ export default function App() {
   };
 
   const handleSendIotTest = async (mode: DataMode, level: number, confirmedLive: boolean) => {
-    const res = await fetch(`${API_BASE}/api/iot/test`, {
+    const res = await adminFetch(`${API_BASE}/api/iot/test`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
@@ -213,7 +495,7 @@ export default function App() {
     if (res.ok) {
       showToast(mode === "SIMULATION" ? "Uji notifikasi simulasi dikirim" : "Notifikasi uji mode Live dikirim");
       void loadInitial();
-    } else {
+    } else if (res.status !== 401) {
       const err = (await res.json()) as { detail?: string };
       showToast(err.detail || "Gagal mengirim uji notifikasi");
     }
@@ -224,7 +506,7 @@ export default function App() {
     locationLabel: string,
     status: "ONLINE" | "OFFLINE"
   ): Promise<boolean> => {
-    const res = await fetch(`${API_BASE}/api/devices`, {
+    const res = await adminFetch(`${API_BASE}/api/devices`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
@@ -240,19 +522,19 @@ export default function App() {
       showToast(`Perangkat ${deviceId} berhasil ditambahkan`);
       return true;
     }
-    const err = (await res.json()) as { detail?: string };
+    const err = (await res.json().catch(() => ({}))) as { detail?: string };
     showToast(err.detail || "Gagal menambahkan perangkat");
     return false;
   };
 
   const handleDeleteDevice = async (deviceId: string) => {
-    const res = await fetch(`${API_BASE}/api/devices/${encodeURIComponent(deviceId)}`, {
+    const res = await adminFetch(`${API_BASE}/api/devices/${encodeURIComponent(deviceId)}`, {
       method: "DELETE",
     });
     if (res.ok) {
       setDashboard((await res.json()) as DashboardPayload);
       showToast(`Perangkat ${deviceId} dihapus`);
-    } else {
+    } else if (res.status !== 401) {
       const err = (await res.json()) as { detail?: string };
       showToast(err.detail || "Gagal menghapus perangkat");
     }
@@ -264,7 +546,7 @@ export default function App() {
     route: string;
     capacity: number;
   }): Promise<boolean> => {
-    const res = await fetch(`${API_BASE}/api/evacuation-posts`, {
+    const res = await adminFetch(`${API_BASE}/api/evacuation-posts`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(post),
@@ -274,19 +556,19 @@ export default function App() {
       showToast(`Pos evakuasi "${post.name}" ditambahkan`);
       return true;
     }
-    const err = (await res.json()) as { detail?: string };
+    const err = (await res.json().catch(() => ({}))) as { detail?: string };
     showToast(err.detail || "Gagal menambahkan pos evakuasi");
     return false;
   };
 
   const handleDeleteEvacuationPost = async (name: string) => {
-    const res = await fetch(`${API_BASE}/api/evacuation-posts?name=${encodeURIComponent(name)}`, {
+    const res = await adminFetch(`${API_BASE}/api/evacuation-posts?name=${encodeURIComponent(name)}`, {
       method: "DELETE",
     });
     if (res.ok) {
       setDashboard((await res.json()) as DashboardPayload);
       showToast(`Pos evakuasi "${name}" dihapus`);
-    } else {
+    } else if (res.status !== 401) {
       const err = (await res.json()) as { detail?: string };
       showToast(err.detail || "Gagal menghapus pos evakuasi");
     }
@@ -298,7 +580,7 @@ export default function App() {
     min_distance_km: number;
     notes: string;
   }): Promise<boolean> => {
-    const res = await fetch(`${API_BASE}/api/shelter-zones`, {
+    const res = await adminFetch(`${API_BASE}/api/shelter-zones`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(shelter),
@@ -308,19 +590,19 @@ export default function App() {
       showToast(`Zona berlindung "${shelter.name}" ditambahkan`);
       return true;
     }
-    const err = (await res.json()) as { detail?: string };
+    const err = (await res.json().catch(() => ({}))) as { detail?: string };
     showToast(err.detail || "Gagal menambahkan saran zona berlindung");
     return false;
   };
 
   const handleDeleteShelterZone = async (name: string) => {
-    const res = await fetch(`${API_BASE}/api/shelter-zones?name=${encodeURIComponent(name)}`, {
+    const res = await adminFetch(`${API_BASE}/api/shelter-zones?name=${encodeURIComponent(name)}`, {
       method: "DELETE",
     });
     if (res.ok) {
       setDashboard((await res.json()) as DashboardPayload);
       showToast(`Zona berlindung "${name}" dihapus`);
-    } else {
+    } else if (res.status !== 401) {
       const err = (await res.json()) as { detail?: string };
       showToast(err.detail || "Gagal menghapus zona berlindung");
     }
@@ -408,6 +690,22 @@ export default function App() {
             onDeleteEvacuationPost={handleDeleteEvacuationPost}
             onAddShelterZone={handleAddShelterZone}
             onDeleteShelterZone={handleDeleteShelterZone}
+            adminSession={adminSession}
+            onAdminLogin={handleAdminLogin}
+            onAdminLogout={handleAdminLogout}
+            alerts={alerts}
+            alertMetrics={alertMetrics}
+            onAckAlert={handleAckAlert}
+            onCreateAlert={handleCreateAlert}
+            tasks={tasks}
+            taskSummary={taskSummary}
+            onCreateTask={handleCreateTask}
+            onUpdateTaskStatus={handleUpdateTaskStatus}
+            onDeleteTask={handleDeleteTask}
+            earthquakes={earthquakes}
+            eqLoading={eqLoading}
+            onFilterEarthquakes={loadEarthquakes}
+            myLocGeohazard={myLocGeohazard}
             onNotify={showToast}
             speech={speech}
           />
@@ -415,7 +713,8 @@ export default function App() {
       </main>
 
       <footer className={`site-footer ${activePage === "explorer" ? "site-footer--explorer" : ""}`}>
-        <strong>Keterangan resmi:</strong> Aplikasi edukasi dan simulasi. Keputusan evakuasi resmi selalu mengikuti PVMBG, BNPB, dan BPBD setempat.
+        <strong>Magnovac</strong> — Kenali Risikonya, Siapkan Responsnya • Sumber data:{" "}
+        <strong>MAGMA Indonesia, PVMBG</strong> (bukan kanal peringatan resmi PVMBG).
       </footer>
 
       {toast && (

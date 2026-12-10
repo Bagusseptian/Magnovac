@@ -116,6 +116,23 @@
   --device-shadow: 0 34px 68px -18px rgba(19, 30, 74, 0.45), 0 12px 26px -10px rgba(19, 30, 74, 0.25);
   --card-shadow: 0 22px 38px -14px rgba(15, 23, 68, 0.42);
   --cta-shadow: 0 10px 22px -6px rgba(199, 134, 0, 0.55);
+
+  /* Smart Alert, Acknowledgement & Mitigation Tracker */
+  --ack-btn-bg: #127a43;
+  --ack-btn-bg-hover: #0e6135;
+  --ack-done-bg: #ebf9f1;
+  --ack-done-ink: #0e5832;
+  --task-todo-bg: #f1f5f9;
+  --task-todo-ink: #334155;
+  --task-prog-bg: #fef3c7;
+  --task-prog-ink: #8a5e00;
+  --task-done-bg: #dcfce7;
+  --task-done-ink: #14532d;
+  --eq-shallow-color: #dc2626;
+  --eq-mid-color: #ea580c;
+  --eq-deep-color: #2563eb;
+  --attrib-bar-bg: rgba(15, 23, 68, 0.05);
+  --attrib-bar-ink: #334155;
 }
 
 /* Kesiapan mode gelap */

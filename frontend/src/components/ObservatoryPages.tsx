@@ -1,10 +1,17 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import type {
+  AdminSession,
+  AlertMetrics,
   ContentBundle,
   CurrentState,
   DashboardPayload,
   DataMode,
+  EarthquakeItem,
+  GeohazardMyLocation,
+  MitigationSummary,
+  MitigationTask,
   ScenarioSummary,
+  SmartAlert,
   UserProfile,
 } from "../types";
 import { LevelShapeIcon } from "./LevelShapeIcon";
@@ -361,6 +368,47 @@ interface Props {
     notes: string;
   }) => Promise<boolean>;
   onDeleteShelterZone: (name: string) => Promise<void>;
+  adminSession: AdminSession;
+  onAdminLogin: (username: string, password: string) => Promise<{ ok: boolean; error?: string }>;
+  onAdminLogout: () => Promise<void>;
+  alerts: SmartAlert[];
+  alertMetrics: AlertMetrics;
+  onAckAlert: (
+    alertId: string,
+    ack: {
+      recipient_name: string;
+      area_label: string;
+      condition_status: "AMAN" | "SIAGA_EVAKUASI" | "BUTUH_BANTUAN";
+      notes: string;
+    }
+  ) => Promise<boolean>;
+  onCreateAlert: (payload: {
+    volcano_id: string;
+    volcano_name: string;
+    level: number;
+    title: string;
+    summary: string;
+    official_recommendation: string;
+    target_area: string;
+    target_recipients: number;
+    mode: DataMode;
+  }) => Promise<boolean>;
+  tasks: MitigationTask[];
+  taskSummary: MitigationSummary;
+  onCreateTask: (task: {
+    volcano_id: string;
+    title: string;
+    assignee: string;
+    target_area: string;
+    priority: "TINGGI" | "SEDANG" | "RENDAH";
+    notes: string;
+  }) => Promise<boolean>;
+  onUpdateTaskStatus: (taskId: string, status: "BELUM" | "PROSES" | "SELESAI") => Promise<void>;
+  onDeleteTask: (taskId: string) => Promise<void>;
+  earthquakes: EarthquakeItem[];
+  eqLoading: boolean;
+  onFilterEarthquakes: (search?: string, startDate?: string, endDate?: string) => Promise<void>;
+  myLocGeohazard: GeohazardMyLocation | null;
   onNotify: (msg: string) => void;
   speech: {
     supported: boolean;
@@ -460,6 +508,22 @@ export function ObservatoryPages({
   onDeleteEvacuationPost,
   onAddShelterZone,
   onDeleteShelterZone,
+  adminSession,
+  onAdminLogin,
+  onAdminLogout,
+  alerts,
+  alertMetrics,
+  onAckAlert,
+  onCreateAlert,
+  tasks,
+  taskSummary,
+  onCreateTask,
+  onUpdateTaskStatus,
+  onDeleteTask,
+  earthquakes,
+  eqLoading,
+  onFilterEarthquakes,
+  myLocGeohazard,
   onNotify,
   speech,
 }: Props) {
@@ -488,6 +552,34 @@ export function ObservatoryPages({
   const [showFallbackVolcano, setShowFallbackVolcano] = useState(false);
   const [newDeviceId, setNewDeviceId] = useState("");
   const [newDeviceLocation, setNewDeviceLocation] = useState("");
+  const [loginUser, setLoginUser] = useState("petugas");
+  const [loginPass, setLoginPass] = useState("");
+  const [loginError, setLoginError] = useState<string | null>(null);
+  const [loggingIn, setLoggingIn] = useState(false);
+
+  const [ackName, setAckName] = useState("Warga Terdaftar");
+  const [ackCondition, setAckCondition] = useState<"AMAN" | "SIAGA_EVAKUASI" | "BUTUH_BANTUAN">("AMAN");
+  const [ackNotes, setAckNotes] = useState("");
+  const [ackSubmitting, setAckSubmitting] = useState(false);
+  const [ackDoneIds, setAckDoneIds] = useState<string[]>([]);
+  const [alertModalOpen, setAlertModalOpen] = useState(false);
+
+  const [newAlertTitle, setNewAlertTitle] = useState("");
+  const [newAlertArea, setNewAlertArea] = useState("Sektor Selatan - Sleman & Klaten");
+  const [newAlertRec, setNewAlertRec] = useState("");
+  const [newAlertRecipients, setNewAlertRecipients] = useState("150");
+  const [creatingAlert, setCreatingAlert] = useState(false);
+
+  const [newTaskTitle, setNewTaskTitle] = useState("");
+  const [newTaskAssignee, setNewTaskAssignee] = useState("Tim TRC BPBD");
+  const [newTaskArea, setNewTaskArea] = useState("Desa Penyangga KRB");
+  const [newTaskPriority, setNewTaskPriority] = useState<"TINGGI" | "SEDANG" | "RENDAH">("TINGGI");
+  const [newTaskNotes, setNewTaskNotes] = useState("");
+  const [creatingTask, setCreatingTask] = useState(false);
+
+  const [eqSearch, setEqSearch] = useState("");
+  const [eqStartDate, setEqStartDate] = useState("");
+  const [eqEndDate, setEqEndDate] = useState("");
   const [newDeviceStatus, setNewDeviceStatus] = useState<"ONLINE" | "OFFLINE">("ONLINE");
   const [addingDevice, setAddingDevice] = useState(false);
   const [newPostName, setNewPostName] = useState("");
@@ -682,6 +774,91 @@ export function ObservatoryPages({
   const onlineDevices = data.devices.filter((d) => d.status === "ONLINE").length;
 
   const isSim = data.active_mode === "SIMULATION";
+
+  const activeAlert: SmartAlert | undefined =
+    alerts.find((a) => a.volcano_id === selectedEval?.volcano.id) || alerts[0];
+  const officialRecommendationText =
+    ((liveReport as { official_recommendation?: string } | undefined)?.official_recommendation) ||
+    data.current_state.official_recommendation ||
+    activeMeta.guidance;
+
+  const handleLoginSubmit = async (e: FormEvent) => {
+    e.preventDefault();
+    setLoggingIn(true);
+    setLoginError(null);
+    const res = await onAdminLogin(loginUser.trim(), loginPass);
+    setLoggingIn(false);
+    if (!res.ok) {
+      setLoginError(res.error || "Username atau kata sandi salah.");
+    } else {
+      setLoginPass("");
+    }
+  };
+
+  const handleQuickAckSubmit = async (
+    alertObj: SmartAlert,
+    condition: "AMAN" | "SIAGA_EVAKUASI" | "BUTUH_BANTUAN"
+  ) => {
+    setAckSubmitting(true);
+    const ok = await onAckAlert(alertObj.id, {
+      recipient_name: ackName.trim() || "Warga Magnovac",
+      area_label: userCoords.label.split("(")[0].trim() || "Wilayah Sekitar",
+      condition_status: condition,
+      notes: ackNotes.trim(),
+    });
+    setAckSubmitting(false);
+    if (ok) {
+      setAckDoneIds((prev) => (prev.includes(alertObj.id) ? prev : [...prev, alertObj.id]));
+      setAckNotes("");
+    }
+  };
+
+  const handleCreateAlertSubmit = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!newAlertTitle.trim()) {
+      onNotify("Judul peringatan harus diisi.");
+      return;
+    }
+    setCreatingAlert(true);
+    const ok = await onCreateAlert({
+      volcano_id: selectedEval?.volcano.id || data.current_state.volcano_id,
+      volcano_name: viewVolcanoName,
+      level: confirmedLevel,
+      title: newAlertTitle.trim(),
+      summary: `${viewVolcanoName} (Level ${activeMeta.roman} — ${activeMeta.name}): ${newAlertTitle.trim()}`,
+      official_recommendation: newAlertRec.trim() || officialRecommendationText,
+      target_area: newAlertArea.trim() || "Wilayah Terdampak KRB",
+      target_recipients: Math.max(1, Number(newAlertRecipients) || 120),
+      mode: data.active_mode,
+    });
+    setCreatingAlert(false);
+    if (ok) {
+      setNewAlertTitle("");
+      setNewAlertRec("");
+    }
+  };
+
+  const handleCreateTaskSubmit = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!newTaskTitle.trim()) {
+      onNotify("Nama tugas mitigasi wajib diisi.");
+      return;
+    }
+    setCreatingTask(true);
+    const ok = await onCreateTask({
+      volcano_id: selectedEval?.volcano.id || data.current_state.volcano_id,
+      title: newTaskTitle.trim(),
+      assignee: newTaskAssignee.trim() || "Tim Posko",
+      target_area: newTaskArea.trim() || "Wilayah Sekitar",
+      priority: newTaskPriority,
+      notes: newTaskNotes.trim(),
+    });
+    setCreatingTask(false);
+    if (ok) {
+      setNewTaskTitle("");
+      setNewTaskNotes("");
+    }
+  };
 
   const handleUseBrowserGps = () => {
     if (typeof navigator === "undefined" || !("geolocation" in navigator)) {
@@ -972,6 +1149,9 @@ export function ObservatoryPages({
             </header>
 
             <div className="explorer-context-head">
+              <div className="magnovac-brand-tag" aria-label="Identitas Magnovac">
+                <strong>Magnovac</strong> • Kenali Risikonya, Siapkan Responsnya
+              </div>
               <h1 className="explorer-title">
                 <span className="title-desktop-text">
                   {displayedVolcanoes.length > 1 ? "Siaga Gunung Berapi" : viewVolcanoName}
@@ -1218,6 +1398,15 @@ export function ObservatoryPages({
                       {p.label}
                     </button>
                   ))}
+                {activeAlert && (
+                  <button
+                    type="button"
+                    className="explorer-nav-pill explorer-nav-pill--alert"
+                    onClick={() => setAlertModalOpen(true)}
+                  >
+                    🔔 Peringatan & Konfirmasi ({activeAlert.ack_count}/{activeAlert.target_recipients})
+                  </button>
+                )}
               </nav>
             </footer>
           </div>
@@ -1470,10 +1659,63 @@ export function ObservatoryPages({
                     </span>
                   </div>
                   <div className="detail-action-chip">
-                    <span className="detail-action-title">Rekomendasi Level {activeMeta.roman}</span>
-                    <span className="detail-action-text">{activeMeta.guidance}</span>
+                    <span className="detail-action-title">Rekomendasi Resmi PVMBG (Level {activeMeta.roman})</span>
+                    <span className="detail-action-text">{officialRecommendationText}</span>
+                    <span className="magma-attrib-note">
+                      Sumber: MAGMA Indonesia, PVMBG • {lastUpdatedText}
+                    </span>
                   </div>
                 </div>
+
+                {activeAlert && (
+                  <section className="smart-alert-ack-card" aria-label="Peringatan Pintar dan Konfirmasi Warga">
+                    <div className="smart-alert-ack-head">
+                      <div>
+                        <span className="smart-alert-kicker">
+                          Smart Alert • Level {activeAlert.level} ({activeAlert.target_area})
+                        </span>
+                        <h3 className="smart-alert-title">{activeAlert.title}</h3>
+                      </div>
+                      <span className="ack-ratio-pill">
+                        {activeAlert.ack_count}/{activeAlert.target_recipients} warga ({activeAlert.ack_ratio_pct}%)
+                      </span>
+                    </div>
+                    <p className="smart-alert-desc">{activeAlert.summary}</p>
+                    <p className="magma-attrib-note">
+                      Rekomendasi PVMBG: {activeAlert.official_recommendation}
+                    </p>
+                    <div className="ack-quick-row">
+                      <input
+                        type="text"
+                        aria-label="Nama atau KK warga"
+                        className="ack-name-input"
+                        value={ackName}
+                        onChange={(e) => setAckName(e.target.value)}
+                        placeholder="Nama / Posko warga"
+                      />
+                      <button
+                        type="button"
+                        className="ack-tap-btn ack-tap-btn--safe"
+                        disabled={ackSubmitting}
+                        onClick={() => void handleQuickAckSubmit(activeAlert, "AMAN")}
+                      >
+                        {ackDoneIds.includes(activeAlert.id)
+                          ? "✓ Terkonfirmasi Aman"
+                          : ackSubmitting
+                            ? "Mengirim..."
+                            : "✓ Saya Terima & Aman"}
+                      </button>
+                      <button
+                        type="button"
+                        className="ack-tap-btn ack-tap-btn--evac"
+                        disabled={ackSubmitting}
+                        onClick={() => void handleQuickAckSubmit(activeAlert, "SIAGA_EVAKUASI")}
+                      >
+                        Siaga Evakuasi
+                      </button>
+                    </div>
+                  </section>
+                )}
 
                 <div className="detail-media-wrap">
                   <button
@@ -1582,9 +1824,6 @@ export function ObservatoryPages({
                     </span>
                     <span className="magma-zoom-pill" aria-hidden="true">
                       🔍 Perbesar foto
-                    </span>
-                    <span className="magma-seal-badge" aria-hidden="true">
-                      MAGMA
                     </span>
                   </button>
 
@@ -1858,6 +2097,72 @@ export function ObservatoryPages({
                       </tbody>
                     </table>
                   </section>
+
+                  <section className="panel eq-list-card stagger-2" aria-label="Titik gempa terkini MAGMA Indonesia">
+                    <div className="panel-title-row">
+                      <h3 className="panel-heading" style={{ marginBottom: 0 }}>
+                        Gempa Terkini PVMBG ({earthquakes.length})
+                      </h3>
+                      <span className="magma-attrib-note">Sumber: MAGMA Indonesia, PVMBG</span>
+                    </div>
+                    <form
+                      className="eq-filter-bar"
+                      onSubmit={(e) => {
+                        e.preventDefault();
+                        void onFilterEarthquakes(eqSearch, eqStartDate, eqEndDate);
+                      }}
+                    >
+                      <input
+                        type="text"
+                        aria-label="Cari wilayah gempa"
+                        className="admin-input"
+                        value={eqSearch}
+                        onChange={(e) => setEqSearch(e.target.value)}
+                        placeholder="Cari wilayah (mis. Jawa, Maluku)"
+                      />
+                      <input
+                        type="date"
+                        aria-label="Tanggal mulai gempa"
+                        className="admin-input"
+                        value={eqStartDate}
+                        onChange={(e) => setEqStartDate(e.target.value)}
+                      />
+                      <input
+                        type="date"
+                        aria-label="Tanggal akhir gempa"
+                        className="admin-input"
+                        value={eqEndDate}
+                        onChange={(e) => setEqEndDate(e.target.value)}
+                      />
+                      <button type="submit" className="btn btn--active" disabled={eqLoading}>
+                        {eqLoading ? "Memuat..." : "Filter"}
+                      </button>
+                    </form>
+                    <div className="eq-items-scroll">
+                      {earthquakes.length === 0 ? (
+                        <p className="panel-subtitle">Tidak ada titik gempa cocok dengan filter saat ini.</p>
+                      ) : (
+                        earthquakes.slice(0, 6).map((eq) => (
+                          <div key={eq.id} className="eq-item-row">
+                            <span
+                              className={`eq-mag-badge ${
+                                (eq.depth_km ?? 0) <= 20 ? "eq-mag--shallow" : (eq.depth_km ?? 0) <= 70 ? "eq-mag--mid" : "eq-mag--deep"
+                              }`}
+                            >
+                              M {eq.magnitude !== null ? eq.magnitude.toFixed(1) : "-"}
+                            </span>
+                            <div className="eq-item-meta">
+                              <strong>{eq.region || eq.title}</strong>
+                              <span>
+                                Kedalaman {eq.depth_km ?? "-"} km • {eq.occurred_at}
+                                {eq.summary ? ` • ${eq.summary}` : ""}
+                              </span>
+                            </div>
+                          </div>
+                        ))
+                      )}
+                    </div>
+                  </section>
                 </div>
               </div>
             </div>
@@ -1878,6 +2183,8 @@ export function ObservatoryPages({
                   userLabel={userCoords.label}
                   userCoords={userCoords}
                   focusedEval={selectedEval}
+                  earthquakePins={earthquakes}
+                  myLocGeohazard={myLocGeohazard}
                 />
                 <section className="panel" aria-label="Zona bahaya dan koordinat pengguna">
                   <h3 className="panel-heading">Zona bahaya & jarak lokasi Anda</h3>
@@ -1980,6 +2287,16 @@ export function ObservatoryPages({
             </div>
 
             <div className="detail-topbar-right">
+              {adminSession.authenticated && (
+                <button
+                  type="button"
+                  className="role-quick-chip"
+                  onClick={() => void onAdminLogout()}
+                  title="Keluar sesi admin petugas"
+                >
+                  Keluar ({adminSession.username})
+                </button>
+              )}
               <button
                 type="button"
                 className="role-quick-chip"
@@ -1990,7 +2307,224 @@ export function ObservatoryPages({
             </div>
           </header>
 
+          {!adminSession.authenticated ? (
+            <div className="admin-login-wrap">
+              <form className="admin-login-card" onSubmit={(e) => void handleLoginSubmit(e)} aria-label="Login Operator Posko Magnovac">
+                <span className="smart-alert-kicker">Keamanan Posko Magnovac</span>
+                <h2 className="admin-card-title">Masuk sebagai Petugas / Admin</h2>
+                <p className="admin-card-sub">
+                  Seluruh aksi kendali sensor, pengiriman Smart Alert, pembaruan tugas mitigasi, dan perubahan pos evakuasi dilindungi autentikasi petugas.
+                </p>
+                {loginError && (
+                  <p className="admin-login-error" role="alert">
+                    {loginError}
+                  </p>
+                )}
+                <label className="admin-label" htmlFor="admin-login-user">Username Petugas</label>
+                <input
+                  id="admin-login-user"
+                  type="text"
+                  className="admin-input"
+                  value={loginUser}
+                  onChange={(e) => setLoginUser(e.target.value)}
+                  autoComplete="username"
+                  required
+                />
+                <label className="admin-label" htmlFor="admin-login-pass">Kata Sandi</label>
+                <input
+                  id="admin-login-pass"
+                  type="password"
+                  className="admin-input"
+                  value={loginPass}
+                  onChange={(e) => setLoginPass(e.target.value)}
+                  placeholder="Masukkan kata sandi posko"
+                  autoComplete="current-password"
+                  required
+                />
+                <button type="submit" className="admin-btn is-active" disabled={loggingIn}>
+                  {loggingIn ? "Memverifikasi..." : "Masuk Dasbor Admin"}
+                </button>
+              </form>
+            </div>
+          ) : (
           <div className="admin-content-grid">
+            <section className="admin-card admin-kpi-card" aria-label="Ringkasan KPI Respons Magnovac">
+              <div className="admin-card-header">
+                <div>
+                  <h2 className="admin-card-title">KPI Kesiapsiagaan & Respons Posko</h2>
+                  <p className="admin-card-sub">
+                    Magnovac — Kenali Risikonya, Siapkan Responsnya • Sumber: MAGMA Indonesia, PVMBG
+                  </p>
+                </div>
+              </div>
+              <div className="admin-kpi-grid">
+                <div className="admin-kpi-box">
+                  <span className="admin-kpi-label">Rasio Konfirmasi Alert</span>
+                  <strong className="admin-kpi-val">{alertMetrics.overall_ack_ratio_pct}%</strong>
+                  <span className="admin-meta-note">{alertMetrics.total_acks} konfirmasi • rata-rata {alertMetrics.avg_response_sec} dtk</span>
+                </div>
+                <div className="admin-kpi-box">
+                  <span className="admin-kpi-label">Tugas Mitigasi Selesai</span>
+                  <strong className="admin-kpi-val">{taskSummary.selesai} / {taskSummary.total}</strong>
+                  <span className="admin-meta-note">{taskSummary.proses} proses • {taskSummary.belum} belum</span>
+                </div>
+                <div className="admin-kpi-box">
+                  <span className="admin-kpi-label">Peringatan Aktif</span>
+                  <strong className="admin-kpi-val">{alertMetrics.total_alerts}</strong>
+                  <span className="admin-meta-note">Terpantau di ringkasan warga</span>
+                </div>
+                <div className="admin-kpi-box">
+                  <span className="admin-kpi-label">Node Sirine Online</span>
+                  <strong className="admin-kpi-val">{onlineDevices} / {data.devices.length}</strong>
+                  <span className="admin-meta-note">Telemetry posko</span>
+                </div>
+              </div>
+            </section>
+
+            <section className="admin-card admin-wide-card" aria-label="Pembuat Smart Alert dan Konfirmasi Warga">
+              <div className="admin-card-header">
+                <div>
+                  <h2 className="admin-card-title">Smart Alert & Pemantauan Konfirmasi Warga</h2>
+                  <p className="admin-card-sub">
+                    Kirim arahan berbasis rekomendasi PVMBG ke sektor terdampak dan pantau bukti penerimaan warga.
+                  </p>
+                </div>
+              </div>
+              <form className="admin-add-post-form" onSubmit={(e) => void handleCreateAlertSubmit(e)}>
+                <input
+                  type="text"
+                  aria-label="Judul Smart Alert"
+                  className="admin-input"
+                  value={newAlertTitle}
+                  onChange={(e) => setNewAlertTitle(e.target.value)}
+                  placeholder={`Judul alert ${viewVolcanoName} (mis. Siaga Hujan Abu Sektor Selatan)`}
+                />
+                <input
+                  type="text"
+                  aria-label="Sektor wilayah target"
+                  className="admin-input"
+                  value={newAlertArea}
+                  onChange={(e) => setNewAlertArea(e.target.value)}
+                  placeholder="Wilayah target"
+                />
+                <input
+                  type="text"
+                  aria-label="Rekomendasi resmi PVMBG"
+                  className="admin-input"
+                  value={newAlertRec}
+                  onChange={(e) => setNewAlertRec(e.target.value)}
+                  placeholder="Rekomendasi resmi PVMBG (opsional)"
+                />
+                <input
+                  type="number"
+                  aria-label="Jumlah target warga"
+                  className="admin-input"
+                  value={newAlertRecipients}
+                  onChange={(e) => setNewAlertRecipients(e.target.value)}
+                  placeholder="Target warga"
+                />
+                <button type="submit" className="admin-btn is-active" disabled={creatingAlert}>
+                  {creatingAlert ? "Mengirim..." : "Kirim Smart Alert"}
+                </button>
+              </form>
+              <div className="admin-alerts-list">
+                {alerts.slice(0, 4).map((al) => (
+                  <div key={al.id} className="admin-device-item">
+                    <div>
+                      <strong>{al.title}</strong>
+                      <div className="admin-meta-note">
+                        {al.volcano_name} (Lv {al.level}) • {al.target_area} • Terkonfirmasi {al.ack_count}/{al.target_recipients} ({al.ack_ratio_pct}%)
+                      </div>
+                    </div>
+                    <span className="ack-ratio-pill">{al.ack_ratio_pct}%</span>
+                  </div>
+                ))}
+              </div>
+            </section>
+
+            <section className="admin-card admin-wide-card" aria-label="Pelacak Tugas Mitigasi Posko">
+              <div className="admin-card-header">
+                <div>
+                  <h2 className="admin-card-title">Pelacak Tugas Mitigasi ({taskSummary.total})</h2>
+                  <p className="admin-card-sub">
+                    Koordinasi logistik, pembersihan jalur, dan kesiapan shelter oleh tim lapangan.
+                  </p>
+                </div>
+              </div>
+              <form className="admin-add-post-form" onSubmit={(e) => void handleCreateTaskSubmit(e)}>
+                <input
+                  type="text"
+                  aria-label="Nama tugas mitigasi"
+                  className="admin-input"
+                  value={newTaskTitle}
+                  onChange={(e) => setNewTaskTitle(e.target.value)}
+                  placeholder="Tugas baru (mis. Siapkan stok masker N95 Kemalang)"
+                />
+                <input
+                  type="text"
+                  aria-label="Penanggung jawab tugas"
+                  className="admin-input"
+                  value={newTaskAssignee}
+                  onChange={(e) => setNewTaskAssignee(e.target.value)}
+                  placeholder="Penanggung jawab"
+                />
+                <input
+                  type="text"
+                  aria-label="Area target tugas"
+                  className="admin-input"
+                  value={newTaskArea}
+                  onChange={(e) => setNewTaskArea(e.target.value)}
+                  placeholder="Area target"
+                />
+                <select
+                  aria-label="Prioritas tugas mitigasi"
+                  className="admin-select"
+                  value={newTaskPriority}
+                  onChange={(e) => setNewTaskPriority(e.target.value as "TINGGI" | "SEDANG" | "RENDAH")}
+                >
+                  <option value="TINGGI">Prioritas Tinggi</option>
+                  <option value="SEDANG">Prioritas Sedang</option>
+                  <option value="RENDAH">Prioritas Rendah</option>
+                </select>
+                <button type="submit" className="admin-btn is-active" disabled={creatingTask}>
+                  {creatingTask ? "Menyimpan..." : "+ Tambah Tugas"}
+                </button>
+              </form>
+              <div className="admin-tasks-list">
+                {tasks.map((tk) => (
+                  <div key={tk.id} className="mitigation-task-row">
+                    <div>
+                      <strong>{tk.title}</strong>
+                      <div className="admin-meta-note">
+                        {tk.assignee} • {tk.target_area} • Prioritas {tk.priority}
+                      </div>
+                    </div>
+                    <div className="mitigation-task-actions">
+                      <select
+                        aria-label={`Status tugas ${tk.title}`}
+                        className={`task-status-badge task-status-badge--${tk.status.toLowerCase()}`}
+                        value={tk.status}
+                        onChange={(e) =>
+                          void onUpdateTaskStatus(tk.id, e.target.value as "BELUM" | "PROSES" | "SELESAI")
+                        }
+                      >
+                        <option value="BELUM">BELUM</option>
+                        <option value="PROSES">PROSES</option>
+                        <option value="SELESAI">SELESAI</option>
+                      </select>
+                      <button
+                        type="button"
+                        className="admin-del-btn"
+                        onClick={() => void onDeleteTask(tk.id)}
+                        aria-label={`Hapus tugas ${tk.title}`}
+                      >
+                        Hapus
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </section>
             {/* Panel 1 Admin: Sumber Data & Engine Simulasi Anti-Flapping */}
             <section className="admin-card" aria-label="Kendali sumber data dan mesin replay">
               <div className="admin-card-header">
@@ -2308,6 +2842,7 @@ export function ObservatoryPages({
               </div>
             </section>
           </div>
+          )}
         </section>
       )}
 
@@ -2763,6 +3298,99 @@ export function ObservatoryPages({
                 }}
               >
                 Ya, kirim uji Live
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Modal Smart Alert & Konfirmasi Warga (Beranda 1-Tap Ack) */}
+      {alertModalOpen && activeAlert && (
+        <div
+          className="briefing-backdrop modal-backdrop-animate"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Smart Alert dan Konfirmasi Warga Magnovac"
+          onClick={() => setAlertModalOpen(false)}
+        >
+          <div className="briefing-modal modal-reveal-animate" style={{ maxWidth: "520px" }} onClick={(e) => e.stopPropagation()}>
+            <div className="briefing-header">
+              <div>
+                <span className="smart-alert-kicker">
+                  Smart Alert • {activeAlert.volcano_name} (Level {activeAlert.level})
+                </span>
+                <h2 className="briefing-title">{activeAlert.title}</h2>
+              </div>
+              <button
+                type="button"
+                className="sheet-close-btn"
+                onClick={() => setAlertModalOpen(false)}
+                aria-label="Tutup jendela peringatan"
+              >
+                ✕
+              </button>
+            </div>
+
+            <div className="smart-alert-modal-meta">
+              <span className="ack-ratio-pill">
+                Terkonfirmasi {activeAlert.ack_count}/{activeAlert.target_recipients} ({activeAlert.ack_ratio_pct}%)
+              </span>
+              <span className="magma-attrib-note">
+                Sumber: MAGMA Indonesia, PVMBG • Target: {activeAlert.target_area}
+              </span>
+            </div>
+
+            <p className="briefing-caption" style={{ textAlign: "left", marginTop: "8px" }}>
+              {activeAlert.summary}
+            </p>
+            <div className="magma-visual-box" style={{ marginBottom: "12px" }}>
+              <span className="magma-visual-kicker">Rekomendasi Resmi PVMBG</span>
+              <p className="magma-visual-text">{activeAlert.official_recommendation}</p>
+            </div>
+
+            <div className="ack-modal-form">
+              <label className="admin-label" htmlFor="modal-ack-name">Nama / Perwakilan Keluarga</label>
+              <input
+                id="modal-ack-name"
+                type="text"
+                className="admin-input"
+                value={ackName}
+                onChange={(e) => setAckName(e.target.value)}
+                placeholder="Nama warga / RT"
+              />
+              <label className="admin-label" htmlFor="modal-ack-cond">Kondisi Saat Ini</label>
+              <select
+                id="modal-ack-cond"
+                className="admin-select"
+                value={ackCondition}
+                onChange={(e) =>
+                  setAckCondition(e.target.value as "AMAN" | "SIAGA_EVAKUASI" | "BUTUH_BANTUAN")
+                }
+              >
+                <option value="AMAN">Aman & Memahami Arahan</option>
+                <option value="SIAGA_EVAKUASI">Bersiap / Menuju Jalur Evakuasi</option>
+                <option value="BUTUH_BANTUAN">Butuh Bantuan Evakuasi / Logistik</option>
+              </select>
+              <label className="admin-label" htmlFor="modal-ack-notes">Catatan Singkat (Opsional)</label>
+              <input
+                id="modal-ack-notes"
+                type="text"
+                className="admin-input"
+                value={ackNotes}
+                onChange={(e) => setAckNotes(e.target.value)}
+                placeholder="Mis. kondisi lansia / kebutuhan masker"
+              />
+              <button
+                type="button"
+                className="ack-tap-btn ack-tap-btn--safe"
+                disabled={ackSubmitting}
+                onClick={() => void handleQuickAckSubmit(activeAlert, ackCondition)}
+              >
+                {ackDoneIds.includes(activeAlert.id)
+                  ? "✓ Konfirmasi Anda Sudah Tercatat"
+                  : ackSubmitting
+                    ? "Mengirim konfirmasi..."
+                    : "✓ Konfirmasi Saya Terima Arahan"}
               </button>
             </div>
           </div>

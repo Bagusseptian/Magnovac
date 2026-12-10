@@ -1,4 +1,4 @@
-import type { DeviceItem, ParameterSet, UserProfile } from "../types";
+import type { DeviceItem, EarthquakeItem, GeohazardMyLocation, ParameterSet, UserProfile } from "../types";
 import { OsmImpactRadarMap } from "./OsmImpactRadarMap";
 import {
   buildLocationAwareEvacuationPlan,
@@ -17,6 +17,8 @@ interface Props {
   userLabel?: string;
   userCoords?: Coordinates;
   focusedEval?: NearbyVolcanoEvaluation;
+  earthquakePins?: EarthquakeItem[];
+  myLocGeohazard?: GeohazardMyLocation | null;
 }
 
 export function KrbEvacuationMap({
@@ -30,6 +32,8 @@ export function KrbEvacuationMap({
   userLabel,
   userCoords,
   focusedEval,
+  earthquakePins,
+  myLocGeohazard,
 }: Props) {
   const windDeg = parameterSet.wind_direction_deg ?? 135;
   // Konversi arah mata angin ke koordinat SVG (0 deg = Utara / atas = -90 deg di trigonometri)
@@ -112,6 +116,7 @@ export function KrbEvacuationMap({
             distanceKm: post.distanceKm,
             capacity: post.capacity,
           }))}
+          earthquakePins={earthquakePins}
         />
       ) : (
       <div className="krb-map-frame">
@@ -261,6 +266,29 @@ export function KrbEvacuationMap({
               </div>
             ))}
           </div>
+        </div>
+      )}
+
+      {!compact && myLocGeohazard?.data?.data && (
+        <div className="geohazard-polygon-box" role="region" aria-label="Status Poligon Geohazard PVMBG">
+          <div className="shelter-advice-heading">
+            Status Poligon Lokasi Anda (Geospatial PVMBG)
+          </div>
+          <p className="prose-block" style={{ fontSize: "0.84rem" }}>
+            Wilayah resmi:{" "}
+            <strong>
+              {myLocGeohazard.data.data.kab_kota || "-"}, {myLocGeohazard.data.data.provinsi || "-"}
+            </strong>
+            {myLocGeohazard.data.data.volcano?.namobj
+              ? ` • Zona KRB Poligon ${myLocGeohazard.data.data.volcano.namobj}: ${myLocGeohazard.data.data.volcano.remark || "Terdaftar dalam KRB"}`
+              : " • Koordinat di luar poligon KRB langsung."}
+            {myLocGeohazard.data.data.ground_movement?.unsur
+              ? ` • Kerentanan Gerakan Tanah: ${myLocGeohazard.data.data.ground_movement.unsur}`
+              : ""}
+          </p>
+          <span className="magma-attrib-note">
+            Sumber: MAGMA Indonesia, PVMBG{myLocGeohazard.fetched_at ? ` • Diperbarui ${new Date(myLocGeohazard.fetched_at).toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit", hour12: false })} WIB` : ""}
+          </span>
         </div>
       )}
 

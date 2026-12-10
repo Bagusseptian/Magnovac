@@ -132,6 +132,8 @@ export interface CurrentState {
   agri_warning_active: boolean;
   anomaly_flag: boolean;
   seismograph: SeismographReading;
+  official_recommendation?: string;
+  source_attribution?: string;
   updated_at: string;
 }
 
@@ -239,4 +241,108 @@ export interface ContentBundle {
   };
   evacuation_scenarios: EvacuationScenario[];
   kuis: QuizQuestion[];
+}
+
+export interface AdminSession {
+  authenticated: boolean;
+  username?: string | null;
+  role?: string | null;
+  expires_at?: string | null;
+}
+
+export interface AlertAck {
+  id: string;
+  alert_id: string;
+  recipient_name: string;
+  area_label: string;
+  condition_status: "AMAN" | "SIAGA_EVAKUASI" | "BUTUH_BANTUAN";
+  notes: string;
+  acknowledged_at: string;
+  response_time_sec: number;
+}
+
+export interface SmartAlert {
+  id: string;
+  volcano_id: string;
+  volcano_name: string;
+  level: number;
+  source_type: string;
+  title: string;
+  summary: string;
+  official_recommendation: string;
+  source_attribution: string;
+  target_area: string;
+  target_recipients: number;
+  mode: DataMode;
+  issued_at: string;
+  ack_count: number;
+  ack_ratio_pct: number;
+  avg_response_sec: number;
+  recent_acks: AlertAck[];
+}
+
+export interface AlertMetrics {
+  total_alerts: number;
+  total_acks: number;
+  overall_ack_ratio_pct: number;
+  avg_response_sec: number;
+}
+
+export interface MitigationTask {
+  id: string;
+  volcano_id: string;
+  title: string;
+  assignee: string;
+  target_area: string;
+  priority: "TINGGI" | "SEDANG" | "RENDAH";
+  status: "BELUM" | "PROSES" | "SELESAI";
+  notes: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface MitigationSummary {
+  total: number;
+  belum: number;
+  proses: number;
+  selesai: number;
+}
+
+export interface EarthquakeItem {
+  id: string;
+  title: string;
+  occurred_at: string;
+  magnitude: number | null;
+  depth_km: number | null;
+  lat: number | null;
+  lon: number | null;
+  region: string;
+  summary: string;
+  source_url?: string | null;
+  source_attribution: string;
+}
+
+export interface GeohazardMyLocation {
+  ok: boolean;
+  is_stale?: boolean;
+  stale_minutes?: number;
+  fetched_at?: string;
+  source_attribution?: string;
+  data?: {
+    success?: boolean;
+    data?: {
+      provinsi?: string;
+      kab_kota?: string;
+      volcano?: {
+        namobj?: string;
+        remark?: string;
+        indga?: number;
+      } | null;
+      ground_movement?: {
+        unsur?: string;
+        keterangan?: string;
+        wilayah?: string;
+      } | null;
+    };
+  };
 }

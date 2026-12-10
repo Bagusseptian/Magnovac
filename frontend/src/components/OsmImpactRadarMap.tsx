@@ -1,6 +1,7 @@
 import { useEffect, useRef } from "react";
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
+import type { EarthquakeItem } from "../types";
 import type { Coordinates, NearbyVolcanoEvaluation } from "../utils/volcanoGeo";
 
 interface EvacuationPin {
@@ -21,6 +22,7 @@ interface OsmImpactRadarMapProps {
   heightPx?: number;
   showKrbRingsForFocused?: boolean;
   evacuationPins?: EvacuationPin[];
+  earthquakePins?: EarthquakeItem[];
 }
 
 const LEVEL_PIN_COLORS: Record<number, string> = {
@@ -76,6 +78,7 @@ export function OsmImpactRadarMap({
   heightPx = 290,
   showKrbRingsForFocused = true,
   evacuationPins,
+  earthquakePins,
 }: OsmImpactRadarMapProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<L.Map | null>(null);
@@ -309,9 +312,27 @@ export function OsmImpactRadarMap({
       keyboard: false,
     }).addTo(group);
 
+    // 4b. Titik kajian gempa bumi PVMBG (jika memiliki koordinat) — tidak mengubah fitBounds lokal
+    earthquakePins?.forEach((eq) => {
+      if (typeof eq.lat !== "number" || typeof eq.lon !== "number") return;
+      const depth = eq.depth_km ?? 30;
+      const eqColor = depth < 60 ? "#DC2626" : depth <= 300 ? "#EA580C" : "#2563EB";
+      const radius = eq.magnitude ? Math.min(13, Math.max(6, eq.magnitude * 1.6)) : 7;
+      const cm = L.circleMarker([eq.lat, eq.lon], {
+        radius,
+        color: "#FFFFFF",
+        weight: 2,
+        fillColor: eqColor,
+        fillOpacity: 0.85,
+      }).addTo(group);
+      cm.bindPopup(
+        `<strong>${eq.title}</strong><br/>M ${eq.magnitude ?? "-"} • Kedalaman ${eq.depth_km ?? "-"} km<br/><small>${eq.occurred_at} • Sumber: MAGMA Indonesia, PVMBG</small>`
+      );
+    });
+
     boundsRef.current = bounds;
     map.fitBounds(bounds, { padding: [48, 48], maxZoom: 12, animate: false });
-  }, [userCoords, volcanoes, selectedId, merapiLevel, windDeg, showKrbRingsForFocused, evacuationPins, onSelectVolcano]);
+  }, [userCoords, volcanoes, selectedId, merapiLevel, windDeg, showKrbRingsForFocused, evacuationPins, earthquakePins, onSelectVolcano]);
 
   const handleRecenter = () => {
     const map = mapRef.current;
@@ -353,6 +374,9 @@ export function OsmImpactRadarMap({
         })()}
         <span><i className="osm-leg-dot osm-leg-dot--evac" /> Pos & Rute Aman</span>
         <span><i className="osm-leg-dot osm-leg-dot--user" /> Posisi Kamu</span>
+        {earthquakePins && earthquakePins.some((e) => typeof e.lat === "number") && (
+          <span><i className="osm-leg-dot osm-leg-dot--eq" /> Titik Gempa PVMBG</span>
+        )}
       </div>
     </div>
   );

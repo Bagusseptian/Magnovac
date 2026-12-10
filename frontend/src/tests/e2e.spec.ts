@@ -34,12 +34,31 @@ test.describe("Magnovac Mode Warga, Dasbor Admin, & Animasi Vulkanik", () => {
       .getByLabel("Pilih wilayah contoh koordinat")
       .selectOption("Desa Tegalmulyo, Kemalang, Klaten (Kaki Merapi)");
 
-    // Beralih ke Dasbor Admin untuk menyetel Mode Simulasi ke Level I
+    // Beralih ke Dasbor Admin -> wajib login Petugas Posko terlebih dahulu
     await page.getByRole("dialog").getByRole("button", { name: "Dasbor Admin", exact: true }).click();
     await expect(page.locator(".admin-badge-pill")).toContainText("Dasbor Admin Posko");
+    await expect(page.locator(".admin-login-card")).toBeVisible();
+    await page.getByLabel("Username Petugas").fill("petugas");
+    await page.getByLabel("Kata Sandi").fill("magnovac-posko-2026");
+    await page.getByRole("button", { name: "Masuk Dasbor Admin" }).click();
+    await expect(page.locator(".admin-kpi-grid")).toBeVisible();
     await page.getByRole("button", { name: "Simulasi", exact: true }).click();
     await page.getByLabel("Skenario Uji Coba").selectOption("eskalasi_bertahap");
     await page.getByRole("button", { name: "Ulang dari awal" }).click();
+
+    // Verifikasi Admin dapat menambah tugas mitigasi & mengubah status serta mengirim Smart Alert
+    const uniqueTaskTitle = `Tugas Uji ${Date.now().toString().slice(-4)}`;
+    await page.getByLabel("Nama tugas mitigasi").fill(uniqueTaskTitle);
+    await page.getByRole("button", { name: "+ Tambah Tugas" }).click();
+    await expect(page.locator("body")).toContainText(uniqueTaskTitle);
+    await page.getByLabel(`Status tugas ${uniqueTaskTitle}`).selectOption("SELESAI");
+    await page.getByRole("button", { name: `Hapus tugas ${uniqueTaskTitle}` }).click();
+    await expect(page.locator("body")).not.toContainText(uniqueTaskTitle);
+
+    const uniqueAlertTitle = `Alert Uji ${Date.now().toString().slice(-4)}`;
+    await page.getByLabel("Judul Smart Alert").fill(uniqueAlertTitle);
+    await page.getByRole("button", { name: "Kirim Smart Alert" }).click();
+    await expect(page.locator("body")).toContainText(uniqueAlertTitle);
 
     // Verifikasi Admin dapat melihat status perangkat dusun, menambah & menghapus perangkat serta menambah & menghapus Pos Evakuasi
     await expect(page.locator(".screen-admin")).toContainText("perangkat dusun aktif");
@@ -88,7 +107,9 @@ test.describe("Magnovac Mode Warga, Dasbor Admin, & Animasi Vulkanik", () => {
     await expect(page.locator("body")).not.toContainText("Curen");
     await expect(page.getByRole("button", { name: "Level sebelumnya" })).toHaveCount(0);
     await expect(page.getByRole("button", { name: "Level berikutnya" })).toHaveCount(0);
-    await expect(page.locator(".site-footer")).toContainText("PVMBG, BNPB, dan BPBD setempat");
+    await expect(page.locator(".magnovac-brand-tag")).toContainText("Kenali Risikonya, Siapkan Responsnya");
+    await expect(page.locator(".site-footer")).toContainText("Magnovac — Kenali Risikonya, Siapkan Responsnya");
+    await expect(page.locator(".site-footer")).toContainText("MAGMA Indonesia, PVMBG");
 
     // Verifikasi animasi Gunung Merapi & abu vulkanik bergerak nyata antar frame
     const canvasLocator = page.locator(".single-volcano-hero-stage canvas, .multi-volcano-carousel canvas").first();
@@ -215,6 +236,7 @@ test.describe("Magnovac Mode Warga, Dasbor Admin, & Animasi Vulkanik", () => {
     await page.locator(".slide-cta-btn").click();
     await page.getByRole("tab", { name: "Laporan" }).click();
     await page.waitForTimeout(480);
+    await expect(page.locator(".magma-seal-badge")).toHaveCount(0);
     await expect(page.locator("body")).toContainText("Laporan Gunung Merapi");
     await expect(page.locator("body")).toContainText("Pengamatan Visual");
     await expect(page.locator(".magma-author-name")).not.toContainText("Tweet");
@@ -232,6 +254,7 @@ test.describe("Magnovac Mode Warga, Dasbor Admin, & Animasi Vulkanik", () => {
     await expect(page.locator("body")).toContainText("Tektonik Jauh");
     await expect(page.locator("body")).toContainText("VONA ORANGE");
     await expect(page.locator("body")).toContainText("Klimatologi & Laju Angin");
+    await expect(page.locator(".eq-list-card")).toContainText("Gempa Terkini PVMBG");
     await page.waitForTimeout(420);
     await page.screenshot({ path: `${SCREENSHOT_DIR}/desktop-level3.png` });
 
@@ -332,6 +355,9 @@ test.describe("Magnovac Mode Warga, Dasbor Admin, & Animasi Vulkanik", () => {
     await page.locator(".slide-cta-btn").click();
     await page.waitForTimeout(540);
     await expect(page.locator(".detail-title")).toContainText("Awas");
+    await expect(page.locator(".smart-alert-ack-card")).toContainText("Smart Alert");
+    await page.getByRole("button", { name: "✓ Saya Terima & Aman" }).click();
+    await expect(page.locator(".smart-alert-ack-card")).toContainText("Terkonfirmasi Aman");
     await expect(page.locator(".detail-orbit-decor")).toHaveCount(0);
     await expect(page.locator(".detail-dot")).toHaveCount(0);
     await page.screenshot({ path: `${SCREENSHOT_DIR}/desktop-level4.png` });
