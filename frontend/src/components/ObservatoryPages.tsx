@@ -9,11 +9,13 @@ import type {
 } from "../types";
 import { LevelShapeIcon } from "./LevelShapeIcon";
 import { LowPolyVolcanoCanvas } from "./LowPolyVolcanoCanvas";
-import { SeismographPanel } from "./SeismographPanel";
-import { KrbEvacuationMap } from "./KrbEvacuationMap";
-import { BlockEvakuasi } from "./BlockEvakuasi";
-import { BlockEdukasi } from "./BlockEdukasi";
-import { BlockGamifikasi } from "./BlockGamifikasi";
+import {
+  SeismographPanel,
+  KrbEvacuationMap,
+  BlockEvakuasi,
+  BlockEdukasi,
+  BlockGamifikasi,
+} from "./lazy";
 import { ResponsePanel } from "./ResponsePanel";
 import {
   buildLocationAwareEvacuationPlan,

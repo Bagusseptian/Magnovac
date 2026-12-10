@@ -7,6 +7,7 @@ import type {
   UserProfile,
 } from "./types";
 import { useSpeech } from "./hooks/useSpeech";
+import { SourceNote } from "./components/SourceNote";
 import {
   ObservatoryPages,
   type AppPage,
@@ -415,7 +416,13 @@ export default function App() {
       </main>
 
       <footer className={`site-footer ${activePage === "explorer" ? "site-footer--explorer" : ""}`}>
-        <strong>Keterangan resmi:</strong> Aplikasi edukasi dan simulasi. Keputusan evakuasi resmi selalu mengikuti PVMBG, BNPB, dan BPBD setempat.
+        {dashboard ? (
+          <SourceNote state={dashboard.current_state} />
+        ) : (
+          <>
+            <strong>Keterangan resmi:</strong> Aplikasi ini bukan kanal peringatan resmi PVMBG. Keputusan evakuasi mengikuti PVMBG, BNPB, dan BPBD setempat.
+          </>
+        )}
       </footer>
 
       {toast && (

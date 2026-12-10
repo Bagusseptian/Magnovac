@@ -4104,3 +4104,30 @@ input:focus-visible,
     bottom: 14px;
   }
 }
+
+/* ---- Perbaikan tampilan HP (menimpa aturan dasar yang berada di atas urutan sumber) ---- */
+.admin-card,
+.admin-input,
+.admin-select {
+  min-width: 0;
+}
+@media (max-width: 767px) {
+  .admin-add-post-form {
+    grid-template-columns: 1fr;
+  }
+  .admin-add-post-form .admin-btn,
+  .admin-add-post-form .admin-input,
+  .admin-add-post-form .admin-select {
+    width: 100%;
+    min-height: 44px; /* target sentuh nyaman */
+  }
+}
+.source-note p {
+  margin: 0 0 4px;
+  line-height: 1.4;
+}
+.lazy-loading {
+  padding: 16px;
+  text-align: center;
+  opacity: 0.8;
+}
