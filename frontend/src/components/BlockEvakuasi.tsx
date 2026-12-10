@@ -1,11 +1,10 @@
 import { useState } from "react";
-import type { ContentBundle, ParameterSet, UserProfile } from "../types";
+import type { ContentBundle, ParameterSet } from "../types";
 import type { LocalizedEvacuationPost } from "../utils/volcanoGeo";
 
 interface Props {
   content: ContentBundle;
   parameterSet: ParameterSet;
-  profile: UserProfile;
   volcanoName?: string;
   localizedPosts?: LocalizedEvacuationPost[];
   onNotify: (msg: string) => void;
@@ -15,7 +14,6 @@ interface Props {
 export function BlockEvakuasi({
   content,
   parameterSet,
-  profile,
   volcanoName = "Gunung Api Sekitar Anda",
   localizedPosts,
   onNotify,
@@ -23,18 +21,17 @@ export function BlockEvakuasi({
 }: Props) {
   const scenarios = content.evacuation_scenarios || [];
   const [selectedId, setSelectedId] = useState<string>(scenarios[0]?.id || "latihan-waspada");
-  const [childStepIdx, setChildStepIdx] = useState<number>(0);
   const [checkedItems, setCheckedItems] = useState<Record<string, boolean>>({});
   const [drillStatus, setDrillStatus] = useState<"idle" | "running" | "done">("idle");
+  const canSpeak = typeof window !== "undefined" && "speechSynthesis" in window;
 
   const activeScenario = scenarios.find((s) => s.id === selectedId) || scenarios[0];
-  const steps = activeScenario ? activeScenario.steps[profile] || [] : [];
+  const steps = activeScenario?.steps || [];
   const checklist = content.evakuasi?.checklist || [];
   const checkedCount = checklist.filter((item) => checkedItems[item]).length;
 
   const handleStart = () => {
     setDrillStatus("running");
-    setChildStepIdx(0);
     onNotify("Latihan dimulai");
   };
 
@@ -63,7 +60,6 @@ export function BlockEvakuasi({
             value={selectedId}
             onChange={(e) => {
               setSelectedId(e.target.value);
-              setChildStepIdx(0);
               setDrillStatus("idle");
             }}
           >
@@ -78,7 +74,7 @@ export function BlockEvakuasi({
             <button type="button" className="btn btn--primary" onClick={handleStart}>
               Mulai latihan
             </button>
-            {profile === "disabilitas" && activeScenario && (
+            {canSpeak && activeScenario && (
               <button
                 type="button"
                 className="btn"
@@ -91,38 +87,11 @@ export function BlockEvakuasi({
         </div>
 
         <h3 className="panel-subheading">Tahapan berurutan</h3>
-        {profile === "anak" && steps.length > 0 ? (
-          <div className="child-step-card">
-            <div style={{ fontWeight: 700 }}>
-              Langkah {childStepIdx + 1} dari {steps.length}
-            </div>
-            <p className="child-step-text">{steps[childStepIdx]}</p>
-            <div className="btn-row">
-              <button
-                type="button"
-                className="btn"
-                disabled={childStepIdx === 0}
-                onClick={() => setChildStepIdx((i) => Math.max(0, i - 1))}
-              >
-                Langkah sebelumnya
-              </button>
-              <button
-                type="button"
-                className="btn btn--primary"
-                disabled={childStepIdx >= steps.length - 1}
-                onClick={() => setChildStepIdx((i) => Math.min(steps.length - 1, i + 1))}
-              >
-                Langkah berikutnya
-              </button>
-            </div>
-          </div>
-        ) : (
-          <ol className="step-list">
-            {steps.map((step, idx) => (
-              <li key={idx}>{step}</li>
-            ))}
-          </ol>
-        )}
+        <ol className="step-list">
+          {steps.map((step, idx) => (
+            <li key={idx}>{step}</li>
+          ))}
+        </ol>
       </div>
 
       <div>

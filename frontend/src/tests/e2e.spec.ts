@@ -235,7 +235,7 @@ test.describe("Magnovac Mode Warga, Dasbor Admin, & Animasi Vulkanik", () => {
     await closeEws(page);
     await page.waitForTimeout(420);
 
-    // 3. Verifikasi drawer Profil & Tampilan serta tombol membingungkan Mode Agri sudah dihapus dari Beranda + tanpa panel samping tambahan + audit axe-core
+    // 3. Verifikasi drawer pilihan profil serta tombol membingungkan Mode Agri sudah dihapus dari Beranda + tanpa panel samping tambahan + audit axe-core
     await expect(page.locator(".avatar-btn")).toHaveCount(0);
     await expect(page.getByRole("button", { name: /Mode Agri:/i })).toHaveCount(0);
     await expect(page.locator(".hero-citizen-guide-card")).toHaveCount(0);
@@ -248,7 +248,7 @@ test.describe("Magnovac Mode Warga, Dasbor Admin, & Animasi Vulkanik", () => {
       homeAxe.violations.filter((v) => v.impact === "serious" || v.impact === "critical")
     ).toEqual([]);
     await page.screenshot({
-      path: `${SCREENSHOT_DIR}/desktop-dewasa-l1.png`,
+      path: `${SCREENSHOT_DIR}/desktop-beranda-l1.png`,
       fullPage: false,
     });
 
@@ -441,7 +441,7 @@ test.describe("Magnovac Mode Warga, Dasbor Admin, & Animasi Vulkanik", () => {
     const homeScrollH = await page.evaluate(() => document.documentElement.scrollHeight);
     expect(homeScrollW).toBeLessThanOrEqual(360);
     expect(homeScrollH).toBeLessThanOrEqual(1050);
-    await page.screenshot({ path: `${SCREENSHOT_DIR}/mobile-360-dewasa.png` });
+    await page.screenshot({ path: `${SCREENSHOT_DIR}/mobile-360-beranda.png` });
 
     await page.locator(".slide-cta-btn").click();
     await page.waitForTimeout(540);

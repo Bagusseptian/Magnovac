@@ -68,7 +68,7 @@ Dependensi tidak langsung yang ikut terpasang: `anyio` (MIT), `h11` (MIT), `idna
 | `@playwright/test` | 1.65.2 | Apache-2.0 | dev | Uji end-to-end |
 | `@axe-core/playwright` / `axe-core` | 4.14.1 | **MPL-2.0** | dev | Audit aksesibilitas (hanya dipakai saat uji, tidak ikut dibundel) |
 
-**Huruf (Google Fonts, dimuat dari CDN):** Montserrat, Archivo, DM Sans, Atkinson Hyperlegible Next, Andika — semuanya **SIL Open Font License 1.1**.
+**Huruf (Google Fonts, dimuat dari CDN):** Montserrat, Archivo, DM Sans, Atkinson Hyperlegible Next — semuanya **SIL Open Font License 1.1**.
 
 `npm audit --omit=dev --audit-level=high` dijalankan otomatis pada setiap *push* lewat GitHub Actions (`.github/workflows/ci.yml`).
 

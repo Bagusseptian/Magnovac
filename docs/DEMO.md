@@ -20,10 +20,10 @@
   - Pada terminal `virtual_device.py` (atau perangkat ESP32/Wokwi), notifikasi MQTT QoS 1 masuk dengan pola `SIM_BLINK_CHIRP_L3` dan `SIM_BLINK_RAPID_CHIRP_L4` (berkedip putus-putus tanpa sirine penuh).
   - Setelah `virtual_device.py` mengirim ACK (atau tombol fisik ACK ditekan), kolom **ACK terakhir** pada tabel *Perangkat peringatan warga* di dashboard langsung memperbarui jam konfirmasi.
 
-## Menit 2:30 – 3:30 | Ganti Profil (Anak, Dewasa, Disabilitas)
-- Klik profil **Anak**: perhatikan font berganti ke *Andika*, kalimat pendek sehari-hari, tanpa istilah teknis, dan tidak memuat ulang halaman.
-- Klik profil **Disabilitas**: perhatikan target sentuh menjadi lebih besar (`56 px`), tombol **Putar suara** (Web Speech API `id-ID`) dengan kontrol jeda dan kecepatan (`0.8x / 1.0x / 1.25x`), serta pengumuman otomatis saat level berubah.
-- Klik kembali **Dewasa** untuk tampilan tabel parameter ringkas dan lengkap.
+## Menit 2:30 – 3:30 | Satu Tampilan untuk Semua
+- Tunjukkan bahwa tidak ada pilihan profil: anak, dewasa, lansia, dan penyandang disabilitas memakai tampilan yang sama.
+- Klik **Putar suara** di halaman detail (Web Speech API `id-ID`) dan **Bacakan langkah** di halaman Edukasi/Evakuasi.
+- Tunjukkan langkah inklusif di materi (pendamping tetap, peluit, alat bantu & baterai cadangan) dan bahwa peringatan darurat ikut dibacakan setelah nada peringatan.
 
 ## Menit 3:30 – 4:15 | Latihan Evakuasi
 - Masuk ke blok **Simulasi evakuasi**, pilih skenario *Latihan evakuasi cepat darurat di Level IV (Awas)*.

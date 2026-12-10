@@ -5,98 +5,37 @@
     "Kementerian Kesehatan RI — Panduan Perlindungan Kesehatan dari Abu Vulkanik",
     "Kementerian Pertanian — Mitigasi Dampak Abu Vulkanik pada Lahan dan Ternak"
   ],
-  "profiles": {
-    "anak": {
-      "sebelum": [
-        "Siapkan tas kecil berisi botol minum, masker, dan senter.",
-        "Kenali tempat kumpul aman bersama ayah dan ibu.",
-        "Dengarkan suara tanda bahaya dari perangkat di dusun."
-      ],
-      "saat": [
-        "Pakai masker. Tutup hidung dan mulut kalau ada abu.",
-        "Masuk ke dalam rumah dan tutup pintu serta jendela.",
-        "Ikuti ajakan orang tua menuju tempat aman."
-      ],
-      "sesudah": [
-        "Tunggu kabar aman dari petugas sebelum main di luar.",
-        "Cuci tangan dan wajah dengan air bersih setelah terkena abu.",
-        "Jangan sentuh abu tebal tanpa masker dan kacamata."
-      ]
-    },
-    "dewasa": {
-      "sebelum": [
-        "Catat nomor pos pengamatan PVMBG dan BPBD setempat (contoh data: BPBD 112).",
-        "Siapkan tas siaga berisi air minum, obat pribadi, masker N95 atau kain, senter, dan dokumen penting dalam kantong kedap air.",
-        "Tutup bak penampungan air bersih dan siapkan penutup plastik untuk peralatan luar rumah."
-      ],
-      "saat": [
-        "Pantau pembaruan level resmi dan arah angin untuk memperkirakan jatuhan abu.",
-        "Gunakan masker, baju lengan panjang, dan kacamata pelindung bila berada di luar ruangan.",
-        "Matikan aliran listrik dan kompor sebelum meninggalkan rumah saat perintah evakuasi berlaku."
-      ],
-      "sesudah": [
-        "Bersihkan atap rumah dari tumpukan abu basah agar rangka tidak ambruk.",
-        "Semprotkan air secukupnya sebelum menyapu abu supaya debu halus tidak terhirup kembali.",
-        "Periksa kualitas air sumur atau penampungan sebelum digunakan untuk minum dan memasak."
-      ]
-    },
-    "disabilitas": {
-      "sebelum": [
-        "Tentukan pendamping tetap dari keluarga atau tetangga terdekat untuk membantu saat evakuasi.",
-        "Siapkan alat bantu mobilitas, obat rutin, kartu identitas medis, dan peluit di tempat yang mudah diraih.",
-        "Aktifkan suara pembacaan layar dan getar peringatan pada perangkat yang Anda gunakan."
-      ],
-      "saat": [
-        "Gunakan masker pelindung pernapasan segera saat abu atau asap terdeteksi.",
-        "Tunggu pendamping atau tim evakuasi di ruang aman dekat pintu keluar utama yang bebas hambatan.",
-        "Gunakan peluit atau lampu senter jika membutuhkan bantuan petugas saat jarak pandang menurun."
-      ],
-      "sesudah": [
-        "Pastikan jalur keluar dan lantai bebas dari abu licin sebelum berjalan dengan alat bantu.",
-        "Minta petugas atau pendamping memeriksa kelayakan air bersih dan sirkulasi udara di ruang tinggal.",
-        "Periksa kembali ketersediaan obat dan baterai alat bantu dengar atau kursi roda listrik."
-      ]
-    }
+  "phases": {
+    "sebelum": [
+      "Catat nomor pos pengamatan PVMBG dan BPBD setempat (contoh data: BPBD 112).",
+      "Siapkan tas siaga berisi air minum, obat pribadi, masker N95 atau kain, senter, dan dokumen penting dalam kantong kedap air.",
+      "Tutup bak penampungan air bersih dan siapkan penutup plastik untuk peralatan luar rumah.",
+      "Bila ada anggota keluarga lansia, anak, atau penyandang disabilitas, tentukan pendamping tetap dan siapkan alat bantu, obat rutin, kartu identitas medis, serta peluit di tempat yang mudah diraih."
+    ],
+    "saat": [
+      "Pantau pembaruan level resmi dan arah angin untuk memperkirakan jatuhan abu.",
+      "Gunakan masker, baju lengan panjang, dan kacamata pelindung bila berada di luar ruangan.",
+      "Matikan aliran listrik dan kompor sebelum meninggalkan rumah saat perintah evakuasi berlaku.",
+      "Gunakan peluit atau lampu senter jika membutuhkan bantuan petugas saat jarak pandang menurun."
+    ],
+    "sesudah": [
+      "Bersihkan atap rumah dari tumpukan abu basah agar rangka tidak ambruk.",
+      "Semprotkan air secukupnya sebelum menyapu abu supaya debu halus tidak terhirup kembali.",
+      "Periksa kualitas air sumur atau penampungan sebelum digunakan untuk minum dan memasak.",
+      "Pastikan jalur keluar dan lantai bebas dari abu licin sebelum berjalan dengan alat bantu."
+    ]
   },
   "impacts": {
-    "anak": {
-      "lingkungan": "Abu membuat daun pohon dan jalanan menjadi abu-abu dan licin.",
-      "kesehatan": "Abu membuat mata perih dan napas sesak. Jalan jadi sulit terlihat.",
-      "infrastruktur": "Atap rumah bisa berat oleh abu dan jalanan menjadi licin.",
-      "sumber_air": "Air sumur terbuka bisa keruh kalau kemasukan abu."
-    },
-    "dewasa": {
-      "lingkungan": "Endapan abu mengubah keasaman tanah permukaan dan menutup vegetasi di sektor hilir angin.",
-      "kesehatan": "Partikel abu halus mengiritasi saluran napas, mata, dan menurunkan jarak pandang di jalan raya.",
-      "infrastruktur": "Beban abu (terutama saat basah hujan) berisiko merusak atap, jaringan listrik, dan jalan licin.",
-      "sumber_air": "Sumber air terbuka menjadi keruh dan berubah pH bila tidak ditutup rapat."
-    },
-    "disabilitas": {
-      "lingkungan": "Lapisan abu membuat permukaan tanah dan ram akses kursi roda menjadi licin dan berat.",
-      "kesehatan": "Abu halus memperberat gangguan napas dan mengurangi jarak pandang untuk navigasi aman.",
-      "infrastruktur": "Pemadaman listrik dan jalan licin menghambat mobilitas serta pengisian daya alat bantu.",
-      "sumber_air": "Air minum di bak terbuka rentan tercemar abu sehingga perlu stok air kemasan siap pakai."
-    }
+    "lingkungan": "Endapan abu mengubah keasaman tanah permukaan dan menutup vegetasi di sektor hilir angin.",
+    "kesehatan": "Partikel abu halus mengiritasi saluran napas, mata, dan menurunkan jarak pandang di jalan raya.",
+    "infrastruktur": "Beban abu (terutama saat basah hujan) berisiko merusak atap, jaringan listrik, dan jalan licin.",
+    "sumber_air": "Sumber air terbuka menjadi keruh dan berubah pH bila tidak ditutup rapat."
   },
   "agri": {
-    "anak": {
-      "tanaman": "Abu menutup daun sayur dan padi. Tanaman susah mendapat sinar matahari.",
-      "ternak": "Rumput berabu membuat perut sapi atau kambing sakit. Tutup tempat minumnya.",
-      "mesin": "Abu bisa merusak mesin pompa air di sawah.",
-      "pembersihan": "Bilas daun tanaman dan cuci kandang setelah abu berhenti turun."
-    },
-    "dewasa": {
-      "tanaman": "Abu menutup stomata daun tanaman pangan dan hortikultura, menghambat fotosintesis, serta membuat batang patah bila basah.",
-      "ternak": "Pakan hijauan tercemar abu memicu gangguan pencernaan ternak dan air minum terbuka cepat tercemar.",
-      "mesin": "Partikel silika abu bersifat abrasif sehingga cepat merusak filter udara, karburator, dan bantalan pompa irigasi.",
-      "pembersihan": "Goyang atau semprot perlahan abu dari daun sebelum menumpuk, tutup pakan dengan terpal, ganti filter mesin pompa, dan kumpulkan abu lahan ke parit pembuangan sebelum olah tanah."
-    },
-    "disabilitas": {
-      "tanaman": "Abu menutup daun tanaman pangan sehingga panen dapat gagal jika tidak segera dibilas.",
-      "ternak": "Sediakan stok pakan kering tertutup dan wadah air minum berpenutup di dekat kandang yang mudah dijangkau.",
-      "mesin": "Matikan pompa irigasi dan tutup bagian mesin dengan terpal saat hujan abu berlangsung.",
-      "pembersihan": "Minta bantuan kelompok tani atau relawan desa untuk membilas daun tanaman dan membersihkan saringan pompa."
-    }
+    "tanaman": "Abu menutup stomata daun tanaman pangan dan hortikultura, menghambat fotosintesis, serta membuat batang patah bila basah.",
+    "ternak": "Pakan hijauan tercemar abu memicu gangguan pencernaan ternak dan air minum terbuka cepat tercemar.",
+    "mesin": "Partikel silika abu bersifat abrasif sehingga cepat merusak filter udara, karburator, dan bantalan pompa irigasi.",
+    "pembersihan": "Goyang atau semprot perlahan abu dari daun sebelum menumpuk, tutup pakan dengan terpal, ganti filter mesin pompa, dan kumpulkan abu lahan ke parit pembuangan sebelum olah tanah."
   },
   "videos": [
     {

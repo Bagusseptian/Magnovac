@@ -1,16 +1,14 @@
 import { useEffect, useRef, useState } from "react";
-import type { CurrentState, UserProfile } from "../types";
+import type { CurrentState } from "../types";
 
 interface Props {
   state: CurrentState;
-  profile: UserProfile;
   globalPaused?: boolean;
   compact?: boolean;
 }
 
 export function SeismographPanel({
   state,
-  profile,
   globalPaused = false,
   compact = false,
 }: Props) {
@@ -167,9 +165,7 @@ export function SeismographPanel({
             Pembacaan seismograf — {state.volcano_name}
           </h3>
           <p className="panel-subtitle">
-            {profile === "anak"
-              ? `Garis getaran ${state.volcano_name} saat ini berdasarkan data aktif.`
-              : `${state.volcano_name} • Mode ${state.mode === "SIMULATION" ? "Simulasi" : "Live PVMBG"} (${state.volcano_id === "merapi" ? state.report_id : "PVMBG-VAR"}).`}
+            {`${state.volcano_name} • Mode ${state.mode === "SIMULATION" ? "Simulasi" : "Live PVMBG"} (${state.volcano_id === "merapi" ? state.report_id : "PVMBG-VAR"}).`}
           </p>
         </div>
         {!compact && (

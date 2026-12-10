@@ -1,5 +1,4 @@
 export type DataMode = "LIVE" | "SIMULATION";
-export type UserProfile = "anak" | "dewasa" | "disabilitas";
 export type NavBlock = "pantauan" | "evakuasi" | "edukasi" | "gamifikasi";
 
 export interface HazardZone {
@@ -203,7 +202,7 @@ export interface EvacuationScenario {
   target_level: number;
   assembly_point: string;
   safe_route: string;
-  steps: Record<UserProfile, string[]>;
+  steps: string[];
 }
 
 export interface VideoItem {
@@ -224,7 +223,6 @@ export interface QuizQuestion {
 }
 
 export interface ContentBundle {
-  profile: UserProfile;
   edukasi: {
     sebelum: string[];
     saat: string[];

@@ -145,24 +145,6 @@
   --color-border: #334263;
 }
 
-/* Profil Anak: font Andika, baris lebih lega, tombol besar */
-[data-profile='anak'] {
-  --font-body: 'Andika', 'DM Sans', system-ui, sans-serif;
-  --text-base: 1.08rem;
-  --leading-body: 1.75;
-  --tap-min: 56px;
-}
-
-/* Profil Disabilitas: kontras maksimal + target sentuh >= 56px */
-[data-profile='disabilitas'] {
-  --color-border: #5c6d8c;
-  --color-action: #133b6e;
-  --ink-body: #1f2e47;
-  --text-base: 1.08rem;
-  --leading-body: 1.65;
-  --tap-min: 56px;
-}
-
 *,
 *::before,
 *::after {

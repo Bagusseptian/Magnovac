@@ -1,109 +1,70 @@
 {
-  "profiles": {
-    "anak": [
-      {
-        "id": "q-anak-1",
-        "question": "Apa yang harus dipakai kalau melihat abu gunung turun?",
-        "options": [
-          "Masker untuk menutup hidung dan mulut",
-          "Topi pantai saja",
-          "Tidak usah pakai apa-apa"
-        ],
-        "correct_index": 0,
-        "explanation": "Masker melindungi paru-paru agar tidak menghirup abu halus."
-      },
-      {
-        "id": "q-anak-2",
-        "question": "Warna tanda bahaya yang artinya harus segera pergi ke tempat aman adalah?",
-        "options": [
-          "Hijau (Normal)",
-          "Merah (Awas)",
-          "Biru"
-        ],
-        "correct_index": 1,
-        "explanation": "Merah artinya Awas (Level IV). Semua warga harus menuju titik kumpul aman."
-      },
-      {
-        "id": "q-anak-3",
-        "question": "Kalau sirine tanda bahaya berbunyi, apa yang harus dilakukan?",
-        "options": [
-          "Mendekat ke puncak gunung",
-          "Tetap tenang dan ikuti orang tua ke tempat aman",
-          "Bermain di sungai"
-        ],
-        "correct_index": 1,
-        "explanation": "Tetap tenang dan ikut orang tua ke tempat aman."
-      }
-    ],
-    "dewasa": [
-      {
-        "id": "q-dewasa-1",
-        "question": "Mengapa tumpukan abu tebal di atap rumah harus dibersihkan?",
-        "options": [
-          "Karena abu basah menjadi sangat berat dan berisiko merobohkan rangka atap",
-          "Agar warna genteng terlihat cerah",
-          "Supaya tidak mengganggu sinyal televisi"
-        ],
-        "correct_index": 0,
-        "explanation": "Abu vulkanik memiliki massa jenis tinggi, terutama jika terkena air hujan, sehingga membebani struktur atap."
-      },
-      {
-        "id": "q-dewasa-2",
-        "question": "Tindakan tepat untuk melindungi pompa irigasi dan mesin pertanian saat hujan abu adalah?",
-        "options": [
-          "Menyalakan mesin terus agar abu terhembus",
-          "Mematikan mesin, menutupnya dengan terpal, dan membersihkan filter sebelum dipakai lagi",
-          "Menyiram mesin yang masih menyala dengan air sungai"
-        ],
-        "correct_index": 1,
-        "explanation": "Partikel silika abu bersifat abrasif dan cepat merusak filter serta bagian bergerak mesin."
-      },
-      {
-        "id": "q-dewasa-3",
-        "question": "Lembaga manakah yang berwenang menetapkan status aktivitas gunung api dan keputusan evakuasi resmi?",
-        "options": [
-          "Media sosial komunitas",
-          "PVMBG, BNPB, dan BPBD setempat",
-          "Aplikasi simulasi warga"
-        ],
-        "correct_index": 1,
-        "explanation": "Keputusan status dan evakuasi resmi selalu mengikuti PVMBG, BNPB, dan BPBD setempat."
-      }
-    ],
-    "disabilitas": [
-      {
-        "id": "q-dis-1",
-        "question": "Langkah paling penting sebelum situasi darurat terjadi bagi pengguna alat bantu adalah?",
-        "options": [
-          "Menyiapkan pendamping tetap dan memastikan baterai/alat bantu siap pakai",
-          "Menunggu sampai abu tebal baru mencari bantuan",
-          "Menyimpan obat rutin di gudang belakang"
-        ],
-        "correct_index": 0,
-        "explanation": "Pendamping tetap dan kesiapan alat bantu mempercepat evakuasi dengan aman."
-      },
-      {
-        "id": "q-dis-2",
-        "question": "Alat sederhana apa yang sebaiknya selalu ada di tas siaga jika jarak pandang menurun dan butuh bantuan petugas?",
-        "options": [
-          "Peluit darurat dan lampu senter",
-          "Buku catatan tebal",
-          "Payung lipat"
-        ],
-        "correct_index": 0,
-        "explanation": "Peluit dan senter membantu petugas menemukan posisi Anda saat listrik padam atau jarak pandang rendah."
-      },
-      {
-        "id": "q-dis-3",
-        "question": "Sebelum melintasi jalan atau ram setelah hujan abu, apa yang perlu dipastikan?",
-        "options": [
-          "Permukaan jalur sudah bebas abu licin dengan bantuan pendamping atau penglihatan",
-          "Berjalan secepat mungkin tanpa alas kaki",
-          "Mematikan seluruh penerangan"
-        ],
-        "correct_index": 0,
-        "explanation": "Abu vulkanik membuat permukaan jalan dan ram menjadi sangat licin."
-      }
-    ]
-  }
+  "questions": [
+    {
+      "id": "q-dewasa-1",
+      "question": "Mengapa tumpukan abu tebal di atap rumah harus dibersihkan?",
+      "options": [
+        "Karena abu basah menjadi sangat berat dan berisiko merobohkan rangka atap",
+        "Agar warna genteng terlihat cerah",
+        "Supaya tidak mengganggu sinyal televisi"
+      ],
+      "correct_index": 0,
+      "explanation": "Abu vulkanik memiliki massa jenis tinggi, terutama jika terkena air hujan, sehingga membebani struktur atap."
+    },
+    {
+      "id": "q-dewasa-2",
+      "question": "Tindakan tepat untuk melindungi pompa irigasi dan mesin pertanian saat hujan abu adalah?",
+      "options": [
+        "Menyalakan mesin terus agar abu terhembus",
+        "Mematikan mesin, menutupnya dengan terpal, dan membersihkan filter sebelum dipakai lagi",
+        "Menyiram mesin yang masih menyala dengan air sungai"
+      ],
+      "correct_index": 1,
+      "explanation": "Partikel silika abu bersifat abrasif dan cepat merusak filter serta bagian bergerak mesin."
+    },
+    {
+      "id": "q-dewasa-3",
+      "question": "Lembaga manakah yang berwenang menetapkan status aktivitas gunung api dan keputusan evakuasi resmi?",
+      "options": [
+        "Media sosial komunitas",
+        "PVMBG, BNPB, dan BPBD setempat",
+        "Aplikasi simulasi warga"
+      ],
+      "correct_index": 1,
+      "explanation": "Keputusan status dan evakuasi resmi selalu mengikuti PVMBG, BNPB, dan BPBD setempat."
+    },
+    {
+      "id": "q-dis-1",
+      "question": "Langkah paling penting sebelum situasi darurat terjadi bagi pengguna alat bantu adalah?",
+      "options": [
+        "Menyiapkan pendamping tetap dan memastikan baterai/alat bantu siap pakai",
+        "Menunggu sampai abu tebal baru mencari bantuan",
+        "Menyimpan obat rutin di gudang belakang"
+      ],
+      "correct_index": 0,
+      "explanation": "Pendamping tetap dan kesiapan alat bantu mempercepat evakuasi dengan aman."
+    },
+    {
+      "id": "q-dis-2",
+      "question": "Alat sederhana apa yang sebaiknya selalu ada di tas siaga jika jarak pandang menurun dan butuh bantuan petugas?",
+      "options": [
+        "Peluit darurat dan lampu senter",
+        "Buku catatan tebal",
+        "Payung lipat"
+      ],
+      "correct_index": 0,
+      "explanation": "Peluit dan senter membantu petugas menemukan posisi Anda saat listrik padam atau jarak pandang rendah."
+    },
+    {
+      "id": "q-dis-3",
+      "question": "Sebelum melintasi jalan atau ram setelah hujan abu, apa yang perlu dipastikan?",
+      "options": [
+        "Permukaan jalur sudah bebas abu licin dengan bantuan pendamping atau penglihatan",
+        "Berjalan secepat mungkin tanpa alas kaki",
+        "Mematikan seluruh penerangan"
+      ],
+      "correct_index": 0,
+      "explanation": "Abu vulkanik membuat permukaan jalan dan ram menjadi sangat licin."
+    }
+  ]
 }

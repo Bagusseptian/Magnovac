@@ -42,7 +42,7 @@ Platform Edukasi dan Kesiapsiagaan Erupsi Gunung Api dengan Notifikasi IoT (**Ma
             v                        v
    +--------+--------+      +--------+------------------+
    | Vite + React TS |      | ESP32 / Wokwi / Virtual   |
-   | 3 Profil + Agri |      | Node (LED, Sirine, ACK)   |
+   | Inklusif + Agri |      | Node (LED, Sirine, ACK)   |
    +-----------------+      +---------------------------+
 ```
 
@@ -135,7 +135,7 @@ Seluruh endpoint REST berada di prefix `/api`:
 | `GET /api/replay/scenarios` | Daftar skenario mock (`normal.json`, `eskalasi_bertahap.json`, `darurat.json`) |
 | `POST /api/replay/control` | Kontrol Replay Engine: `action` (`load \| play \| pause \| step \| reset`), `scenario`, `speed` (`1 \| 10 \| 60`) |
 | `POST /api/iot/test` | Mengirim uji notifikasi. Default wajib `mode="SIMULATION"`. Jika `mode="LIVE"`, wajib menyertakan `confirmed_live=true` setelah dialog konfirmasi pengguna |
-| `GET /api/content?profile=anak\|dewasa\|disabilitas` | Mengambil materi terstruktur (dampak, mitigasi sebelum/saat/sesudah, agri, video, skenario evakuasi, kuis) dengan fallback/struktur tervalidasi |
+| `GET /api/content` | Mengambil materi terstruktur (dampak, mitigasi sebelum/saat/sesudah, agri, video, skenario evakuasi, kuis) dengan fallback/struktur tervalidasi |
 | `GET /api/stream` (SSE) | Stream real-time perubahan `current_state`, `event`, status `replay`, dan status `device` ke dashboard (disertai dukungan fallback polling) |
 
 ---
@@ -216,7 +216,7 @@ Magnovac/
 │   │   │   └── replay.py        # ReplaySource + ReplayEngine
 │   │   ├── rule_engine.py       # 2-cycle validation + hysteresis + anomaly
 │   │   ├── mqtt_dispatcher.py   # QoS 1 publisher + status/ack listener
-│   │   └── content_loader.py    # Loader berkas konten 3 profil
+│   │   └── content_loader.py    # Loader konten (satu versi untuk semua)
 │   ├── data/
 │   │   ├── scenarios/
 │   │   │   ├── normal.json

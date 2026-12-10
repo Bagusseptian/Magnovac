@@ -18,7 +18,6 @@ import type {
   MitigationTask,
   ScenarioSummary,
   SmartAlert,
-  UserProfile,
   VisualStationItem,
   VolcanoLevelItem,
   VolcanoNoticeItem,
@@ -69,7 +68,6 @@ export default function App() {
   const [dashboard, setDashboard] = useState<DashboardPayload | null>(null);
   const [content, setContent] = useState<ContentBundle | null>(null);
   const [scenarios, setScenarios] = useState<ScenarioSummary[]>([]);
-  const [profile, setProfile] = useState<UserProfile>("dewasa");
   const [activePage, setActivePage] = useState<AppPage>("explorer");
   const [detailTab, setDetailTab] = useState<DetailTab>("ringkasan");
   const [focusAgri, setFocusAgri] = useState(true);
@@ -148,10 +146,6 @@ export default function App() {
     };
   }, [userCoords, dashboard, liveLevels]);
 
-  useEffect(() => {
-    document.documentElement.setAttribute("data-profile", profile);
-  }, [profile]);
-
   const showToast = useCallback((raw: unknown) => {
     const msg = typeof raw === "string" ? raw : apiErrorText(raw, "Terjadi kesalahan");
     setToast(msg);
@@ -160,8 +154,8 @@ export default function App() {
     }, 3200);
   }, []);
 
-  const loadContent = useCallback(async (selectedProfile: UserProfile) => {
-    const res = await fetch(`${API_BASE}/api/content?profile=${selectedProfile}`);
+  const loadContent = useCallback(async () => {
+    const res = await fetch(`${API_BASE}/api/content`);
     if (res.ok) {
       setContent((await res.json()) as ContentBundle);
     }
@@ -384,8 +378,8 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    void loadContent(profile);
-  }, [loadContent, profile]);
+    void loadContent();
+  }, [loadContent]);
 
   useEffect(() => {
     const es = new EventSource(`${API_BASE}/api/stream`);
@@ -408,15 +402,12 @@ export default function App() {
     if (prevLevelRef.current !== null && prevLevelRef.current !== lvl) {
       const announcement = `Perubahan status: ${dashboard.current_state.volcano_name} kini berstatus ${label}, Level ${lvl}.`;
       setLiveAnnouncement(announcement);
-      if (profile === "disabilitas") {
-        speech.speak(announcement);
-        if (typeof navigator !== "undefined" && "vibrate" in navigator) {
-          navigator.vibrate(lvl >= 3 ? [250, 120, 250] : [180]);
-        }
+      if (typeof navigator !== "undefined" && "vibrate" in navigator) {
+        navigator.vibrate(lvl >= 3 ? [250, 120, 250] : [180]);
       }
     }
     prevLevelRef.current = lvl;
-  }, [dashboard, profile, speech]);
+  }, [dashboard]);
 
   const adminFetch = useCallback(
     async (url: string, init: RequestInit = {}): Promise<Response> => {
@@ -982,8 +973,6 @@ export default function App() {
           <ObservatoryPages
             data={dashboard}
             content={content}
-            profile={profile}
-            onProfileChange={setProfile}
             scenarios={scenarios}
             activePage={activePage}
             onNavigatePage={(p) => {

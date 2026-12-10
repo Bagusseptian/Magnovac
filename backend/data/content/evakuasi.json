@@ -6,23 +6,12 @@
       "target_level": 2,
       "assembly_point": "Balai Desa Glagaharjo (contoh data — ganti dengan data BPBD setempat)",
       "safe_route": "Jalan Raya Cangkringan ke arah selatan, hindari alur sungai berhulu puncak (contoh data)",
-      "steps": {
-        "anak": [
-          "Masukkan botol minum, masker, dan senter ke tasmu.",
-          "Tanya ayah atau ibu letak tempat kumpul aman.",
-          "Pakai sepatu tertutup agar kaki tidak kena abu."
-        ],
-        "dewasa": [
-          "Periksa kondisi tas siaga keluarga, dokumen penting, dan obat-obatan pribadi.",
-          "Pastikan kendaraan terparkir menghadap arah keluar jalur evakuasi utama.",
-          "Pantau laporan resmi PVMBG dan perangkat peringatan dusun secara berkala."
-        ],
-        "disabilitas": [
-          "Pastikan baterai kursi roda, alat bantu dengar, atau ponsel dalam keadaan penuh.",
-          "Konfirmasi ulang jadwal dan peran pendamping evakuasi keluarga atau relawan dusun.",
-          "Letakkan masker, peluit, dan kartu informasi medis di tas yang mudah digapai."
-        ]
-      }
+      "steps": [
+        "Periksa kondisi tas siaga keluarga, dokumen penting, dan obat-obatan pribadi.",
+        "Pastikan kendaraan terparkir menghadap arah keluar jalur evakuasi utama.",
+        "Pantau laporan resmi PVMBG dan perangkat peringatan dusun secara berkala.",
+        "Pastikan baterai kursi roda, alat bantu dengar, atau ponsel dalam keadaan penuh."
+      ]
     },
     {
       "id": "latihan-siaga",
@@ -30,23 +19,12 @@
       "target_level": 3,
       "assembly_point": "Lapangan Wukirsari (contoh data — ganti dengan data BPBD setempat)",
       "safe_route": "Jalur evakuasi utama Cangkringan menuju selatan sejauh 10,2 km (contoh data)",
-      "steps": {
-        "anak": [
-          "Pakai masker dan pegang erat tangan orang tua.",
-          "Bawa tas siagamu dan jangan kembali mengambil mainan.",
-          "Naik kendaraan bersama keluarga menuju lapangan aman."
-        ],
-        "dewasa": [
-          "Prioritaskan evakuasi anak, lansia, ibu hamil, dan penyandang disabilitas ke titik kumpul.",
-          "Tutup kandang, pindahkan ternak ke lokasi penampungan aman bila memungkinkan, dan matikan listrik rumah.",
-          "Ikuti arahan petugas BPBD setempat menuju Lapangan Wukirsari (contoh data)."
-        ],
-        "disabilitas": [
-          "Kenakan masker sebelum keluar ruangan dan bawa tas perlengkapan medis.",
-          "Bergerak menuju pintu keluar tanpa hambatan bersama pendamping tetap.",
-          "Laporkan ketibaan di pos evakuasi agar kebutuhan khusus Anda tercatat petugas."
-        ]
-      }
+      "steps": [
+        "Prioritaskan evakuasi anak, lansia, ibu hamil, dan penyandang disabilitas ke titik kumpul.",
+        "Tutup kandang, pindahkan ternak ke lokasi penampungan aman bila memungkinkan, dan matikan listrik rumah.",
+        "Ikuti arahan petugas BPBD setempat menuju Lapangan Wukirsari (contoh data).",
+        "Laporkan ketibaan di pos evakuasi agar kebutuhan khusus Anda tercatat petugas."
+      ]
     },
     {
       "id": "latihan-awas",
@@ -54,50 +32,22 @@
       "target_level": 4,
       "assembly_point": "Lapangan Wukirsari (contoh data — ganti dengan data BPBD setempat)",
       "safe_route": "Keluar langsung ke jalur selatan menjauhi radius 7 km dan lembah sungai (contoh data)",
-      "steps": {
-        "anak": [
-          "Dengar tanda bahaya dan segera pakai masker.",
-          "Ikuti orang tua keluar rumah dengan tenang.",
-          "Tunggu di titik kumpul aman sampai petugas bilang boleh pulang."
-        ],
-        "dewasa": [
-          "Hentikan seluruh aktivitas di dalam zona bahaya dan segera berangkat ke titik kumpul aman.",
-          "Nyalakan lampu utama kendaraan saat jarak pandang terganggu abu dan hindari melintasi jembatan sungai berhulu puncak.",
-          "Tetap berada di pos pengungsian hingga pernyataan resmi pengurangan status dari PVMBG dan BPBD setempat."
-        ],
-        "disabilitas": [
-          "Gunakan masker serta pelindung mata dan segera berangkat bersama pendamping atau tim siaga desa.",
-          "Gunakan jalur evakuasi rata yang telah disepakati bersama relawan dusun.",
-          "Bunyikan peluit atau nyalakan lampu senter bila terpisah atau memerlukan bantuan segera."
-        ]
-      }
+      "steps": [
+        "Hentikan seluruh aktivitas di dalam zona bahaya dan segera berangkat ke titik kumpul aman.",
+        "Nyalakan lampu utama kendaraan saat jarak pandang terganggu abu dan hindari melintasi jembatan sungai berhulu puncak.",
+        "Tetap berada di pos pengungsian hingga pernyataan resmi pengurangan status dari PVMBG dan BPBD setempat.",
+        "Gunakan jalur evakuasi rata yang telah disepakati bersama relawan dusun."
+      ]
     }
   ],
-  "profiles": {
-    "anak": {
-      "checklist": [
-        "Masker bersih",
-        "Botol air minum",
-        "Senter kecil",
-        "Sepatu tertutup"
-      ]
-    },
-    "dewasa": {
-      "checklist": [
-        "Masker N95 atau masker kain rangkap + kacamata pelindung",
-        "Air minum dan makanan siap santap untuk 3 hari",
-        "Kotak P3K, obat rutin keluarga, dan senter cadangan",
-        "Dokumen penting dalam plastik kedap air dan uang tunai",
-        "Pengisi daya portabel dan radio baterai"
-      ]
-    },
-    "disabilitas": {
-      "checklist": [
-        "Masker, pelindung mata, dan peluit darurat",
-        "Obat rutin dan catatan kebutuhan medis tertulis",
-        "Alat bantu mobilitas atau baterai cadangan alat bantu dengar",
-        "Kontak pendamping tetap dan nomor darurat BPBD setempat (contoh data: 112)"
-      ]
-    }
-  }
+  "checklist": [
+    "Masker N95 atau masker kain rangkap + kacamata pelindung",
+    "Air minum dan makanan siap santap untuk 3 hari",
+    "Kotak P3K, obat rutin keluarga, dan senter cadangan",
+    "Dokumen penting dalam plastik kedap air dan uang tunai",
+    "Pengisi daya portabel dan radio baterai",
+    "Peluit darurat untuk meminta bantuan saat jarak pandang menurun",
+    "Alat bantu (kursi roda, alat bantu dengar, kacamata) beserta baterai cadangan, bila ada",
+    "Kontak pendamping tetap dan catatan kebutuhan medis tertulis"
+  ]
 }

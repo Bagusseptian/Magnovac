@@ -1,9 +1,8 @@
 import { useState } from "react";
-import type { ContentBundle, UserProfile } from "../types";
+import type { ContentBundle } from "../types";
 
 interface Props {
   content: ContentBundle;
-  profile: UserProfile;
   focusAgri: boolean;
   onToggleAgri?: (v: boolean) => void;
   onSpeakText: (text: string) => void;
@@ -11,9 +10,9 @@ interface Props {
 
 type PhaseKey = "sebelum" | "saat" | "sesudah";
 
-export function BlockEdukasi({ content, profile, focusAgri, onToggleAgri, onSpeakText }: Props) {
+export function BlockEdukasi({ content, focusAgri, onToggleAgri, onSpeakText }: Props) {
   const [phase, setPhase] = useState<PhaseKey>("sebelum");
-  const [childCardIdx, setChildCardIdx] = useState<number>(0);
+  const canSpeak = typeof window !== "undefined" && "speechSynthesis" in window;
 
   const phaseSteps = content.edukasi?.[phase] || [];
 
@@ -136,52 +135,22 @@ export function BlockEdukasi({ content, profile, focusAgri, onToggleAgri, onSpea
                 role="tab"
                 aria-selected={phase === key}
                 className={`btn ${phase === key ? "btn--active" : ""}`}
-                onClick={() => {
-                  setPhase(key);
-                  setChildCardIdx(0);
-                }}
+                onClick={() => setPhase(key)}
               >
                 {label}
               </button>
             ))}
           </div>
 
-          {profile === "anak" && phaseSteps.length > 0 ? (
-            <div className="child-step-card">
-              <div style={{ fontWeight: 700 }}>
-                Pesan {childCardIdx + 1} dari {phaseSteps.length}
-              </div>
-              <p className="child-step-text">{phaseSteps[childCardIdx]}</p>
-              <div className="btn-row">
-                <button
-                  type="button"
-                  className="btn"
-                  disabled={childCardIdx === 0}
-                  onClick={() => setChildCardIdx((i) => Math.max(0, i - 1))}
-                >
-                  Kembali
-                </button>
-                <button
-                  type="button"
-                  className="btn btn--primary"
-                  disabled={childCardIdx >= phaseSteps.length - 1}
-                  onClick={() => setChildCardIdx((i) => Math.min(phaseSteps.length - 1, i + 1))}
-                >
-                  Lanjut
-                </button>
-              </div>
-            </div>
-          ) : (
-            <ul style={{ margin: 0, paddingLeft: "1.25rem" }}>
-              {phaseSteps.map((line, i) => (
-                <li key={i} style={{ marginBottom: "0.6rem", maxWidth: "var(--measure-max)" }}>
-                  {line}
-                </li>
-              ))}
-            </ul>
-          )}
+          <ul style={{ margin: 0, paddingLeft: "1.25rem" }}>
+            {phaseSteps.map((line, i) => (
+              <li key={i} style={{ marginBottom: "0.6rem", maxWidth: "var(--measure-max)" }}>
+                {line}
+              </li>
+            ))}
+          </ul>
 
-          {profile === "disabilitas" && (
+          {canSpeak && (
             <div className="btn-row" style={{ marginTop: "1rem" }}>
               <button
                 type="button"

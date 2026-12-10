@@ -19,7 +19,6 @@ import type {
   OfficerAccount,
   ScenarioSummary,
   SmartAlert,
-  UserProfile,
   VisualStationItem,
   VolcanoNoticeItem,
 } from "../types";
@@ -186,7 +185,6 @@ interface VolcanoUnifiedCardProps {
   isMerapi: boolean;
   isSim: boolean;
   isActive: boolean;
-  profile: UserProfile;
   windKmh: number | null;
   windLabel: string;
   windDeg: number;
@@ -205,7 +203,6 @@ function VolcanoUnifiedCard({
   isMerapi,
   isSim,
   isActive,
-  profile,
   windKmh,
   windLabel,
   windDeg,
@@ -254,7 +251,7 @@ function VolcanoUnifiedCard({
 
           <h2 className="slide-planet-name">{item.volcano.name}</h2>
           <p className="slide-planet-desc">
-            {profile === "anak" ? meta.shortDesc : item.impactSummary}
+            {item.impactSummary}
           </p>
 
           <ProximityTrack
@@ -327,8 +324,6 @@ function VolcanoUnifiedCard({
 interface Props {
   data: DashboardPayload;
   content: ContentBundle | null;
-  profile: UserProfile;
-  onProfileChange: (p: UserProfile) => void;
   scenarios: ScenarioSummary[];
   activePage: AppPage;
   onNavigatePage: (page: AppPage) => void;
@@ -663,8 +658,6 @@ const LEVEL_META: Record<number, LevelVisualMeta> = {
 export function ObservatoryPages({
   data,
   content,
-  profile,
-  onProfileChange,
   scenarios,
   activePage,
   onNavigatePage,
@@ -729,7 +722,6 @@ export function ObservatoryPages({
   onNotify,
   speech,
 }: Props) {
-  void onProfileChange;
   void onToggleEvacuationSim;
   void onToggleGamification;
   void alertMetrics; // metrik publik; dasbor memakai data per cakupan dari /api/admin/*
@@ -1605,9 +1597,20 @@ export function ObservatoryPages({
     });
   };
   useEffect(() => {
-    if (ewsAlert && profile === "disabilitas" && speech.supported) {
-      speech.speak(`Peringatan ${ewsAlert.volcano_name}. ${ewsAlert.title}. ${ewsHeadline}`);
+    if (!ewsAlert || !speech.supported) return;
+    let soundOff = false;
+    try {
+      soundOff = localStorage.getItem("magnovac_ews_sound") === "off";
+    } catch {
+      // ignore
     }
+    if (soundOff) return;
+    // Dibacakan setelah nada peringatan (±2 dtk) agar suara tidak bertumpuk
+    const timer = window.setTimeout(
+      () => speech.speak(`Peringatan ${ewsAlert.volcano_name}. ${ewsAlert.title}. ${ewsHeadline}`),
+      2000
+    );
+    return () => window.clearTimeout(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ewsAlert?.id]);
 
@@ -1910,7 +1913,6 @@ export function ObservatoryPages({
                   isMerapi={isMerapiFocus}
                   isSim={isSim}
                   isActive
-                  profile={profile}
                   windKmh={clim?.wind_speed_kmh ?? null}
                   windLabel={viewWindLabel}
                   windDeg={viewWindDeg}
@@ -2004,7 +2006,6 @@ export function ObservatoryPages({
                                 isMerapi={isItemMerapi}
                                 isSim={isSim}
                                 isActive={isActive}
-                                profile={profile}
                                 windKmh={itemWindKmh}
                                 windLabel={itemWindLbl}
                                 windDeg={itemWindDeg}
@@ -2424,7 +2425,7 @@ export function ObservatoryPages({
                   </button>
                 </div>
 
-                {profile === "disabilitas" && speech.supported && (
+                {speech.supported && (
                   <div className="btn-row" style={{ marginTop: "10px" }}>
                     <button
                       type="button"
@@ -2643,7 +2644,6 @@ export function ObservatoryPages({
               >
                 <SeismographPanel
                   state={viewSeismoState}
-                  profile={profile}
                   globalPaused={spinPaused}
                 />
                 <div className="magma-right-stack">
@@ -2934,7 +2934,6 @@ export function ObservatoryPages({
                   parameterSet={data.parameter_set}
                   confirmedLevel={confirmedLevel}
                   devices={data.devices}
-                  profile={profile}
                   userDistanceKm={viewDistanceKm}
                   userBearing={selectedEval?.bearingFromVolcano || geoInfo.bearingFromMerapi}
                   userLabel={userCoords.label}
@@ -4254,7 +4253,7 @@ export function ObservatoryPages({
                   {viewVolcanoName} — {activeMeta.name} (Level {activeMeta.roman}) • {isSim ? "Mode Simulasi" : "Live PVMBG"}
                 </span>
               </div>
-              {profile === "disabilitas" && speech.supported && (
+              {speech.supported && (
                 <button
                   type="button"
                   className="btn"
@@ -4277,7 +4276,6 @@ export function ObservatoryPages({
                   <BlockEvakuasi
                     content={content}
                     parameterSet={data.parameter_set}
-                    profile={profile}
                     volcanoName={viewVolcanoName}
                     localizedPosts={localizedPlan.posts}
                     onNotify={onNotify}
@@ -4287,7 +4285,6 @@ export function ObservatoryPages({
                 {activePage === "edukasi" && (
                   <BlockEdukasi
                     content={content}
-                    profile={profile}
                     focusAgri={focusAgri}
                     onToggleAgri={onToggleAgri}
                     onSpeakText={speech.speak}

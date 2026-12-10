@@ -1046,8 +1046,8 @@ async def trigger_iot_test(
 
 
 @app.get("/api/content")
-async def get_content(profile: str = Query(default="dewasa")) -> dict[str, Any]:
-    return content_loader.get_bundle(profile)
+async def get_content() -> dict[str, Any]:
+    return content_loader.get_bundle()
 
 
 @app.get("/api/geohazard/my-location")

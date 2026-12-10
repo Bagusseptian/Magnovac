@@ -1,5 +1,7 @@
 # Spesifikasi Desain & Token (`docs/DESAIN.md`)
 
+> **Catatan (11 Des 2026):** dokumen ini rancangan awal. Acuan desain yang berlaku ada di `docs/DESIGN_SYSTEM.md`. Bagian tentang tiga profil (*Anak/Dewasa/Disabilitas*) sudah tidak berlaku: aplikasi kini memakai satu tampilan inklusif untuk semua pengguna.
+
 Arah visual aplikasi bertumpu pada dunia nyata **pos pengamatan gunung api, laporan PVMBG, rambu peringatan bencana, serta material abu vulkanik dan basalt**.
 
 ---

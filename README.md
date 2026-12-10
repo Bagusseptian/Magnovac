@@ -15,9 +15,10 @@ Aplikasi web dan middleware IoT untuk membantu warga sekitar gunung api memahami
 - **Notifikasi IoT (MQTT + Mosquitto Auth/ACL):**
   - Topik: `gunung/{id}/notif`, `gunung/{id}/device/{device_id}/status` (retained + LWT `OFFLINE`), `gunung/{id}/device/{device_id}/ack`.
   - Autentikasi user/password dan pembatasan ACL per topik di `mosquitto/acl`.
-- **Tiga Profil Pengguna (`Anak`, `Dewasa`, `Disabilitas`):**
-  - Profil `Anak` memakai huruf *Andika*, kalimat pendek maksimal ~12 kata, langkah satu per layar.
-  - Profil `Disabilitas` mendukung target sentuh minimum `56 px`, ikon geometris per level, ARIA live region, navigasi keyboard penuh, Web Speech API (`id-ID` dengan jeda & kecepatan), getar (`Vibration API`), dan takarir ringkas video.
+- **Satu Tampilan untuk Semua (Inklusif):**
+  - Tidak ada pilihan profil: satu tampilan untuk semua warga — anak, dewasa, lansia, dan penyandang disabilitas — tanpa perlu memilih profil.
+  - Aksesibilitas aktif untuk semua orang: target sentuh minimum `44 px`, ikon geometris per level, ARIA live region, navigasi keyboard penuh, tombol **Putar suara** / **Bacakan** (Web Speech API `id-ID`), peringatan darurat yang ikut dibacakan, getar (`Vibration API`) saat level berubah, dan takarir ringkas video.
+  - Materi edukasi, evakuasi, dan kuis memuat langkah inklusif (pendamping tetap, peluit, alat bantu & baterai cadangan, jalur bebas hambatan).
 - **Fokus Agri, Simulasi Evakuasi, dan Gamifikasi Opsional:**
   - Sakelar khusus untuk dampak pertanian/ternak/pompa irigasi, latihan evakuasi berurutan, dan kuis lokal tanpa papan peringkat publik.
 

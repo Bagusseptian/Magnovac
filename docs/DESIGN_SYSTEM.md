@@ -3,7 +3,7 @@
 > **Sistem:** Three-Layer Design Token Architecture (`Primitive -> Semantic -> Component`)  
 > **Versi:** 2.3 (11 Des 2026)  
 > **Sumber Token Kode:** `frontend/src/styles/tokens.css` & `frontend/src/styles/app.css`  
-> **Target Standar:** WCAG 2.1 AA (`>= 4.5:1` teks normal) hingga AAA (`>= 7:1` pada Profil Disabilitas), responsif tanpa overflow dari `320px` (HP sempit) hingga `1920px+` (Desktop lebar).
+> **Target Standar:** WCAG 2.1 AA (`>= 4.5:1` teks normal) dengan target AAA (`>= 7:1`) untuk teks utama, responsif tanpa overflow dari `320px` (HP sempit) hingga `1920px+` (Desktop lebar).
 
 ---
 
@@ -56,7 +56,6 @@ Layer 3: Component Tokens   --> Variabel spesifik komponen (kartu status, alert,
 |---|---|---|---|
 | **Display Font** | `--font-display` | `'Montserrat', 'Archivo', system-ui, sans-serif` | Nama gunung, angka watermark, heading kartu |
 | **Body Font** | `--font-body` | `'DM Sans', 'Atkinson Hyperlegible Next', system-ui, sans-serif` | Paragraf, tabel laporan, formulir, badge |
-| **Child Font** | `--font-body` (`[data-profile='anak']`) | `'Andika', 'DM Sans', sans-serif` | Langkah pendek mudah baca untuk anak |
 | **Fluid Scale** | `--text-sm` / `base` / `lg` / `xl` | `0.875rem` / `1rem` / `1.15rem` / `1.375rem` | Skala baca utama dengan `line-height: 1.55` |
 | **Spacing** | `--space-1` s.d. `--space-10` | `4px, 8px, 12px, 16px, 20px, 24px, 32px, 40px` | Kelipatan konsisten `4px` / `8px` |
 | **Radius** | `card` / `media` / `control` / `sm` | `26px` / `20px` / `12px` / `8px` | Kartu utama bulat lembut hingga kontrol presisi |
@@ -77,7 +76,7 @@ Layer 3: Component Tokens   --> Variabel spesifik komponen (kartu status, alert,
 | `--ink-danger` / `--bg-danger` | `#B31D1D` / `#FEF2F2` | Status di dalam KRB merah, peringatan erupsi/VEN, tugas prioritas tinggi |
 | `--ink-info` / `--bg-info` | `#075985` / `#F0F9FF` | Info kajian gempa bumi, zona poligon `my-location`, badge sumber |
 | `--color-border` | `#C5D0E3` | Garis tepi panel dan pembatas baris |
-| `--tap-min` | `44px` (`56px` di mode `Anak`/`Disabilitas`) | Ukuran minimum area sentuh seluruh tombol & tab |
+| `--tap-min` | `44px` (satu ukuran untuk semua pengguna) | Ukuran minimum area sentuh seluruh tombol & tab |
 
 ---
 
@@ -175,6 +174,6 @@ Layer 3: Component Tokens   --> Variabel spesifik komponen (kartu status, alert,
 Seluruh komponen visual dan library UI pada Design System ini menggunakan paket open source terlisensi jelas:
 - **React (`18.x/19.x`) & TypeScript** — MIT License
 - **Leaflet (`1.9.x`) + OpenStreetMap Tiles** — BSD-2-Clause & ODbL
-- **Font Google Fonts (`Montserrat`, `Archivo`, `DM Sans`, `Atkinson Hyperlegible Next`, `Andika`)** — SIL Open Font License (OFL)
+- **Font Google Fonts (`Montserrat`, `Archivo`, `DM Sans`, `Atkinson Hyperlegible Next`)** — SIL Open Font License (OFL)
 - **FastAPI + Pydantic + SQLAlchemy + httpx** (Backend) — MIT / BSD License
 - **Eclipse Mosquitto + Paho MQTT** (IoT) — EPL-2.0 / EDL-1.0

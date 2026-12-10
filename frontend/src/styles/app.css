@@ -3047,22 +3047,6 @@ input:focus-visible,
 }
 
 /* ==========================================================================
-   PROFIL DISABILITAS (WCAG AAA & Target Sentuh 56px)
-   ========================================================================== */
-[data-profile="disabilitas"] .btn,
-[data-profile="disabilitas"] .detail-subtab,
-[data-profile="disabilitas"] .drawer-nav-btn,
-[data-profile="disabilitas"] .icon-btn,
-[data-profile="disabilitas"] .select-input,
-[data-profile="disabilitas"] .scenario-btn {
-  min-height: 56px;
-}
-
-[data-profile="disabilitas"] body {
-  font-size: 17px;
-}
-
-/* ==========================================================================
    DYNAMIC IMPACT RADIUS: KONTEKS LOKASI, RADAR JARAK, PROXIMITY & CAROUSEL
    ========================================================================== */
 .explorer-context-head {

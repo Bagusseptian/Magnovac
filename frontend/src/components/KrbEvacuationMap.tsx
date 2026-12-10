@@ -4,7 +4,6 @@ import type {
   GeohazardMyLocation,
   GroundMovementItem,
   ParameterSet,
-  UserProfile,
 } from "../types";
 import { OsmImpactRadarMap } from "./OsmImpactRadarMap";
 import {
@@ -17,7 +16,6 @@ interface Props {
   parameterSet: ParameterSet;
   confirmedLevel: number;
   devices: DeviceItem[];
-  profile: UserProfile;
   compact?: boolean;
   userDistanceKm?: number;
   userBearing?: string;
@@ -33,7 +31,6 @@ export function KrbEvacuationMap({
   parameterSet,
   confirmedLevel,
   devices,
-  profile,
   compact = false,
   userDistanceKm,
   userBearing,
@@ -101,9 +98,7 @@ export function KrbEvacuationMap({
             Zona KRB dan rute evakuasi
           </h3>
           <p className="panel-subtitle">
-            {profile === "anak"
-              ? "Peta jalan aman menuju pos pengungsian terdekat."
-              : "Peta zona KRB I–III, arah sebaran abu, posisi Anda, pos evakuasi terdekat, dan saran zona berlindung."}
+            Peta zona KRB I–III, arah sebaran abu, posisi Anda, pos evakuasi terdekat, dan saran zona berlindung.
           </p>
         </div>
       </div>
