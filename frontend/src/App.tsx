@@ -481,18 +481,19 @@ export default function App() {
   const loadAdminData = useCallback(async () => {
     if (!adminToken || !adminSession.authenticated) return;
     try {
-      const [alRes, ovRes, incRes] = await Promise.all([
+      // Overview pulls live MAGMA panels (seconds when live); it must not hold back the alert list.
+      void adminFetch(`${API_BASE}/api/admin/overview`)
+        .then(async (ovRes) => {
+          if (ovRes.ok) setAdminOverview((await ovRes.json()) as AdminOverview);
+        })
+        .catch(() => undefined);
+      const [alRes, incRes] = await Promise.all([
         adminFetch(`${API_BASE}/api/admin/alerts`),
-        adminFetch(`${API_BASE}/api/admin/overview`),
         adminFetch(`${API_BASE}/api/admin/incident-reports`),
       ]);
       if (alRes.ok) {
         const aj = (await alRes.json()) as { alerts?: SmartAlert[] };
         if (Array.isArray(aj.alerts)) setAdminAlerts(aj.alerts);
-      }
-      if (ovRes.ok) {
-        const oj = (await ovRes.json()) as AdminOverview;
-        setAdminOverview(oj);
       }
       if ((adminSession.scope || "NASIONAL").toUpperCase() === "NASIONAL") {
         const ofRes = await adminFetch(`${API_BASE}/api/admin/officers`);
