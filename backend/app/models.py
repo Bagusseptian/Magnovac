@@ -259,6 +259,125 @@ class DashboardPayload(BaseModel):
     mqtt_connected: bool
 
 
+# --- Magnovac Hackathon Domain Schemas (Smart Alert, Ack, Mitigation Tracker, Geohazard, Auth) ---
+
+
+class AdminLoginRequest(BaseModel):
+    username: str = Field(min_length=2, max_length=64)
+    password: str = Field(min_length=4, max_length=128)
+
+
+class AdminSessionSchema(BaseModel):
+    authenticated: bool
+    username: Optional[str] = None
+    role: Optional[str] = None
+    expires_at: Optional[datetime] = None
+
+
+class CreateAlertRequest(BaseModel):
+    volcano_id: str = Field(default="merapi", min_length=2, max_length=64)
+    volcano_name: str = Field(default="Gunung Merapi", min_length=2, max_length=120)
+    level: int = Field(default=1, ge=1, le=4)
+    source_type: Literal["STATUS_CHANGE", "VEN", "VONA", "EARTHQUAKE", "MANUAL_ADMIN"] = "MANUAL_ADMIN"
+    title: str = Field(min_length=3, max_length=180)
+    summary: str = Field(min_length=3, max_length=500)
+    official_recommendation: str = Field(min_length=3, max_length=2000)
+    target_area: str = Field(default="Seluruh kawasan rawan sekitar gunung", min_length=2, max_length=160)
+    target_recipients: int = Field(default=50, ge=1, le=100000)
+    mode: DataMode = DataMode.LIVE
+
+
+class AlertAckRequest(BaseModel):
+    recipient_name: str = Field(default="Warga Sekitar", min_length=2, max_length=80)
+    area_label: str = Field(default="Sekitar Lereng", min_length=2, max_length=120)
+    condition_status: Literal["AMAN", "SIAGA_EVAKUASI", "BUTUH_BANTUAN"] = "AMAN"
+    notes: str = Field(default="", max_length=240)
+
+
+class AlertAckSchema(BaseModel):
+    id: str
+    alert_id: str
+    recipient_name: str
+    area_label: str
+    condition_status: Literal["AMAN", "SIAGA_EVAKUASI", "BUTUH_BANTUAN"]
+    notes: str = ""
+    acknowledged_at: datetime
+    response_time_sec: int = 0
+
+
+class SmartAlertSchema(BaseModel):
+    id: str
+    volcano_id: str
+    volcano_name: str
+    level: int
+    source_type: str
+    title: str
+    summary: str
+    official_recommendation: str
+    source_attribution: str = "Sumber: MAGMA Indonesia, PVMBG"
+    target_area: str
+    target_recipients: int
+    mode: DataMode
+    issued_at: datetime
+    ack_count: int = 0
+    ack_ratio_pct: float = 0.0
+    avg_response_sec: int = 0
+    recent_acks: list[AlertAckSchema] = Field(default_factory=list)
+
+
+class CreateMitigationTaskRequest(BaseModel):
+    volcano_id: str = Field(default="merapi", min_length=2, max_length=64)
+    title: str = Field(min_length=3, max_length=180)
+    assignee: str = Field(min_length=2, max_length=100)
+    target_area: str = Field(min_length=2, max_length=140)
+    priority: Literal["TINGGI", "SEDANG", "RENDAH"] = "SEDANG"
+    status: Literal["BELUM", "PROSES", "SELESAI"] = "BELUM"
+    notes: str = Field(default="", max_length=320)
+
+
+class UpdateMitigationTaskRequest(BaseModel):
+    status: Optional[Literal["BELUM", "PROSES", "SELESAI"]] = None
+    priority: Optional[Literal["TINGGI", "SEDANG", "RENDAH"]] = None
+    assignee: Optional[str] = Field(default=None, min_length=2, max_length=100)
+    notes: Optional[str] = Field(default=None, max_length=320)
+
+
+class MitigationTaskSchema(BaseModel):
+    id: str
+    volcano_id: str
+    title: str
+    assignee: str
+    target_area: str
+    priority: str
+    status: str
+    notes: str
+    created_at: datetime
+    updated_at: datetime
+
+
+class EarthquakeItemSchema(BaseModel):
+    id: str
+    title: str
+    occurred_at: str
+    magnitude: Optional[float] = None
+    depth_km: Optional[float] = None
+    lat: Optional[float] = None
+    lon: Optional[float] = None
+    region: str = ""
+    summary: str = ""
+    source_url: Optional[str] = None
+    source_attribution: str = "Sumber: MAGMA Indonesia, PVMBG"
+
+
+class CapAlertItemSchema(BaseModel):
+    id: str
+    title: str
+    updated: str
+    summary: str
+    link: str
+    alert_kind: Literal["VEN", "VONA", "OTHER"] = "OTHER"
+
+
 # --- SQLAlchemy ORM Tables ---
 
 
@@ -341,3 +460,67 @@ class DeviceRow(Base):
     last_level: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
     rssi: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
     last_seen_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class MagmaTokenRow(Base):
+    __tablename__ = "magma_tokens"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    token: Mapped[str] = mapped_column(Text, nullable=False)
+    token_type: Mapped[str] = mapped_column(String(32), nullable=False, default="Bearer")
+    issued_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+    last_login_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+
+
+class MagmaCacheRow(Base):
+    __tablename__ = "magma_api_cache"
+
+    cache_key: Mapped[str] = mapped_column(String(160), primary_key=True)
+    payload_json: Mapped[str] = mapped_column(Text, nullable=False)
+    fetched_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+
+
+class AlertRow(Base):
+    __tablename__ = "smart_alerts"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    volcano_id: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
+    volcano_name: Mapped[str] = mapped_column(String(120), nullable=False)
+    level: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
+    source_type: Mapped[str] = mapped_column(String(40), nullable=False, default="MANUAL_ADMIN")
+    title: Mapped[str] = mapped_column(String(180), nullable=False)
+    summary: Mapped[str] = mapped_column(Text, nullable=False)
+    official_recommendation: Mapped[str] = mapped_column(Text, nullable=False)
+    target_area: Mapped[str] = mapped_column(String(160), nullable=False)
+    target_recipients: Mapped[int] = mapped_column(Integer, nullable=False, default=50)
+    mode: Mapped[str] = mapped_column(String(20), nullable=False, default="LIVE", index=True)
+    issued_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False, index=True)
+
+
+class AlertAckRow(Base):
+    __tablename__ = "alert_acknowledgements"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    alert_id: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
+    recipient_name: Mapped[str] = mapped_column(String(80), nullable=False)
+    area_label: Mapped[str] = mapped_column(String(120), nullable=False)
+    condition_status: Mapped[str] = mapped_column(String(32), nullable=False, default="AMAN")
+    notes: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    acknowledged_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+    response_time_sec: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+
+
+class MitigationTaskRow(Base):
+    __tablename__ = "mitigation_tasks"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    volcano_id: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
+    title: Mapped[str] = mapped_column(String(180), nullable=False)
+    assignee: Mapped[str] = mapped_column(String(100), nullable=False)
+    target_area: Mapped[str] = mapped_column(String(140), nullable=False)
+    priority: Mapped[str] = mapped_column(String(20), nullable=False, default="SEDANG")
+    status: Mapped[str] = mapped_column(String(20), nullable=False, default="BELUM")
+    notes: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)

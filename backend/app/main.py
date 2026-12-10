@@ -1,16 +1,19 @@
 from __future__ import annotations
 
 import asyncio
+import base64
+import hashlib
+import hmac
 import json
 import logging
 import time
 import uuid
 from contextlib import asynccontextmanager
-from datetime import timedelta
+from datetime import datetime, timedelta, timezone
 from typing import Any, Optional
 
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
-from fastapi import Depends, FastAPI, HTTPException, Query, WebSocket, WebSocketDisconnect
+from fastapi import Depends, FastAPI, HTTPException, Query, Request, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse
 from sqlalchemy.orm import Session
@@ -19,8 +22,16 @@ from app.config import get_settings
 from app.content_loader import ContentLoader
 from app.database import SessionLocal, default_parameter_set, get_db, init_db
 from app.models import (
+    AdminLoginRequest,
+    AdminSessionSchema,
+    AlertAckRequest,
+    AlertAckRow,
+    AlertAckSchema,
+    AlertRow,
+    CreateAlertRequest,
     CreateDeviceRequest,
     CreateEvacuationPostRequest,
+    CreateMitigationTaskRequest,
     CreateShelterZoneRequest,
     CurrentStateRow,
     DashboardPayload,
@@ -29,21 +40,26 @@ from app.models import (
     EvacuationPost,
     EventRow,
     IotTestRequest,
+    MitigationTaskRow,
+    MitigationTaskSchema,
     ModeRequest,
     ParameterSet,
     ParameterSetRow,
     ReplayControlRequest,
     ShelterSuggestion,
+    SmartAlertSchema,
     SystemSettingRow,
+    UpdateMitigationTaskRequest,
     utc_now,
 )
 from app.mqtt_dispatcher import MqttDispatcher
 from app.rule_engine import RuleEngine
 from app.sources.magma import MagmaSource
+from app.sources.magma_v2 import magma_v2_client
 from app.sources.replay import ReplaySource
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(name)s: %(message)s")
-logger = logging.getLogger("magma.api")
+logger = logging.getLogger("magnovac.api")
 
 settings = get_settings()
 rule_engine = RuleEngine(event_expires_minutes=settings.event_expires_minutes, required_streak=2)
@@ -172,8 +188,62 @@ async def broadcast_dashboard_update() -> None:
             _ws_clients.discard(ws)
 
 
+def _sign_admin_token(username: str) -> tuple[str, datetime]:
+    exp_dt = utc_now() + timedelta(hours=12)
+    payload_bytes = json.dumps(
+        {"sub": username, "role": "Petugas Posko / BPBD", "exp": int(exp_dt.timestamp())},
+        separators=(",", ":"),
+    ).encode("utf-8")
+    b64_payload = base64.urlsafe_b64encode(payload_bytes).decode("ascii").rstrip("=")
+    sig = hmac.new(settings.session_secret.encode("utf-8"), b64_payload.encode("ascii"), hashlib.sha256).hexdigest()
+    return f"{b64_payload}.{sig}", exp_dt
+
+
+def _verify_admin_token(token: str) -> Optional[dict[str, Any]]:
+    try:
+        b64_payload, sig = token.split(".", 1)
+        expected_sig = hmac.new(
+            settings.session_secret.encode("utf-8"),
+            b64_payload.encode("ascii"),
+            hashlib.sha256,
+        ).hexdigest()
+        if not hmac.compare_digest(sig, expected_sig):
+            return None
+        padded = b64_payload + "=" * (-len(b64_payload) % 4)
+        data = json.loads(base64.urlsafe_b64decode(padded.encode("ascii")).decode("utf-8"))
+        if int(data.get("exp", 0)) < int(utc_now().timestamp()):
+            return None
+        return data
+    except Exception:
+        return None
+
+
+def _extract_bearer_user(request: Request) -> Optional[dict[str, Any]]:
+    auth = request.headers.get("authorization") or ""
+    if not auth.lower().startswith("bearer "):
+        return None
+    token = auth[7:].strip()
+    return _verify_admin_token(token)
+
+
+def require_admin(request: Request) -> dict[str, Any]:
+    user = _extract_bearer_user(request)
+    if not user:
+        raise HTTPException(
+            status_code=401,
+            detail="Akses petugas membutuhkan login terlebih dahulu.",
+        )
+    return user
+
+
 async def run_live_poll_cycle() -> DashboardPayload:
-    fetch_res = await magma_source.fetch_latest(settings.default_volcano_id)
+    fetch_res = (
+        await magma_v2_client.fetch_volcano_observation(settings.default_volcano_id)
+        if magma_v2_client.has_credentials()
+        else None
+    )
+    if fetch_res is None or not fetch_res.ok:
+        fetch_res = await magma_source.fetch_latest(settings.default_volcano_id)
     with SessionLocal() as db:
         result = rule_engine.apply_fetch_result(
             db=db,
@@ -183,6 +253,30 @@ async def run_live_poll_cycle() -> DashboardPayload:
         )
         if result.notify_iot and result.emitted_event:
             mqtt_dispatcher.publish_notification(result.emitted_event)
+            if fetch_res.observation is not None:
+                obs = fetch_res.observation
+                rek = ""
+                for hz in obs.parameter_set.hazard_zones:
+                    if hz.level == obs.level:
+                        rek = hz.recommendation
+                        break
+                db.add(
+                    AlertRow(
+                        id=f"ALERT-{uuid.uuid4().hex[:8].upper()}",
+                        volcano_id=obs.volcano_id,
+                        volcano_name=obs.parameter_set.volcano_name,
+                        level=obs.level,
+                        source_type="STATUS_CHANGE",
+                        title=f"Pembaruan Status {obs.parameter_set.volcano_name} — Level {obs.level}",
+                        summary=obs.activity_summary[:360],
+                        official_recommendation=rek or obs.activity_summary,
+                        target_area="Kawasan Rawan Bencana Sekitar",
+                        target_recipients=45,
+                        mode=DataMode.LIVE.value,
+                        issued_at=utc_now(),
+                    )
+                )
+                db.commit()
         payload = build_dashboard_payload(db, mode=DataMode.LIVE)
     await broadcast_dashboard_update()
     return payload
@@ -404,8 +498,46 @@ async def get_dashboard(
     return build_dashboard_payload(db, mode=mode)
 
 
+@app.post("/api/auth/login")
+async def admin_login(req: AdminLoginRequest) -> dict[str, Any]:
+    u_ok = hmac.compare_digest(req.username.strip(), settings.admin_username)
+    p_ok = hmac.compare_digest(req.password, settings.admin_password)
+    if not (u_ok and p_ok):
+        raise HTTPException(status_code=401, detail="Nama pengguna atau kata sandi petugas tidak sesuai.")
+    token, exp_dt = _sign_admin_token(settings.admin_username)
+    return {
+        "authenticated": True,
+        "username": settings.admin_username,
+        "role": "Petugas Posko / BPBD",
+        "token": token,
+        "expires_at": exp_dt.isoformat(),
+    }
+
+
+@app.get("/api/auth/me", response_model=AdminSessionSchema)
+async def admin_me(request: Request) -> AdminSessionSchema:
+    user = _extract_bearer_user(request)
+    if not user:
+        return AdminSessionSchema(authenticated=False)
+    return AdminSessionSchema(
+        authenticated=True,
+        username=str(user.get("sub")),
+        role=str(user.get("role")),
+        expires_at=datetime.fromtimestamp(int(user["exp"]), tz=timezone.utc),
+    )
+
+
+@app.post("/api/auth/logout")
+async def admin_logout() -> dict[str, bool]:
+    return {"ok": True}
+
+
 @app.post("/api/mode", response_model=DashboardPayload)
-async def switch_mode(req: ModeRequest, db: Session = Depends(get_db)) -> DashboardPayload:
+async def switch_mode(
+    req: ModeRequest,
+    _admin: dict[str, Any] = Depends(require_admin),
+    db: Session = Depends(get_db),
+) -> DashboardPayload:
     set_active_mode(db, req.mode)
     payload = build_dashboard_payload(db, mode=req.mode)
     await broadcast_dashboard_update()
@@ -413,7 +545,7 @@ async def switch_mode(req: ModeRequest, db: Session = Depends(get_db)) -> Dashbo
 
 
 @app.post("/api/live/poll", response_model=DashboardPayload)
-async def manual_live_poll() -> DashboardPayload:
+async def manual_live_poll(_admin: dict[str, Any] = Depends(require_admin)) -> DashboardPayload:
     return await run_live_poll_cycle()
 
 
@@ -423,7 +555,10 @@ async def list_replay_scenarios() -> list[dict[str, str]]:
 
 
 @app.post("/api/replay/control", response_model=DashboardPayload)
-async def control_replay(req: ReplayControlRequest) -> DashboardPayload:
+async def control_replay(
+    req: ReplayControlRequest,
+    _admin: dict[str, Any] = Depends(require_admin),
+) -> DashboardPayload:
     global _last_replay_tick
     if req.speed is not None:
         replay_source.speed = req.speed
@@ -466,7 +601,11 @@ async def control_replay(req: ReplayControlRequest) -> DashboardPayload:
 
 
 @app.post("/api/devices")
-async def create_device(req: CreateDeviceRequest, db: Session = Depends(get_db)) -> DashboardPayload:
+async def create_device(
+    req: CreateDeviceRequest,
+    _admin: dict[str, Any] = Depends(require_admin),
+    db: Session = Depends(get_db),
+) -> DashboardPayload:
     clean_id = req.device_id.strip()
     existing = db.query(DeviceRow).filter(DeviceRow.device_id == clean_id).first()
     if existing:
@@ -505,7 +644,11 @@ async def create_device(req: CreateDeviceRequest, db: Session = Depends(get_db))
 
 
 @app.delete("/api/devices/{device_id}")
-async def delete_device(device_id: str, db: Session = Depends(get_db)) -> DashboardPayload:
+async def delete_device(
+    device_id: str,
+    _admin: dict[str, Any] = Depends(require_admin),
+    db: Session = Depends(get_db),
+) -> DashboardPayload:
     row = db.query(DeviceRow).filter(DeviceRow.device_id == device_id).first()
     if not row:
         raise HTTPException(status_code=404, detail=f"Perangkat '{device_id}' tidak ditemukan.")
@@ -552,7 +695,11 @@ def _save_posts_list(db: Session, posts: list[EvacuationPost]) -> None:
 
 
 @app.post("/api/evacuation-posts")
-async def add_evacuation_post(req: CreateEvacuationPostRequest, db: Session = Depends(get_db)) -> DashboardPayload:
+async def add_evacuation_post(
+    req: CreateEvacuationPostRequest,
+    _admin: dict[str, Any] = Depends(require_admin),
+    db: Session = Depends(get_db),
+) -> DashboardPayload:
     posts = _get_current_posts_list(db)
     clean_name = req.name.strip()
     if any(p.name.lower() == clean_name.lower() for p in posts):
@@ -574,7 +721,11 @@ async def add_evacuation_post(req: CreateEvacuationPostRequest, db: Session = De
 
 
 @app.delete("/api/evacuation-posts")
-async def delete_evacuation_post(name: str = Query(..., min_length=1), db: Session = Depends(get_db)) -> DashboardPayload:
+async def delete_evacuation_post(
+    name: str = Query(..., min_length=1),
+    _admin: dict[str, Any] = Depends(require_admin),
+    db: Session = Depends(get_db),
+) -> DashboardPayload:
     posts = _get_current_posts_list(db)
     remaining = [p for p in posts if p.name != name]
     if len(remaining) == len(posts):
@@ -605,7 +756,11 @@ def _save_shelters_list(db: Session, shelters: list[ShelterSuggestion]) -> None:
 
 
 @app.post("/api/shelter-zones")
-async def add_shelter_zone(req: CreateShelterZoneRequest, db: Session = Depends(get_db)) -> DashboardPayload:
+async def add_shelter_zone(
+    req: CreateShelterZoneRequest,
+    _admin: dict[str, Any] = Depends(require_admin),
+    db: Session = Depends(get_db),
+) -> DashboardPayload:
     shelters = _get_current_shelters_list(db)
     clean_name = req.name.strip()
     if any(s.name.lower() == clean_name.lower() for s in shelters):
@@ -625,7 +780,11 @@ async def add_shelter_zone(req: CreateShelterZoneRequest, db: Session = Depends(
 
 
 @app.delete("/api/shelter-zones")
-async def delete_shelter_zone(name: str = Query(..., min_length=1), db: Session = Depends(get_db)) -> DashboardPayload:
+async def delete_shelter_zone(
+    name: str = Query(..., min_length=1),
+    _admin: dict[str, Any] = Depends(require_admin),
+    db: Session = Depends(get_db),
+) -> DashboardPayload:
     shelters = _get_current_shelters_list(db)
     remaining = [s for s in shelters if s.name != name]
     if len(remaining) == len(shelters):
@@ -648,13 +807,24 @@ async def get_volcano_live_report(volcano_id: str) -> dict[str, Any]:
     key = volcano_id.strip().lower()
     now_ts = time.monotonic()
     cached = _volcano_report_cache.get(key)
-    if cached and (now_ts - cached[0]) < 600.0:
+    if cached and (now_ts - cached[0]) < 300.0:
         return cached[1]
 
     query_name = VOLCANO_QUERY_ALIASES.get(key, key)
-    result = await magma_source.fetch_latest(query_name)
+    result = (
+        await magma_v2_client.fetch_volcano_observation(query_name)
+        if magma_v2_client.has_credentials()
+        else None
+    )
+    if result is None or not result.ok:
+        result = await magma_source.fetch_latest(query_name)
     if result.ok and result.observation is not None:
         obs = result.observation
+        official_rec = obs.activity_summary
+        for hz in obs.parameter_set.hazard_zones:
+            if hz.level == obs.level and hz.recommendation:
+                official_rec = hz.recommendation
+                break
         payload: dict[str, Any] = {
             "ok": True,
             "volcano_id": key,
@@ -664,6 +834,8 @@ async def get_volcano_live_report(volcano_id: str) -> dict[str, Any]:
             "observed_at": obs.observed_at.isoformat(),
             "wind_direction_deg": obs.parameter_set.wind_direction_deg,
             "wind_direction_label": obs.parameter_set.wind_direction_label,
+            "official_recommendation": official_rec,
+            "source_attribution": "Sumber: MAGMA Indonesia, PVMBG",
             "seismograph": obs.seismograph.model_dump() if obs.seismograph else None,
         }
         _volcano_report_cache[key] = (now_ts, payload)
@@ -702,7 +874,11 @@ async def geolocate_via_ip() -> dict[str, Any]:
 
 
 @app.post("/api/iot/test")
-async def trigger_iot_test(req: IotTestRequest, db: Session = Depends(get_db)) -> dict[str, Any]:
+async def trigger_iot_test(
+    req: IotTestRequest,
+    _admin: dict[str, Any] = Depends(require_admin),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
     if req.mode == DataMode.LIVE and not req.confirmed_live:
         raise HTTPException(
             status_code=400,
@@ -726,6 +902,275 @@ async def trigger_iot_test(req: IotTestRequest, db: Session = Depends(get_db)) -
 @app.get("/api/content")
 async def get_content(profile: str = Query(default="dewasa")) -> dict[str, Any]:
     return content_loader.get_bundle(profile)
+
+
+@app.get("/api/geohazard/my-location")
+async def get_geohazard_my_location(
+    lat: float = Query(..., ge=-90.0, le=90.0),
+    lng: float = Query(..., ge=-180.0, le=180.0),
+) -> dict[str, Any]:
+    return await magma_v2_client.get_my_location_geohazard(lat, lng)
+
+
+@app.get("/api/earthquakes")
+async def get_earthquakes(
+    start_date: str = Query(default="", max_length=20),
+    end_date: str = Query(default="", max_length=20),
+    search: str = Query(default="", max_length=80),
+) -> dict[str, Any]:
+    return await magma_v2_client.get_earthquakes(
+        start_date=start_date.strip(),
+        end_date=end_date.strip(),
+        search=search.strip(),
+    )
+
+
+@app.get("/api/cap/feed")
+async def get_cap_feed() -> dict[str, Any]:
+    return await magma_v2_client.get_cap_feed()
+
+
+@app.get("/api/v2/volcanoes")
+async def get_v2_volcanoes() -> dict[str, Any]:
+    return await magma_v2_client.get_volcano_statuses()
+
+
+def _serialize_alert(db: Session, row: AlertRow) -> SmartAlertSchema:
+    acks = (
+        db.query(AlertAckRow)
+        .filter(AlertAckRow.alert_id == row.id)
+        .order_by(AlertAckRow.acknowledged_at.desc())
+        .all()
+    )
+    ack_count = len(acks)
+    target_n = max(1, row.target_recipients)
+    ratio = round(min(100.0, (ack_count / target_n) * 100.0), 1)
+    avg_sec = int(round(sum(a.response_time_sec for a in acks) / ack_count)) if ack_count > 0 else 0
+    return SmartAlertSchema(
+        id=row.id,
+        volcano_id=row.volcano_id,
+        volcano_name=row.volcano_name,
+        level=row.level,
+        source_type=row.source_type,
+        title=row.title,
+        summary=row.summary,
+        official_recommendation=row.official_recommendation,
+        target_area=row.target_area,
+        target_recipients=row.target_recipients,
+        mode=DataMode(row.mode) if row.mode in ("LIVE", "SIMULATION") else DataMode.LIVE,
+        issued_at=row.issued_at,
+        ack_count=ack_count,
+        ack_ratio_pct=ratio,
+        avg_response_sec=avg_sec,
+        recent_acks=[
+            AlertAckSchema(
+                id=a.id,
+                alert_id=a.alert_id,
+                recipient_name=a.recipient_name,
+                area_label=a.area_label,
+                condition_status=a.condition_status,  # type: ignore[arg-type]
+                notes=a.notes,
+                acknowledged_at=a.acknowledged_at,
+                response_time_sec=a.response_time_sec,
+            )
+            for a in acks[:8]
+        ],
+    )
+
+
+@app.get("/api/alerts")
+async def list_alerts(db: Session = Depends(get_db)) -> dict[str, Any]:
+    rows = db.query(AlertRow).order_by(AlertRow.issued_at.desc()).limit(25).all()
+    alerts = [_serialize_alert(db, r) for r in rows]
+    total_alerts = len(alerts)
+    total_acks = sum(a.ack_count for a in alerts)
+    total_targets = sum(max(1, a.target_recipients) for a in alerts)
+    overall_ratio = round(min(100.0, (total_acks / max(1, total_targets)) * 100.0), 1) if total_alerts else 0.0
+    avg_resp = int(round(sum(a.avg_response_sec for a in alerts if a.ack_count > 0) / max(1, sum(1 for a in alerts if a.ack_count > 0))))
+    return {
+        "alerts": [a.model_dump() for a in alerts],
+        "metrics": {
+            "total_alerts": total_alerts,
+            "total_acks": total_acks,
+            "overall_ack_ratio_pct": overall_ratio,
+            "avg_response_sec": avg_resp,
+        },
+        "source_attribution": "Sumber: MAGMA Indonesia, PVMBG",
+    }
+
+
+@app.post("/api/alerts")
+async def create_smart_alert(
+    req: CreateAlertRequest,
+    _admin: dict[str, Any] = Depends(require_admin),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    now = utc_now()
+    row = AlertRow(
+        id=f"ALERT-{uuid.uuid4().hex[:8].upper()}",
+        volcano_id=req.volcano_id.strip().lower(),
+        volcano_name=req.volcano_name.strip(),
+        level=req.level,
+        source_type=req.source_type,
+        title=req.title.strip(),
+        summary=req.summary.strip(),
+        official_recommendation=req.official_recommendation.strip(),
+        target_area=req.target_area.strip(),
+        target_recipients=req.target_recipients,
+        mode=req.mode.value,
+        issued_at=now,
+    )
+    db.add(row)
+    db.commit()
+    await broadcast_dashboard_update()
+    return _serialize_alert(db, row).model_dump()
+
+
+@app.post("/api/alerts/{alert_id}/ack")
+async def acknowledge_alert(
+    alert_id: str,
+    req: AlertAckRequest,
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    row = db.query(AlertRow).filter(AlertRow.id == alert_id).first()
+    if not row:
+        raise HTTPException(status_code=404, detail=f"Peringatan '{alert_id}' tidak ditemukan.")
+
+    now = utc_now()
+    issued = row.issued_at
+    if issued.tzinfo is None:
+        issued = issued.replace(tzinfo=timezone.utc)
+    resp_sec = max(1, int((now - issued).total_seconds()))
+    ack = AlertAckRow(
+        id=f"ACK-{uuid.uuid4().hex[:8].upper()}",
+        alert_id=row.id,
+        recipient_name=req.recipient_name.strip(),
+        area_label=req.area_label.strip(),
+        condition_status=req.condition_status,
+        notes=req.notes.strip(),
+        acknowledged_at=now,
+        response_time_sec=resp_sec,
+    )
+    db.add(ack)
+    db.commit()
+    await broadcast_dashboard_update()
+    return _serialize_alert(db, row).model_dump()
+
+
+@app.get("/api/mitigation/tasks")
+async def list_mitigation_tasks(
+    status: str = Query(default="", max_length=20),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    q = db.query(MitigationTaskRow)
+    all_rows = q.order_by(MitigationTaskRow.updated_at.desc()).all()
+    filtered = [r for r in all_rows if not status or r.status == status.upper()]
+    return {
+        "tasks": [
+            MitigationTaskSchema(
+                id=t.id,
+                volcano_id=t.volcano_id,
+                title=t.title,
+                assignee=t.assignee,
+                target_area=t.target_area,
+                priority=t.priority,
+                status=t.status,
+                notes=t.notes,
+                created_at=t.created_at,
+                updated_at=t.updated_at,
+            ).model_dump()
+            for t in filtered
+        ],
+        "summary": {
+            "total": len(all_rows),
+            "belum": sum(1 for r in all_rows if r.status == "BELUM"),
+            "proses": sum(1 for r in all_rows if r.status == "PROSES"),
+            "selesai": sum(1 for r in all_rows if r.status == "SELESAI"),
+        },
+    }
+
+
+@app.post("/api/mitigation/tasks")
+async def create_mitigation_task(
+    req: CreateMitigationTaskRequest,
+    _admin: dict[str, Any] = Depends(require_admin),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    now = utc_now()
+    row = MitigationTaskRow(
+        id=f"TASK-{uuid.uuid4().hex[:8].upper()}",
+        volcano_id=req.volcano_id.strip().lower(),
+        title=req.title.strip(),
+        assignee=req.assignee.strip(),
+        target_area=req.target_area.strip(),
+        priority=req.priority,
+        status=req.status,
+        notes=req.notes.strip(),
+        created_at=now,
+        updated_at=now,
+    )
+    db.add(row)
+    db.commit()
+    return MitigationTaskSchema(
+        id=row.id,
+        volcano_id=row.volcano_id,
+        title=row.title,
+        assignee=row.assignee,
+        target_area=row.target_area,
+        priority=row.priority,
+        status=row.status,
+        notes=row.notes,
+        created_at=row.created_at,
+        updated_at=row.updated_at,
+    ).model_dump()
+
+
+@app.patch("/api/mitigation/tasks/{task_id}")
+async def update_mitigation_task(
+    task_id: str,
+    req: UpdateMitigationTaskRequest,
+    _admin: dict[str, Any] = Depends(require_admin),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    row = db.query(MitigationTaskRow).filter(MitigationTaskRow.id == task_id).first()
+    if not row:
+        raise HTTPException(status_code=404, detail=f"Tugas mitigasi '{task_id}' tidak ditemukan.")
+    if req.status is not None:
+        row.status = req.status
+    if req.priority is not None:
+        row.priority = req.priority
+    if req.assignee is not None:
+        row.assignee = req.assignee.strip()
+    if req.notes is not None:
+        row.notes = req.notes.strip()
+    row.updated_at = utc_now()
+    db.commit()
+    return MitigationTaskSchema(
+        id=row.id,
+        volcano_id=row.volcano_id,
+        title=row.title,
+        assignee=row.assignee,
+        target_area=row.target_area,
+        priority=row.priority,
+        status=row.status,
+        notes=row.notes,
+        created_at=row.created_at,
+        updated_at=row.updated_at,
+    ).model_dump()
+
+
+@app.delete("/api/mitigation/tasks/{task_id}")
+async def delete_mitigation_task(
+    task_id: str,
+    _admin: dict[str, Any] = Depends(require_admin),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    row = db.query(MitigationTaskRow).filter(MitigationTaskRow.id == task_id).first()
+    if not row:
+        raise HTTPException(status_code=404, detail=f"Tugas mitigasi '{task_id}' tidak ditemukan.")
+    db.delete(row)
+    db.commit()
+    return {"deleted": True, "id": task_id}
 
 
 @app.get("/api/stream")

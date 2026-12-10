@@ -9,12 +9,15 @@ from sqlalchemy.orm import Session, sessionmaker
 from app.config import get_settings
 from app.models import (
     AgriThreshold,
+    AlertAckRow,
+    AlertRow,
     Base,
     CurrentStateRow,
     DataMode,
     DeviceRow,
     EvacuationPost,
     HazardZone,
+    MitigationTaskRow,
     ParameterSet,
     ParameterSetRow,
     ShelterSuggestion,
@@ -184,6 +187,84 @@ def init_db() -> None:
                         last_level=1,
                     )
                 )
+
+        if db.query(AlertRow).count() == 0:
+            init_alert_id = "ALERT-INIT-001"
+            db.add(
+                AlertRow(
+                    id=init_alert_id,
+                    volcano_id=settings.default_volcano_id,
+                    volcano_name="Gunung Merapi",
+                    level=3,
+                    source_type="STATUS_CHANGE",
+                    title="Pemantauan Aktivitas Gunung Merapi — Level III (Siaga)",
+                    summary="Penerusan informasi status resmi MAGMA Indonesia PVMBG untuk kesiapsiagaan warga sekitar kawasan rawan bencana.",
+                    official_recommendation=(
+                        "Potensi bahaya saat ini berupa guguran lava dan awan panas pada sektor selatan-barat daya "
+                        "serta sektor tenggara. Masyarakat agar tidak melakukan kegiatan apapun di daerah potensi bahaya "
+                        "dan mewaspadai bahaya lahar terutama saat terjadi hujan di seputar puncak."
+                    ),
+                    target_area="Kawasan Rawan Bencana (Kemalang, Pakem, Cangkringan, Dukun)",
+                    target_recipients=40,
+                    mode=DataMode.LIVE.value,
+                    issued_at=now,
+                )
+            )
+            db.add(
+                AlertAckRow(
+                    id="ACK-INIT-001",
+                    alert_id=init_alert_id,
+                    recipient_name="Relawan Pos Dusun Kaliadem",
+                    area_label="Cangkringan, Sleman",
+                    condition_status="SIAGA_EVAKUASI",
+                    notes="Masker & kendaraan siaga desa sudah disiagakan.",
+                    acknowledged_at=now,
+                    response_time_sec=95,
+                )
+            )
+
+        if db.query(MitigationTaskRow).count() == 0:
+            seed_tasks = [
+                MitigationTaskRow(
+                    id="TASK-INIT-001",
+                    volcano_id=settings.default_volcano_id,
+                    title="Verifikasi stok masker N95 & logistik pos pengungsian desa",
+                    assignee="Regu Logistik BPBD",
+                    target_area="Pos Dompol, Kemalang",
+                    priority="TINGGI",
+                    status="SELESAI",
+                    notes="Stok 350 masker & tandon air bersih siap pakai.",
+                    created_at=now,
+                    updated_at=now,
+                ),
+                MitigationTaskRow(
+                    id="TASK-INIT-002",
+                    volcano_id=settings.default_volcano_id,
+                    title="Pengecekan jalur evakuasi sektor tenggara & rambu arah",
+                    assignee="Tim Siaga Desa Tegalmulyo",
+                    target_area="Jalur Tegalmulyo – Balerante",
+                    priority="TINGGI",
+                    status="PROSES",
+                    notes="Sedang memeriksa penerangan jalan di pertigaan dusun.",
+                    created_at=now,
+                    updated_at=now,
+                ),
+                MitigationTaskRow(
+                    id="TASK-INIT-003",
+                    volcano_id=settings.default_volcano_id,
+                    title="Sosialisasi penutup bak air & pakan ternak pasca-abu",
+                    assignee="Relawan Tani & Ternak",
+                    target_area="Dusun Pangukrejo & Kaliadem",
+                    priority="SEDANG",
+                    status="BELUM",
+                    notes="Menunggu konfirmasi ketua kelompok tani.",
+                    created_at=now,
+                    updated_at=now,
+                ),
+            ]
+            for t in seed_tasks:
+                db.add(t)
+
         db.commit()
 
 

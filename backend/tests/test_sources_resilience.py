@@ -79,23 +79,106 @@ def test_api_replay_and_live_test_confirmation():
     with TestClient(main_mod.app) as client:
         assert client.get("/api/health").status_code == 200
 
+        # Keamanan: endpoint admin tanpa login wajib ditolak (HTTP 401)
+        assert client.post("/api/iot/test", json={"mode": "SIMULATION", "level": 3}).status_code == 401
+        assert (
+            client.post(
+                "/api/mitigation/tasks",
+                json={"title": "Tes", "assignee": "Regu", "target_area": "Dusun"},
+            ).status_code
+            == 401
+        )
+
+        # Login gagal ditolak
+        bad_login = client.post("/api/auth/login", json={"username": "petugas", "password": "salah-password"})
+        assert bad_login.status_code == 401
+
+        # Login petugas resmi
+        ok_login = client.post(
+            "/api/auth/login",
+            json={"username": main_mod.settings.admin_username, "password": main_mod.settings.admin_password},
+        )
+        assert ok_login.status_code == 200
+        headers = {"Authorization": f"Bearer {ok_login.json()['token']}"}
+
         # Uji notifikasi LIVE tanpa konfirmasi harus ditolak (HTTP 400)
-        res_block = client.post("/api/iot/test", json={"mode": "LIVE", "level": 3, "confirmed_live": False})
+        res_block = client.post(
+            "/api/iot/test",
+            json={"mode": "LIVE", "level": 3, "confirmed_live": False},
+            headers=headers,
+        )
         assert res_block.status_code == 400
 
         # Uji notifikasi SIMULATION berhasil
-        res_sim = client.post("/api/iot/test", json={"mode": "SIMULATION", "level": 3})
+        res_sim = client.post("/api/iot/test", json={"mode": "SIMULATION", "level": 3}, headers=headers)
         assert res_sim.status_code == 200
         assert res_sim.json()["event"]["mode"] == "SIMULATION"
         assert res_sim.json()["event"]["pattern"].startswith("SIM_")
 
         # Muat dan majukan skenario eskalasi_bertahap
-        r1 = client.post("/api/replay/control", json={"action": "load", "scenario": "eskalasi_bertahap"})
+        r1 = client.post(
+            "/api/replay/control",
+            json={"action": "load", "scenario": "eskalasi_bertahap"},
+            headers=headers,
+        )
         assert r1.status_code == 200
         assert r1.json()["current_state"]["confirmed_level"] == 1
 
         # Step 2 (siklus 1 Level II) + Step 3 (siklus 2 Level II -> terkonfirmasi)
-        client.post("/api/replay/control", json={"action": "step"})
-        r3 = client.post("/api/replay/control", json={"action": "step"})
+        client.post("/api/replay/control", json={"action": "step"}, headers=headers)
+        r3 = client.post("/api/replay/control", json={"action": "step"}, headers=headers)
         assert r3.status_code == 200
         assert r3.json()["current_state"]["confirmed_level"] == 2
+
+        # Smart Alert (Admin) + Citizen Acknowledgement (Publik) + Mitigation Tracker CRUD (Admin)
+        alert_res = client.post(
+            "/api/alerts",
+            json={
+                "volcano_id": "merapi",
+                "volcano_name": "Gunung Merapi",
+                "level": 3,
+                "source_type": "MANUAL_ADMIN",
+                "title": "Uji Smart Alert Kemalang",
+                "summary": "Informasi pengujian distribusi ke relawan dusun.",
+                "official_recommendation": "Tetap ikuti rekomendasi resmi MAGMA Indonesia PVMBG.",
+                "target_area": "Tegalmulyo",
+                "target_recipients": 10,
+                "mode": "SIMULATION",
+            },
+            headers=headers,
+        )
+        assert alert_res.status_code == 200
+        alert_id = alert_res.json()["id"]
+
+        ack_res = client.post(
+            f"/api/alerts/{alert_id}/ack",
+            json={
+                "recipient_name": "Budi",
+                "area_label": "Tegalmulyo",
+                "condition_status": "AMAN",
+                "notes": "Pesan diterima jelas",
+            },
+        )
+        assert ack_res.status_code == 200
+        assert ack_res.json()["ack_count"] == 1
+
+        task_res = client.post(
+            "/api/mitigation/tasks",
+            json={
+                "volcano_id": "merapi",
+                "title": "Cek jalur evakuasi uji",
+                "assignee": "Tim Siaga",
+                "target_area": "Tegalmulyo",
+                "priority": "TINGGI",
+            },
+            headers=headers,
+        )
+        assert task_res.status_code == 200
+        task_id = task_res.json()["id"]
+
+        patch_res = client.patch(f"/api/mitigation/tasks/{task_id}", json={"status": "SELESAI"}, headers=headers)
+        assert patch_res.status_code == 200
+        assert patch_res.json()["status"] == "SELESAI"
+
+        del_res = client.delete(f"/api/mitigation/tasks/{task_id}", headers=headers)
+        assert del_res.status_code == 200
