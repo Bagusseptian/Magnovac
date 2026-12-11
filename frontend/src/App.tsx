@@ -237,19 +237,40 @@ export default function App() {
   const backendOutdated = backendVersion !== null && backendVersion !== REQUIRED_API_VERSION;
 
   const loadInitial = useCallback(async () => {
-    const [dashRes, scRes] = await Promise.all([
-      fetch(`${API_BASE}/api/dashboard`),
-      fetch(`${API_BASE}/api/replay/scenarios`),
-    ]);
-    if (dashRes.ok) {
-      setDashboard((await dashRes.json()) as DashboardPayload);
+    try {
+      const [dashRes, scRes] = await Promise.all([
+        fetch(`${API_BASE}/api/dashboard`),
+        fetch(`${API_BASE}/api/replay/scenarios`),
+      ]);
+      if (dashRes.ok) {
+        setDashboard((await dashRes.json()) as DashboardPayload);
+      }
+      if (scRes.ok) {
+        const json = (await scRes.json()) as ScenarioSummary[];
+        setScenarios(Array.isArray(json) ? json : []);
+      }
+      void loadAlertsAndTasks();
+    } catch {
+      // Server belum bisa dihubungi: layar memuat tetap tampil dan mencoba lagi otomatis.
     }
-    if (scRes.ok) {
-      const json = (await scRes.json()) as ScenarioSummary[];
-      setScenarios(Array.isArray(json) ? json : []);
-    }
-    void loadAlertsAndTasks();
   }, [loadAlertsAndTasks]);
+
+  // Selama data belum ada: coba hubungi server lagi tiap 5 detik, dan setelah 8 detik
+  // beri tahu pengguna bahwa server belum merespons (bukan memuat tanpa akhir).
+  const [loadingSlow, setLoadingSlow] = useState(false);
+  const hasDashboard = dashboard !== null;
+  useEffect(() => {
+    if (hasDashboard) {
+      setLoadingSlow(false);
+      return;
+    }
+    const slowId = window.setTimeout(() => setLoadingSlow(true), 8000);
+    const retryId = window.setInterval(() => void loadInitial(), 5000);
+    return () => {
+      window.clearTimeout(slowId);
+      window.clearInterval(retryId);
+    };
+  }, [hasDashboard, loadInitial]);
 
   const loadMagmaV2Feeds = useCallback(async () => {
     try {
@@ -359,16 +380,9 @@ export default function App() {
             const lon = Number(pos.coords.longitude.toFixed(4));
             setUserCoords({ lat, lon, label: `Lokasi GPS (${lat}, ${lon})` });
           },
-          (err) => {
-            if (cancelled || err.code === 1) return;
-            fetch(`${API_BASE}/api/geolocate`)
-              .then((res) => (res.ok ? res.json() : null))
-              .then((ip) => {
-                if (!cancelled && ip && ip.ok && typeof ip.lat === "number") {
-                  setUserCoords({ lat: ip.lat, lon: ip.lon, label: ip.label || "Lokasi Jaringan" });
-                }
-              })
-              .catch(() => {});
+          () => {
+            // GPS gagal: biarkan lokasi saat ini; warga bisa memilih wilayah atau mengisi koordinat sendiri.
+            // Tidak menebak dari IP: setelah deploy, IP yang terlihat server adalah lokasi server, bukan warga.
           },
           { enableHighAccuracy: false, maximumAge: 300000, timeout: 10000 }
         );
@@ -466,7 +480,12 @@ export default function App() {
         showToast(`Selamat bertugas, ${json.username}`);
         return { ok: true };
       }
-      return { ok: false, error: json.detail || "Login petugas gagal." };
+      // 422 = isian tidak lolos validasi (mis. sandi terlalu pendek). Detailnya berupa daftar objek,
+      // bukan teks; tampilkan pesan yang sama dengan sandi salah agar tidak membocorkan aturan sandi.
+      if (res.status === 422) {
+        return { ok: false, error: "Nama pengguna atau kata sandi petugas tidak sesuai." };
+      }
+      return { ok: false, error: apiErrorText(json.detail, "Login petugas gagal.") };
     } catch {
       return { ok: false, error: "Gagal terhubung ke server autentikasi." };
     }
@@ -962,14 +981,32 @@ export default function App() {
 
       <main id="main-content" tabIndex={-1} className="app-main">
         {!dashboard ? (
-          <div className="loading-screen" role="status" aria-label="Memuat data pemantauan gunung api">
-            <div className="loading-skeleton-card">
-              <div className="skeleton-orb" />
-              <div className="skeleton-line skeleton-line--lg" />
-              <div className="skeleton-line skeleton-line--md" />
-              <p className="prose-block" style={{ color: "#dce7ff", marginTop: "12px" }}>
-                Memuat data pemantauan Magnovac...
+          <div className="loading-screen">
+            <div className="loading-card" role="status" aria-live="polite">
+              <div className={`loading-mark${loadingSlow ? " is-slow" : ""}`} aria-hidden="true">
+                <span className="loading-ring" />
+                <svg viewBox="0 0 64 64" width="44" height="44">
+                  <path d="M6 52 L26 18 L30 22 L34 18 L58 52 Z" fill="currentColor" />
+                  <path d="M26 18 L30 22 L34 18 L32 15 L28 15 Z" fill="#f96d4b" />
+                </svg>
+              </div>
+              <p className="loading-brand">Magnovac</p>
+              <h1 className="loading-title">{loadingSlow ? "Server belum terhubung" : "Memuat data pemantauan"}</h1>
+              <p className="loading-text">
+                {loadingSlow
+                  ? "Aplikasi mencoba menghubungkan ulang setiap 5 detik. Periksa koneksi internet Anda."
+                  : "Menghubungkan ke server Magnovac…"}
               </p>
+              {loadingSlow && (
+                <div className="loading-actions">
+                  <button type="button" className="loading-retry" onClick={() => void loadInitial()}>
+                    Coba lagi
+                  </button>
+                  <a className="loading-official" href="https://magma.esdm.go.id" target="_blank" rel="noopener noreferrer">
+                    Info resmi: magma.esdm.go.id
+                  </a>
+                </div>
+              )}
             </div>
           </div>
         ) : (

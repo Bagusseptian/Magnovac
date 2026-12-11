@@ -28,6 +28,8 @@ from app.models import (
     utc_now,
 )
 
+MAGMA_MIN_INTERVAL_SEC = 3.2  # jeda minimum antar request ke MAGMA (aturan polling: >= 3 detik)
+
 ALLOWED_IMAGE_HOSTS = {
     "magma.vsi.esdm.go.id",
     "vsi.esdm.go.id",
@@ -207,6 +209,8 @@ class MagmaOpenApiV2Client:
         self._lock: Optional[asyncio.Lock] = None
         self._lock_loop: Optional[asyncio.AbstractEventLoop] = None
         self._last_upstream_call_mono: float = 0.0
+        self._key_locks: dict[str, asyncio.Lock] = {}
+        self._key_locks_loop: Optional[asyncio.AbstractEventLoop] = None
         self._photo_ok_cache: dict[str, tuple[float, bool]] = {}
         self._image_bytes_cache: dict[str, tuple[float, str, bytes]] = {}
 
@@ -308,6 +312,7 @@ class MagmaOpenApiV2Client:
 
                 login_url = f"{s.magma_api_base_url.rstrip('/')}/api/login/stakeholder"
                 try:
+                    await self._respect_rate_limit()
                     async with httpx.AsyncClient(
                         timeout=httpx.Timeout(s.magma_timeout_seconds, connect=4.0),
                         follow_redirects=True,
@@ -348,13 +353,29 @@ class MagmaOpenApiV2Client:
                 return token
 
     async def _respect_rate_limit(self) -> None:
-        """Jaga jeda minimum antar request upstream >= 3.2 detik agar tidak melanggar ketentuan polling."""
+        """Jaga jeda minimum antar request upstream >= 3.2 detik agar tidak melanggar ketentuan polling.
+
+        Setiap pemanggil memesan jatah waktunya sendiri SEBELUM tidur (tanpa await di antara baca dan
+        tulis), sehingga permintaan serentak antre berjarak 3.2 detik, bukan bangun bersamaan.
+        """
+        now_m = time.monotonic()
+        slot = max(now_m, self._last_upstream_call_mono + MAGMA_MIN_INTERVAL_SEC)
+        self._last_upstream_call_mono = slot
+        if slot > now_m:
+            await asyncio.sleep(slot - now_m)
+
+    def _lock_for_key(self, cache_key: str) -> asyncio.Lock:
         loop = asyncio.get_running_loop()
-        now_m = loop.time()
-        elapsed = now_m - self._last_upstream_call_mono
-        if elapsed < 3.2:
-            await asyncio.sleep(3.2 - elapsed)
-        self._last_upstream_call_mono = loop.time()
+        if self._key_locks_loop is not loop:
+            # Lock terikat ke event loop (uvicorn reload / TestClient memakai loop baru).
+            self._key_locks, self._key_locks_loop = {}, loop
+        if len(self._key_locks) > 512:
+            # Kunci lokasi warga (pub:myloc:lat:lng) tidak terbatas; buang yang sedang tidak dipakai.
+            self._key_locks = {k: v for k, v in self._key_locks.items() if v.locked()}
+        lock = self._key_locks.get(cache_key)
+        if lock is None:
+            lock = self._key_locks[cache_key] = asyncio.Lock()
+        return lock
 
     async def fetch_cached_json(
         self,
@@ -363,6 +384,19 @@ class MagmaOpenApiV2Client:
         ttl_seconds: int = 120,
         params: Optional[dict[str, Any]] = None,
         require_auth: bool = True,
+    ) -> dict[str, Any]:
+        # Satu permintaan ke MAGMA per data: pemanggil serentak untuk cache_key yang sama menunggu,
+        # lalu membaca cache yang baru terisi alih-alih mengirim permintaan sendiri.
+        async with self._lock_for_key(cache_key):
+            return await self._fetch_cached_json_unlocked(cache_key, path, ttl_seconds, params, require_auth)
+
+    async def _fetch_cached_json_unlocked(
+        self,
+        cache_key: str,
+        path: str,
+        ttl_seconds: int,
+        params: Optional[dict[str, Any]],
+        require_auth: bool,
     ) -> dict[str, Any]:
         s = get_settings()
         now = utc_now()
@@ -425,6 +459,7 @@ class MagmaOpenApiV2Client:
                     new_token = await self._ensure_bearer_token(force_refresh=True)
                     if new_token:
                         headers["Authorization"] = f"Bearer {new_token}"
+                        await self._respect_rate_limit()
                         resp = await client.get(url, params=params)
                 resp.raise_for_status()
                 raw_text = resp.text

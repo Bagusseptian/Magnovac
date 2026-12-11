@@ -759,6 +759,7 @@ export function ObservatoryPages({
   const [newDeviceLocation, setNewDeviceLocation] = useState("");
   const [loginUser, setLoginUser] = useState("petugas");
   const [loginPass, setLoginPass] = useState("");
+  const [showLoginPass, setShowLoginPass] = useState(false);
   const [loginError, setLoginError] = useState<string | null>(null);
   const [loggingIn, setLoggingIn] = useState(false);
 
@@ -1214,35 +1215,14 @@ export function ObservatoryPages({
         setLocatingGps(false);
         onNotify(`Koordinat GPS diperbarui: ${lat}, ${lon}`);
       },
-      async (err) => {
-        // Hanya tandai ditolak bila kode 1 (PERMISSION_DENIED). Pada PC Windows tanpa sensor GPS (code 2/3), coba geolokasi jaringan!
+      (err) => {
+        // Hanya tandai ditolak bila kode 1 (PERMISSION_DENIED). Kode 2/3 (mis. PC tanpa sensor GPS): minta pilih manual.
+        // Tidak menebak dari IP: setelah deploy, IP yang terlihat server adalah lokasi server, bukan warga.
         if (err.code === 1) {
           setLocatingGps(false);
           setGpsDenied(true);
           onNotify("Izin lokasi ditolak; silakan izinkan lokasi atau pilih wilayah manual.");
           return;
-        }
-        try {
-          const res = await fetch("/api/geolocate");
-          if (res.ok) {
-            const ip = await res.json();
-            if (ip && ip.ok && typeof ip.lat === "number" && typeof ip.lon === "number") {
-              setGpsDenied(false);
-              setShowFallbackVolcano(false);
-              setManualLat(String(ip.lat));
-              setManualLon(String(ip.lon));
-              onUserCoordsChange({
-                lat: ip.lat,
-                lon: ip.lon,
-                label: ip.label || `Lokasi Jaringan (${ip.lat}, ${ip.lon})`,
-              });
-              setLocatingGps(false);
-              onNotify(`Lokasi terdeteksi: ${ip.label || `${ip.lat}, ${ip.lon}`}`);
-              return;
-            }
-          }
-        } catch {
-          // Abaikan error jaringan fallback
         }
         setLocatingGps(false);
         setGpsDenied(false);
@@ -1590,7 +1570,10 @@ export function ObservatoryPages({
     ...(isNationalOfficer
       ? [{ id: "petugas" as AdminSectionId, label: "Akun Petugas", desc: "Tambah, nonaktifkan, atau ganti sandi akun petugas posko per wilayah." }]
       : []),
-    { id: "data", label: "Sumber Data", desc: "Pilih data Live MAGMA atau skenario simulasi untuk latihan." },
+    // Mode Live/Simulasi berlaku untuk seluruh aplikasi, jadi hanya Admin Pusat (server juga menolak posko).
+    ...(isNationalOfficer
+      ? [{ id: "data" as AdminSectionId, label: "Sumber Data", desc: "Pilih data Live MAGMA atau skenario simulasi untuk latihan." }]
+      : []),
   ];
   const currentAdminNav = adminNavItems.find((n) => n.id === adminSection) || adminNavItems[0];
   useEffect(() => {
@@ -3054,16 +3037,40 @@ export function ObservatoryPages({
                   required
                 />
                 <label className="admin-label" htmlFor="admin-login-pass">Kata Sandi</label>
-                <input
-                  id="admin-login-pass"
-                  type="password"
-                  className="admin-input"
-                  value={loginPass}
-                  onChange={(e) => setLoginPass(e.target.value)}
-                  placeholder="Masukkan kata sandi posko"
-                  autoComplete="current-password"
-                  required
-                />
+                <div className="pass-field">
+                  <input
+                    id="admin-login-pass"
+                    type={showLoginPass ? "text" : "password"}
+                    className="admin-input"
+                    value={loginPass}
+                    onChange={(e) => setLoginPass(e.target.value)}
+                    placeholder="Masukkan kata sandi posko"
+                    autoComplete="current-password"
+                    required
+                  />
+                  <button
+                    type="button"
+                    className="pass-toggle"
+                    onClick={() => setShowLoginPass((v) => !v)}
+                    aria-label={showLoginPass ? "Sembunyikan kata sandi" : "Tampilkan kata sandi"}
+                    aria-pressed={showLoginPass}
+                    title={showLoginPass ? "Sembunyikan kata sandi" : "Tampilkan kata sandi"}
+                  >
+                    {showLoginPass ? (
+                      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                        <path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94" />
+                        <path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19" />
+                        <path d="M14.12 14.12a3 3 0 1 1-4.24-4.24" />
+                        <line x1="1" y1="1" x2="23" y2="23" />
+                      </svg>
+                    ) : (
+                      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                        <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z" />
+                        <circle cx="12" cy="12" r="3" />
+                      </svg>
+                    )}
+                  </button>
+                </div>
                 <button type="submit" className="admin-btn is-active" disabled={loggingIn}>
                   {loggingIn ? "Memverifikasi..." : "Masuk Dasbor Admin"}
                 </button>
@@ -4043,7 +4050,7 @@ export function ObservatoryPages({
             </section>
                   </>
                 )}
-                {adminSection === "data" && (
+                {adminSection === "data" && isNationalOfficer && (
                   <>
             <section className="admin-card" aria-label="Kendali sumber data dan mesin replay">
               <div className="admin-card-header">

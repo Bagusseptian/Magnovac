@@ -207,3 +207,66 @@ def test_public_alert_list_reports_own_acknowledgement():
         after = next(a for a in client.get("/api/alerts", params=params).json()["alerts"] if a["id"] == alert_id)
         assert after["you_acknowledged"] is True and after["your_condition"] == "SIAGA_EVAKUASI"
         assert client.get("/api/health").json()["api_version"] == main_mod.API_VERSION
+
+
+def test_neighbours_with_default_name_do_not_overwrite_each_other():
+    """Dua HP berbeda, nama & area sama (nama bawaan): dua jawaban terpisah, 'Butuh Bantuan' tidak hilang."""
+    tag = uuid.uuid4().hex[:6]
+    with TestClient(main_mod.app) as client:
+        national = _login(client, main_mod.settings.admin_username, main_mod.settings.admin_password)
+        created = client.post(
+            "/api/alerts",
+            json={
+                "volcano_id": "merapi", "volcano_code": "MER", "volcano_name": "Gunung Merapi", "level": 3,
+                "title": f"Uji tetangga {tag}", "summary": "Uji.", "official_recommendation": "Rekomendasi.",
+                "target_recipients": 0, "target_lat": MERAPI[0], "target_lon": MERAPI[1], "target_radius_km": 10,
+                "mode": "SIMULATION",
+            },
+            headers=national,
+        )
+        assert created.status_code == 200, created.text
+        alert_id = created.json()["id"]
+
+        same = {"recipient_name": "Warga Sekitar", "area_label": "Kaliadem"}
+        client.post(f"/api/alerts/{alert_id}/ack", json={**same, "client_token": f"hp-a-{tag}", "condition_status": "BUTUH_BANTUAN"})
+        res = client.post(f"/api/alerts/{alert_id}/ack", json={**same, "client_token": f"hp-b-{tag}", "condition_status": "AMAN"}).json()
+        assert res["ack_count"] == 2
+        assert res["already_acknowledged"] is False
+        assert res["ack_need_help"] == 1 and res["ack_safe"] == 1
+
+        # Tanpa token pun tidak menimpa jawaban lain
+        res = client.post(f"/api/alerts/{alert_id}/ack", json={**same, "condition_status": "AMAN"}).json()
+        assert res["ack_count"] == 3 and res["ack_need_help"] == 1
+
+
+def test_regional_officer_cannot_change_global_mode_or_other_volcano_data(monkeypatch):
+    """Posko MER tidak boleh mengganti mode seluruh aplikasi, dan hanya boleh mengurus tugas/perangkat Merapi."""
+    monkeypatch.setattr(main_mod.settings, "officer_accounts", "posko-uji-mer:sandi-uji-mer-2026:MER")
+    tag = uuid.uuid4().hex[:6]
+    with TestClient(main_mod.app) as client:
+        national = _login(client, main_mod.settings.admin_username, main_mod.settings.admin_password)
+        regional = _login(client, "posko-uji-mer", "sandi-uji-mer-2026")
+
+        # Mode, live poll, dan skenario berlaku global: hanya Admin Pusat
+        assert client.post("/api/mode", json={"mode": "SIMULATION"}, headers=regional).status_code == 403
+        assert client.post("/api/live/poll", headers=regional).status_code == 403
+        assert client.post("/api/replay/control", json={"action": "pause"}, headers=regional).status_code == 403
+        assert client.post("/api/mode", json={"mode": "SIMULATION"}, headers=national).status_code == 200
+
+        task = {"title": f"Tugas uji {tag}", "assignee": "Relawan", "target_area": "Desa uji"}
+        smr_task = client.post("/api/mitigation/tasks", json={**task, "volcano_id": "semeru"}, headers=national).json()["id"]
+        assert client.post("/api/mitigation/tasks", json={**task, "volcano_id": "semeru"}, headers=regional).status_code == 403
+        assert client.patch(f"/api/mitigation/tasks/{smr_task}", json={"status": "SELESAI"}, headers=regional).status_code == 403
+        assert client.delete(f"/api/mitigation/tasks/{smr_task}", headers=regional).status_code == 403
+
+        mer = client.post("/api/mitigation/tasks", json={**task, "volcano_id": "merapi"}, headers=regional)
+        assert mer.status_code == 200, mer.text
+        assert client.delete(f"/api/mitigation/tasks/{mer.json()['id']}", headers=regional).status_code == 200
+        assert client.delete(f"/api/mitigation/tasks/{smr_task}", headers=national).status_code == 200
+
+        dev = {"device_id": f"uji-smr-{tag}", "location_label": "Dusun uji", "volcano_id": "semeru"}
+        assert client.post("/api/devices", json=dev, headers=regional).status_code == 403
+        assert client.post("/api/devices", json=dev, headers=national).status_code == 200
+        assert client.delete(f"/api/devices/{dev['device_id']}", headers=regional).status_code == 403
+        assert client.delete(f"/api/devices/{dev['device_id']}", headers=national).status_code == 200
+        assert client.post("/api/iot/test", json={"volcano_id": "semeru"}, headers=regional).status_code == 403
