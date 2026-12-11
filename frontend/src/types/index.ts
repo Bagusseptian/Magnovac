@@ -62,7 +62,7 @@ export interface ClimatologyInfo {
 }
 
 export interface VonaInfo {
-  color_code: "GREEN" | "YELLOW" | "ORANGE" | "RED";
+  color_code: "GREEN" | "YELLOW" | "ORANGE" | "RED" | null;
   issued_at: string;
   ash_cloud: string;
   summary: string;

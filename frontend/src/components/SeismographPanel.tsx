@@ -1,14 +1,17 @@
 import { useEffect, useRef, useState } from "react";
-import type { CurrentState } from "../types";
+import type { CurrentState, HelicorderItem } from "../types";
 
 interface Props {
   state: CurrentState;
+  /** Rekaman helicorder MAGMA untuk gunung ini (gambar seismogram asli stasiun PVMBG). */
+  helicorder?: HelicorderItem;
   globalPaused?: boolean;
   compact?: boolean;
 }
 
 export function SeismographPanel({
   state,
+  helicorder,
   globalPaused = false,
   compact = false,
 }: Props) {
@@ -17,13 +20,11 @@ export function SeismographPanel({
   const [hoveredDayIdx, setHoveredDayIdx] = useState<number | null>(null);
   const phaseRef = useRef(0);
 
-  const seis = state.seismograph || {
-    amplitude_mm: 4.2,
-    frequency_hz: 1.6,
-    quake_count_6h: 4,
-    dominant_event: "Gempa hembusan ringan",
-    is_illustrative: true,
-  };
+  const isSimulation = state.mode === "SIMULATION";
+  // Tanpa data resmi tidak ada angka yang ditampilkan: lebih baik "belum tersedia" daripada angka karangan.
+  const seis =
+    state.seismograph && (isSimulation || !state.seismograph.is_illustrative) ? state.seismograph : undefined;
+  const showIllustration = isSimulation && !!seis;
 
   const levelColor =
     state.confirmed_level === 4
@@ -38,7 +39,7 @@ export function SeismographPanel({
 
   useEffect(() => {
     const canvas = canvasRef.current;
-    if (!canvas) return;
+    if (!canvas || !seis) return;
     const ctx = canvas.getContext("2d");
     if (!ctx) return;
 
@@ -99,7 +100,7 @@ export function SeismographPanel({
 
       // Gelombang seismograf yang digerakkan langsung oleh amplitudo & frekuensi aktif
       const maxAmpNorm = Math.min(0.42, 0.07 + (seis.amplitude_mm / 55) * 0.35);
-      const freqFactor = 0.04 + (seis.frequency_hz / 6.5) * 0.12;
+      const freqFactor = 0.09;
       const t = phaseRef.current;
 
       ctx.beginPath();
@@ -155,7 +156,7 @@ export function SeismographPanel({
       if (ro) ro.disconnect();
       if (rafId) cancelAnimationFrame(rafId);
     };
-  }, [compact, isPaused, seis.amplitude_mm, seis.frequency_hz, state.anomaly_flag, state.confirmed_level]);
+  }, [compact, isPaused, seis, showIllustration, state.anomaly_flag, state.confirmed_level]);
 
   return (
     <section className="panel" aria-label="Pembacaan seismograf stasiun pemantauan">
@@ -168,7 +169,7 @@ export function SeismographPanel({
             {`${state.volcano_name} • Mode ${state.mode === "SIMULATION" ? "Simulasi" : "Live PVMBG"} (${state.volcano_id === "merapi" ? state.report_id : "PVMBG-VAR"}).`}
           </p>
         </div>
-        {!compact && (
+        {!compact && showIllustration && (
           <button
             type="button"
             className="btn"
@@ -181,25 +182,47 @@ export function SeismographPanel({
       </div>
 
       <div className="seismo-canvas-wrap">
-        <canvas
-          ref={canvasRef}
-          className="seismo-canvas"
-          style={{ width: "100%", height: compact ? "120px" : "185px" }}
-          role="img"
-          aria-label={`Grafik gelombang seismograf: amplitudo ${seis.amplitude_mm} milimeter, frekuensi ${seis.frequency_hz} hertz, ${seis.quake_count_6h} kejadian dalam 6 jam terakhir`}
-        />
-        <div className="seismo-legend">
-          <span className="seismo-pill" style={{ borderColor: levelColor, color: levelColor }}>
-            Amplitudo maks: {seis.amplitude_mm} mm
-          </span>
-          {seis.frequency_hz > 0 && (
-            <span className="seismo-pill">Frekuensi: {seis.frequency_hz} Hz</span>
-          )}
-          <span className="seismo-pill">Kejadian (6 jam): {seis.quake_count_6h}x</span>
-        </div>
+        {showIllustration ? (
+          <>
+            <p className="seismo-illustration-note" role="note">
+              Ilustrasi latihan — bukan rekaman seismometer
+            </p>
+            <canvas
+              ref={canvasRef}
+              className="seismo-canvas"
+              style={{ width: "100%", height: compact ? "120px" : "185px" }}
+              role="img"
+              aria-label={`Ilustrasi gelombang untuk latihan, bukan rekaman seismometer. Amplitudo skenario ${seis.amplitude_mm} milimeter.`}
+            />
+          </>
+        ) : helicorder ? (
+          <figure className="seismo-helicorder">
+            <img
+              src={helicorder.image_url}
+              alt={`Rekaman helicorder ${helicorder.volcano_name}, stasiun ${helicorder.station} kanal ${helicorder.channel}`}
+              loading="lazy"
+            />
+            <figcaption>
+              Rekaman seismogram asli stasiun {helicorder.station} ({helicorder.channel}) •{" "}
+              {helicorder.source_attribution || "Sumber: MAGMA Indonesia, PVMBG"}
+            </figcaption>
+          </figure>
+        ) : (
+          <p className="seismo-empty" role="status">
+            Rekaman seismogram stasiun untuk {state.volcano_name} belum tersedia dari MAGMA saat ini.
+          </p>
+        )}
+        {seis && (
+          <div className="seismo-legend">
+            <span className="seismo-pill" style={{ borderColor: levelColor, color: levelColor }}>
+              Amplitudo maks: {seis.amplitude_mm} mm
+            </span>
+            <span className="seismo-pill">Kejadian (6 jam): {seis.quake_count_6h}x</span>
+          </div>
+        )}
       </div>
 
-      {!compact && (
+      {!compact && seis && (
         <>
           {/* Grafik Kegempaan Harian Stacked Bar Chart ala Web MAGMA Indonesia */}
           {(() => {
@@ -251,7 +274,7 @@ export function SeismographPanel({
                 <div className="kegempaan-chart-head">
                   <strong>
                     Grafik Kegempaan {state.volcano_name.replace("Gunung ", "")} (
-                    {seis.is_illustrative ? `${series.length || 30} hari terakhir` : `${series.length || 14} hari laporan PVMBG`})
+                    {isSimulation ? `${series.length} hari, data latihan` : `${series.length} hari laporan PVMBG`})
                   </strong>
                   <span className="kegempaan-chart-sub">
                     {activePt ? `${activePt.date}: ${activeTotal}x` : `Total ${seis.quake_count_6h}x`}
@@ -362,8 +385,8 @@ export function SeismographPanel({
             </tbody>
           </table>
           <p className="panel-footnote">
-            {seis.is_illustrative
-              ? "Catatan: Gelombang & grafik simulasi mengikuti skenario latihan; data resmi mengikuti laporan MAGMA PVMBG."
+            {isSimulation
+              ? "Mode latihan: semua angka & grafik di panel ini adalah skenario latihan, bukan data PVMBG."
               : "Sumber: Laporan pengamatan aktivitas resmi MAGMA Indonesia (PVMBG)."}
           </p>
         </>

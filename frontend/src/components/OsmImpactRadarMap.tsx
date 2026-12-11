@@ -24,7 +24,10 @@ interface OsmImpactRadarMapProps {
   volcanoes: NearbyVolcanoEvaluation[];
   selectedId: string;
   merapiLevel: number;
-  windDeg: number;
+  /** Level resmi gunung yang sedang difokuskan (bila bukan Merapi). */
+  focusedLevel?: number;
+  /** Arah angin gunung fokus; null = belum ada data, kerucut abu tidak digambar. */
+  windDeg: number | null;
   onSelectVolcano: (id: string) => void;
   heightPx?: number;
   showKrbRingsForFocused?: boolean;
@@ -88,6 +91,7 @@ export function OsmImpactRadarMap({
   volcanoes,
   selectedId,
   merapiLevel,
+  focusedLevel,
   windDeg,
   onSelectVolcano,
   heightPx = 290,
@@ -179,8 +183,9 @@ export function OsmImpactRadarMap({
     volcanoes.forEach((item, idx) => {
       const isFocused = item.volcano.id === (focused?.volcano.id || "");
       const isMerapi = item.volcano.id === "merapi";
-      const lvl = isMerapi ? merapiLevel : item.volcano.defaultLevel;
-      const pinColor = LEVEL_PIN_COLORS[lvl] || "#127A43";
+      // Hanya level yang diketahui dari sumber resmi yang diberi warna; sisanya abu-abu netral.
+      const lvl = isFocused && focusedLevel ? focusedLevel : isMerapi ? merapiLevel : 0;
+      const pinColor = LEVEL_PIN_COLORS[lvl] || "#64748B";
 
       if (isFocused || !showKrbRingsForFocused) {
         [
@@ -200,15 +205,16 @@ export function OsmImpactRadarMap({
         });
 
         // Sektor hembusan abu searah angin pada gunung fokus
-        const vWind = isMerapi ? windDeg : item.volcano.defaultWindDeg;
-        L.polygon(buildAshConePoints(item.volcano.lat, item.volcano.lon, vWind, 14), {
-          color: "#B45309",
-          weight: 1.2,
-          dashArray: "4 4",
-          fillColor: "#F59E0B",
-          fillOpacity: 0.18,
-          interactive: false,
-        }).addTo(group);
+        if (isFocused && windDeg !== null) {
+          L.polygon(buildAshConePoints(item.volcano.lat, item.volcano.lon, windDeg, 14), {
+            color: "#B45309",
+            weight: 1.2,
+            dashArray: "4 4",
+            fillColor: "#F59E0B",
+            fillOpacity: 0.18,
+            interactive: false,
+          }).addTo(group);
+        }
       }
 
       if (isFocused) {
@@ -390,7 +396,7 @@ export function OsmImpactRadarMap({
 
     boundsRef.current = bounds;
     map.fitBounds(bounds, { padding: [48, 48], maxZoom: 12, animate: false });
-  }, [userCoords, volcanoes, selectedId, merapiLevel, windDeg, showKrbRingsForFocused, evacuationPins, earthquakePins, groundMovementPins, citizenPins, hideUserPin, onSelectVolcano]);
+  }, [userCoords, volcanoes, selectedId, merapiLevel, focusedLevel, windDeg, showKrbRingsForFocused, evacuationPins, earthquakePins, groundMovementPins, citizenPins, hideUserPin, onSelectVolcano]);
 
   useEffect(() => {
     const map = mapRef.current;

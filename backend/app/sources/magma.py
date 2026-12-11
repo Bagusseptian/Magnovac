@@ -417,12 +417,12 @@ class MagmaSource(VolcanoDataSource):
 
         obs.seismograph = SeismographReading(
             amplitude_mm=max_amp if max_amp > 0 else obs.seismograph.amplitude_mm,
-            frequency_hz=round(2.4 + min(4.2, (total_quakes / 20.0)), 1) if total_quakes > 0 else obs.seismograph.frequency_hz,
+            frequency_hz=0.0,
             quake_count_6h=total_quakes if total_quakes > 0 else obs.seismograph.quake_count_6h,
             dominant_event=dominant_name,
             is_illustrative=False if breakdown else obs.seismograph.is_illustrative,
             quake_breakdown=breakdown or obs.seismograph.quake_breakdown,
-            quake_history_series=build_quake_history_series(obs.level, breakdown or obs.seismograph.quake_breakdown),
+            quake_history_series=[],  # laporan HTML tidak memuat riwayat harian; jangan dikarang
             climatology=ClimatologyInfo(
                 weather=weather,
                 wind_speed_label=wind_speed_label,
@@ -453,7 +453,7 @@ class MagmaSource(VolcanoDataSource):
             txt = item.get_text(" ", strip=True)
             if "merapi" not in txt.lower():
                 continue
-            color_code = "ORANGE" if obs.level >= 3 else ("YELLOW" if obs.level == 2 else "GREEN")
+            color_code = None
             upper = txt.upper()
             for c in ("RED", "ORANGE", "YELLOW", "GREEN"):
                 if c in upper:
@@ -532,68 +532,19 @@ class MagmaSource(VolcanoDataSource):
                 }
             )
 
-            default_vona_code = "RED" if level == 4 else ("ORANGE" if level == 3 else ("YELLOW" if level == 2 else "GREEN"))
-            seis_defaults = {
-                1: SeismographReading(
-                    amplitude_mm=4.0,
-                    frequency_hz=1.6,
-                    quake_count_6h=3,
-                    dominant_event="Hembusan ringan",
-                    is_illustrative=True,
-                    quake_breakdown=[QuakeTypeStat(quake_type="Hembusan", count=3, amp_min_mm=1.5, amp_max_mm=4.0, duration_range_sec="12-20")],
-                    climatology=ClimatologyInfo(weather="Cerah", wind_speed_label=wind_speed_label, wind_speed_kmh=wind_speed_kmh, wind_direction_label=wind_label, period_label=period_text or "6 jam", author=author_text),
-                    vona=VonaInfo(color_code="GREEN", issued_at=period_text or "Pembaruan terbaru", summary="Kondisi normal; tidak ada abu penerbangan."),
+            # Laporan HTML ini hanya memuat level & teks; angka seismik tidak dikarang.
+            selected_seis = SeismographReading(
+                amplitude_mm=0.0,
+                frequency_hz=0.0,
+                quake_count_6h=0,
+                dominant_event="Belum tersedia",
+                is_illustrative=True,
+                climatology=ClimatologyInfo(
+                    wind_direction_label=wind_label,
+                    period_label=period_text or "",
+                    author=author_text,
                 ),
-                2: SeismographReading(
-                    amplitude_mm=12.0,
-                    frequency_hz=2.8,
-                    quake_count_6h=18,
-                    dominant_event="Vulkanik dangkal & guguran",
-                    is_illustrative=True,
-                    quake_breakdown=[
-                        QuakeTypeStat(quake_type="Guguran", count=10, amp_min_mm=2.0, amp_max_mm=12.0, duration_range_sec="24-65"),
-                        QuakeTypeStat(quake_type="Vulkanik Dangkal", count=5, amp_min_mm=3.0, amp_max_mm=10.0, duration_range_sec="10-18"),
-                        QuakeTypeStat(quake_type="Hembusan", count=3, amp_min_mm=2.0, amp_max_mm=8.0, duration_range_sec="18-32"),
-                    ],
-                    climatology=ClimatologyInfo(weather="Berawan", wind_speed_label=wind_speed_label, wind_speed_kmh=wind_speed_kmh, wind_direction_label=wind_label, period_label=period_text or "6 jam", author=author_text),
-                    vona=VonaInfo(color_code="YELLOW", issued_at=period_text or "Pembaruan terbaru", summary="Peningkatan kegempaan ringan; awan abu belum teramati."),
-                ),
-                3: SeismographReading(
-                    amplitude_mm=26.0,
-                    frequency_hz=4.2,
-                    quake_count_6h=46,
-                    dominant_event="Guguran lava & multifasa",
-                    is_illustrative=True,
-                    quake_breakdown=[
-                        QuakeTypeStat(quake_type="Guguran", count=30, amp_min_mm=1.0, amp_max_mm=23.0, duration_range_sec="36-158"),
-                        QuakeTypeStat(quake_type="Hybrid/Fase Banyak", count=7, amp_min_mm=2.0, amp_max_mm=15.0, duration_range_sec="8-16"),
-                        QuakeTypeStat(quake_type="Vulkanik Dangkal", count=5, amp_min_mm=3.0, amp_max_mm=26.0, duration_range_sec="10-21"),
-                        QuakeTypeStat(quake_type="Hembusan", count=4, amp_min_mm=4.0, amp_max_mm=20.0, duration_range_sec="45-76"),
-                    ],
-                    climatology=ClimatologyInfo(weather="Berawan hingga mendung", wind_speed_label=wind_speed_label, wind_speed_kmh=wind_speed_kmh, wind_direction_label=wind_label, temp_c="19.8-21.5°C", humidity_pct="94.5%", pressure_mmhg="873.5-917.6 mmHg", period_label=period_text or "6 jam", author=author_text),
-                    vona=VonaInfo(color_code="ORANGE", issued_at=period_text or "Pembaruan terbaru", summary="Aktivitas Siaga; guguran lava berlangsung."),
-                    eruption=EruptionMetrics(lava_avalanche_count=2, lava_max_distance_m=1800, river_sectors="Kali Krasak / Bebeng", ash_column_m=0),
-                ),
-                4: SeismographReading(
-                    amplitude_mm=48.0,
-                    frequency_hz=6.1,
-                    quake_count_6h=92,
-                    dominant_event="Tremor menerus & awan panas",
-                    is_illustrative=True,
-                    quake_breakdown=[
-                        QuakeTypeStat(quake_type="Guguran / APG", count=48, amp_min_mm=8.0, amp_max_mm=48.0, duration_range_sec="40-210"),
-                        QuakeTypeStat(quake_type="Vulkanik Dangkal", count=20, amp_min_mm=5.0, amp_max_mm=45.0, duration_range_sec="12-28"),
-                        QuakeTypeStat(quake_type="Hybrid/Fase Banyak", count=16, amp_min_mm=4.0, amp_max_mm=30.0, duration_range_sec="10-22"),
-                        QuakeTypeStat(quake_type="Tremor Menerus", count=8, amp_min_mm=12.0, amp_max_mm=48.0, duration_range_sec="120-600"),
-                    ],
-                    climatology=ClimatologyInfo(weather="Mendung pekat", wind_speed_label="Sedang - Kencang", wind_speed_kmh=18.5, wind_direction_label=wind_label, temp_c="18.5-20.8°C", humidity_pct="92%", period_label=period_text or "6 jam", author=author_text),
-                    vona=VonaInfo(color_code="RED", issued_at=period_text or "Pembaruan terbaru", ash_cloud="Kolom abu terdeteksi mengarah " + wind_label.lower(), summary="VONA RED — Erupsi berpotensi mengganggu penerbangan & pemukiman."),
-                    eruption=EruptionMetrics(lava_avalanche_count=8, lava_max_distance_m=3200, river_sectors="Kali Krasak, Bebeng & Gendol", ash_column_m=1500),
-                ),
-            }
-
-            selected_seis = seis_defaults.get(level) or seis_defaults[1]
-            selected_seis.quake_history_series = build_quake_history_series(level, selected_seis.quake_breakdown)
+            )
             if summary and "gunung api" not in summary.lower():
                 selected_seis.climatology.visual_observation = summary[:320]
 

@@ -204,7 +204,8 @@ class MagmaOpenApiV2Client:
     """Klien server-only untuk MAGMA Open API v2 PVMBG dengan token caching <= 1x/jam & cache SQLite."""
 
     def __init__(self) -> None:
-        self._lock = asyncio.Lock()
+        self._lock: Optional[asyncio.Lock] = None
+        self._lock_loop: Optional[asyncio.AbstractEventLoop] = None
         self._last_upstream_call_mono: float = 0.0
         self._photo_ok_cache: dict[str, tuple[float, bool]] = {}
         self._image_bytes_cache: dict[str, tuple[float, str, bytes]] = {}
@@ -279,6 +280,10 @@ class MagmaOpenApiV2Client:
         if not self.has_credentials():
             return None
 
+        loop = asyncio.get_running_loop()
+        if self._lock is None or self._lock_loop is not loop:
+            # Lock dibuat per event loop (uvicorn reload / TestClient berbeda memakai loop baru).
+            self._lock, self._lock_loop = asyncio.Lock(), loop
         async with self._lock:
             now = utc_now()
             with SessionLocal() as db:
@@ -1229,18 +1234,21 @@ class MagmaOpenApiV2Client:
         full_period_label = f"{period_human} (No. {notice_num})" if notice_num else period_human
 
         # Gabungkan VONA terbaru bila cocok dengan kode gunung
-        vona_color = {1: "GREEN", 2: "YELLOW", 3: "ORANGE", 4: "RED"}.get(level, "GREEN")
-        vona_summary = f"{volcano_name}: Kode VONA {vona_color} (Sumber: MAGMA Indonesia, PVMBG)."
-        vona_issued = period_date
+        vona_color: Optional[str] = None  # hanya dari VONA resmi, tidak ditebak dari level
+        vona_summary = f"Belum ada VONA terbaru untuk {volcano_name} di MAGMA."
+        vona_issued = ""
         vona_res = await self.get_latest_vona()
         if vona_res.get("ok") and isinstance(vona_res.get("data"), dict):
             v_data = (vona_res["data"].get("data") or vona_res["data"]) if isinstance(vona_res["data"], dict) else {}
             if isinstance(v_data, dict) and str(v_data.get("code_id") or "").upper() == code:
-                cu = str(v_data.get("cu_code") or vona_color).upper()
+                cu = str(v_data.get("cu_code") or "").upper()
                 if cu in ("GREEN", "YELLOW", "ORANGE", "RED"):
                     vona_color = cu
                 vona_issued = str(v_data.get("issued") or vona_issued)
-                vona_summary = f"{volcano_name} ({v_data.get('noticenumber', '')}): {v_data.get('volcanic_act_summ') or vona_summary}"
+                vona_summary = (
+                    f"{volcano_name} ({v_data.get('noticenumber', '')}): "
+                    f"{v_data.get('volcanic_act_summ') or f'VONA {vona_color or cu} diterbitkan {vona_issued}'}"
+                )
 
         base_param = default_parameter_set(volcano_id)
         updated_zones = []

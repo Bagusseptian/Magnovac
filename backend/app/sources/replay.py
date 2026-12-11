@@ -151,7 +151,7 @@ class ReplaySource(VolcanoDataSource):
             humidity_pct="94.5%" if lvl >= 3 else "82.0%",
             pressure_mmhg="873.5-917.6 mmHg",
             period_label="Periode pengamatan 6 jam (simulasi)",
-            author="Yulianto, Pos Pengamatan Merapi",
+            author="Petugas latihan (skenario simulasi)",
             visual_observation=visual_by_level.get(lvl, visual_by_level[1]),
         )
         vona_map = {"1": "GREEN", "2": "YELLOW", "3": "ORANGE", "4": "RED"}

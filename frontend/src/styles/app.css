@@ -1953,6 +1953,32 @@ input:focus-visible,
   padding: 10px 10px 8px;
   margin-bottom: 10px;
 }
+.seismo-illustration-note {
+  margin: 0 0 6px;
+  padding: 3px 10px;
+  display: inline-block;
+  border-radius: 999px;
+  background: #fff3c4;
+  color: #5c4300;
+  font-size: 0.78rem;
+  font-weight: 800;
+}
+.seismo-helicorder {
+  margin: 0;
+}
+.seismo-helicorder img {
+  display: block;
+  width: 100%;
+  height: auto;
+  border-radius: 8px;
+  background: #fff;
+}
+.seismo-helicorder figcaption,
+.seismo-empty {
+  margin: 6px 0 0;
+  color: #dbe5f5;
+  font-size: 0.82rem;
+}
 .seismo-legend {
   display: flex;
   flex-wrap: wrap;

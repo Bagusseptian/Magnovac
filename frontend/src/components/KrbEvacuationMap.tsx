@@ -25,6 +25,9 @@ interface Props {
   earthquakePins?: EarthquakeItem[];
   groundMovementPins?: GroundMovementItem[];
   myLocGeohazard?: GeohazardMyLocation | null;
+  /** Arah angin gunung fokus (null = belum ada data resmi/model). Default: parameter Merapi. */
+  windDeg?: number | null;
+  windLabel?: string;
 }
 
 export function KrbEvacuationMap({
@@ -40,10 +43,14 @@ export function KrbEvacuationMap({
   earthquakePins,
   groundMovementPins,
   myLocGeohazard,
+  windDeg: windDegProp,
+  windLabel: windLabelProp,
 }: Props) {
-  const windDeg = parameterSet.wind_direction_deg ?? 135;
+  const windDeg = windDegProp !== undefined ? windDegProp : parameterSet.wind_direction_deg ?? null;
+  const windLabel = windLabelProp ?? parameterSet.wind_direction_label;
+  const isMerapiFocus = !focusedEval || focusedEval.volcano.id === "merapi";
   // Konversi arah mata angin ke koordinat SVG (0 deg = Utara / atas = -90 deg di trigonometri)
-  const windRad = ((windDeg - 90) * Math.PI) / 180;
+  const windRad = (((windDeg ?? 0) - 90) * Math.PI) / 180;
   const coneSpan = 0.42;
   const cx = 180;
   const cy = 128;
@@ -109,6 +116,7 @@ export function KrbEvacuationMap({
           volcanoes={[focusedEval]}
           selectedId={focusedEval.volcano.id}
           merapiLevel={confirmedLevel}
+          focusedLevel={confirmedLevel}
           windDeg={windDeg}
           onSelectVolcano={() => {}}
           heightPx={compact ? 220 : 390}
@@ -130,7 +138,7 @@ export function KrbEvacuationMap({
           width="100%"
           height={compact ? "190" : "238"}
           role="img"
-          aria-label={`Peta KRB ${parameterSet.volcano_name}: arah angin ke ${parameterSet.wind_direction_label}, radius zona aktif ${activeZone?.radius_km ?? 0} kilometer menuju titik kumpul ${firstPost?.name ?? "pos aman"}`}
+          aria-label={`Peta KRB ${parameterSet.volcano_name}: arah angin ke ${windDeg === null ? "belum diketahui" : windLabel}, radius zona aktif ${activeZone?.radius_km ?? 0} kilometer menuju titik kumpul ${firstPost?.name ?? "pos aman"}`}
         >
           {/* Latar peta topografi terang */}
           <rect width="360" height="256" rx="14" fill="#EFF3F9" />
@@ -179,13 +187,15 @@ export function KrbEvacuationMap({
           />
 
           {/* Sektor Arah Angin & Sebaran Abu */}
-          <path
-            d={`M ${cx} ${cy} L ${x1.toFixed(1)} ${y1.toFixed(1)} A ${ashR} ${ashR} 0 0 1 ${x2.toFixed(1)} ${y2.toFixed(1)} Z`}
-            fill="rgba(76, 88, 112, 0.24)"
-            stroke="#4C5870"
-            strokeWidth="1.2"
-            strokeDasharray="3 3"
-          />
+          {windDeg !== null && (
+            <path
+              d={`M ${cx} ${cy} L ${x1.toFixed(1)} ${y1.toFixed(1)} A ${ashR} ${ashR} 0 0 1 ${x2.toFixed(1)} ${y2.toFixed(1)} Z`}
+              fill="rgba(76, 88, 112, 0.24)"
+              stroke="#4C5870"
+              strokeWidth="1.2"
+              strokeDasharray="3 3"
+            />
+          )}
 
           {/* Jalur Evakuasi Aman ke Selatan & Barat Daya (keluar dari KRB) */}
           <path
@@ -316,7 +326,9 @@ export function KrbEvacuationMap({
             <tr>
               <th scope="row">Arah angin & abu</th>
               <td>
-                {parameterSet.wind_direction_label} ({windDeg} deg) — {parameterSet.ash_dispersion_sectors.join(", ")}
+                {windDeg === null
+                  ? "Belum tersedia dari sumber resmi"
+                  : `${windLabel} (${Math.round(windDeg)}°)${isMerapiFocus ? ` — ${parameterSet.ash_dispersion_sectors.join(", ")}` : ""}`}
               </td>
             </tr>
             {firstPost && (

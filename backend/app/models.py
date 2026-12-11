@@ -103,8 +103,8 @@ class DailyQuakePoint(BaseModel):
 
 
 class ClimatologyInfo(BaseModel):
-    weather: str = "Cerah hingga berawan"
-    wind_speed_label: str = "Tenang"
+    weather: str = "Tidak dilaporkan PVMBG"
+    wind_speed_label: str = "Tidak dilaporkan"
     wind_speed_kmh: Optional[float] = None
     wind_direction_label: str = "Utara"
     official_wind_text: str = ""
@@ -114,18 +114,17 @@ class ClimatologyInfo(BaseModel):
     temp_c: str = "Tidak dilaporkan PVMBG"
     humidity_pct: str = "Tidak dilaporkan PVMBG"
     pressure_mmhg: str = "Tidak dilaporkan PVMBG"
-    period_label: str = "Periode 6 jam terbaru"
-    author: str = "Petugas Pos PVMBG"
-    visual_observation: str = (
-        "Gunung api terlihat jelas hingga berawan tipis. Asap kawah utama berwarna putih dengan intensitas tipis sekitar 50–100 m di atas puncak."
-    )
+    period_label: str = ""
+    author: str = ""
+    visual_observation: str = ""
 
 
 class VonaInfo(BaseModel):
-    color_code: Literal["GREEN", "YELLOW", "ORANGE", "RED"] = "GREEN"
-    issued_at: str = "Pembaruan terbaru"
-    ash_cloud: str = "Asap kawah/abu belum teramati signifikan"
-    summary: str = "VONA Normal (GREEN) — Tidak ada sebaran abu penerbangan."
+    # None = belum ada VONA resmi; kode VONA tidak boleh ditebak dari level.
+    color_code: Optional[Literal["GREEN", "YELLOW", "ORANGE", "RED"]] = None
+    issued_at: str = ""
+    ash_cloud: str = ""
+    summary: str = "Belum ada VONA yang termuat dari MAGMA untuk gunung ini."
     source_url: str = "https://magma.esdm.go.id/vona?code=MER"
 
 

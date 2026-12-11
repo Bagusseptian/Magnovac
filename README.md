@@ -2,6 +2,10 @@
 
 Aplikasi web dan middleware IoT untuk membantu warga sekitar gunung api memahami status terkini, melakukan latihan evakuasi, mempelajari mitigasi kesehatan dan pertanian/peternakan, serta menerima peringatan melalui perangkat ESP32 berbasis MQTT.
 
+Dikembangkan oleh **Tim Tukang Rongsok** (Muhammad Bagus Septian, Gilang, Angelyn) untuk MAGMA API Hack 2026.
+
+> **Kejujuran data:** semua angka gunung api (level, gempa, VONA, angin) hanya ditampilkan bila berasal dari MAGMA Indonesia/PVMBG, BMKG, atau model Open-Meteo, lengkap dengan sumber & waktunya. Bila belum termuat, aplikasi menulis "belum tersedia", tidak mengisi angka perkiraan. Mode Simulasi selalu diberi label latihan.
+
 > **Keterangan resmi:** Aplikasi ini adalah alat edukasi dan simulasi. Keputusan evakuasi resmi selalu mengikuti **PVMBG**, **BNPB**, dan **BPBD** setempat.
 
 ---

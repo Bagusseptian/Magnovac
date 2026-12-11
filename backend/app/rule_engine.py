@@ -177,20 +177,12 @@ class RuleEngine:
         if obs.seismograph is not None:
             state_row.seismograph_json = obs.seismograph.model_dump_json()
         else:
-            default_amp = {1: 4.0, 2: 12.0, 3: 26.0, 4: 48.0}.get(obs.level, 4.0)
-            default_hz = {1: 1.6, 2: 2.8, 3: 4.2, 4: 6.1}.get(obs.level, 1.6)
-            default_cnt = {1: 3, 2: 18, 3: 46, 4: 92}.get(obs.level, 3)
-            default_evt = {
-                1: "Hembusan ringan",
-                2: "Vulkanik dangkal & guguran",
-                3: "Guguran lava & multifasa",
-                4: "Tremor menerus & awan panas",
-            }.get(obs.level, "Hembusan ringan")
+            # Tanpa bacaan seismik dari sumber: tandai "belum tersedia", jangan isi angka tebakan.
             state_row.seismograph_json = SeismographReading(
-                amplitude_mm=default_amp,
-                frequency_hz=default_hz,
-                quake_count_6h=default_cnt,
-                dominant_event=default_evt,
+                amplitude_mm=0.0,
+                frequency_hz=0.0,
+                quake_count_6h=0,
+                dominant_event="Belum tersedia",
                 is_illustrative=True,
             ).model_dump_json()
         state_row.updated_at = ts

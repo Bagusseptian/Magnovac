@@ -6,7 +6,8 @@ interface Props {
   size?: number;
   paused?: boolean;
   draggable?: boolean;
-  windDeg?: number;
+  /** null = arah angin belum diketahui; garis angin tidak digambar. */
+  windDeg?: number | null;
   shapeVariant?: VolcanoShapeVariant;
   className?: string;
   ariaLabel?: string;
@@ -251,7 +252,7 @@ export function LowPolyVolcanoCanvas({
   size = 220,
   paused = false,
   draggable = true,
-  windDeg = 135,
+  windDeg: windDegProp = 135,
   shapeVariant = "merapi",
   className = "",
   ariaLabel = "Model 3D gunung api dengan animasi abu vulkanik dan aktivitas kawah",
@@ -276,7 +277,8 @@ export function LowPolyVolcanoCanvas({
 
     const baseFaces = buildVolcanoBaseFaces(level, shapeVariant);
     const sun = normalize({ x: 0.58, y: 0.78, z: 0.62 });
-    const windRad = ((windDeg - 90) * Math.PI) / 180;
+    const hasWind = windDegProp !== null;
+    const windRad = (((windDegProp ?? 0) - 90) * Math.PI) / 180;
     const windDriftX = Math.cos(windRad) || 0.75;
 
     // Partikel debu abu tipis beterbangan searah angin
@@ -420,7 +422,7 @@ export function LowPolyVolcanoCanvas({
       const uy = Math.sin(windRad);
       const px = -uy;
       const py = ux;
-      for (let wIdx = 0; wIdx < 3; wIdx++) {
+      for (let wIdx = 0; wIdx < (hasWind ? 3 : 0); wIdx++) {
         const streamProgress = (elapsedSec * 0.52 + wIdx * 0.34) % 1;
         const travel = (streamProgress - 0.5) * scale * 2.1;
         const laneOffset = (wIdx - 1) * scale * 0.44;
@@ -458,7 +460,7 @@ export function LowPolyVolcanoCanvas({
     return () => {
       if (rafId) cancelAnimationFrame(rafId);
     };
-  }, [level, shapeVariant, size, windDeg]);
+  }, [level, shapeVariant, size, windDegProp]);
 
   return (
     <canvas

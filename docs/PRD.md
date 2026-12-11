@@ -3,7 +3,7 @@
 > **Versi:** 2.3 (Peringatan Darurat Layar Penuh, Dasbor Petugas bergaya WordPress, Manajemen Akun Petugas)  
 > **Diperbarui:** 11 Desember 2026  
 > **Tagline:** *Kenali Risikonya, Siapkan Responsnya*  
-> **Tim Pengembang:** Kang Rongsok (Bagus, Gilang, Angelyn)  
+> **Tim Pengembang:** Tukang Rongsok (Bagus, Gilang, Angelyn)  
 > **Nama Produk:** **Magnovac** *(Volcano Monitoring, Smart Alert, Acknowledgement & Mitigation Coordination)*  
 > **Sumber Data Utama:** **MAGMA Indonesia — PVMBG, Badan Geologi, Kementerian ESDM**  
 > **Batas Akhir Submission:** Minggu, 13 Desember 2026 pukul 23.59 WIB

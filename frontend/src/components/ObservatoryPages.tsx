@@ -187,13 +187,20 @@ interface VolcanoUnifiedCardProps {
   isActive: boolean;
   windKmh: number | null;
   windLabel: string;
-  windDeg: number;
-  quakeCount6h: number;
-  vonaCode: string;
+  windDeg: number | null;
+  quakeCount6h: number | null;
+  vonaCode: string | null;
+  /** false = level gunung ini belum termuat dari sumber resmi. */
+  levelOfficial?: boolean;
   krbKm: number;
   spinPaused: boolean;
   onFocus: () => void;
   onOpenDetail: () => void;
+}
+
+/** Bacaan seismik hanya dipakai bila resmi (atau skenario latihan di mode Simulasi). */
+function officialSeis(s: CurrentState["seismograph"] | undefined, isSim: boolean) {
+  return s && (isSim || !s.is_illustrative) ? s : undefined;
 }
 
 function VolcanoUnifiedCard({
@@ -208,6 +215,7 @@ function VolcanoUnifiedCard({
   windDeg,
   quakeCount6h,
   vonaCode,
+  levelOfficial = true,
   krbKm,
   spinPaused,
   onFocus,
@@ -245,7 +253,7 @@ function VolcanoUnifiedCard({
             <LevelShapeIcon level={level} size={14} />
             <span>
               Level {meta.roman} • {meta.name}
-              {isMerapi ? (isSim ? " (Simulasi)" : " (Live)") : ""}
+              {isMerapi ? (isSim ? " (Simulasi)" : " (Live)") : levelOfficial ? "" : " (status resmi belum termuat)"}
             </span>
           </span>
 
@@ -277,7 +285,9 @@ function VolcanoUnifiedCard({
               </span>
               <span className="hero-fact-val">
                 {isMerapi
-                  ? `${quakeCount6h}x · ${vonaCode}`
+                  ? quakeCount6h === null
+                    ? "Belum tersedia"
+                    : `${quakeCount6h}x · ${vonaCode || "VONA belum tersedia"}`
                   : item.ashRiskDownwind
                     ? "Searah angin"
                     : "Aman angin"}
@@ -853,6 +863,10 @@ export function ObservatoryPages({
     if (data.active_mode === "LIVE" && fromReport) return fromReport;
     return liveLevels[normalizeVolcanoKey(v.name)] ?? v.defaultLevel;
   };
+  const isLevelOfficial = (v: { id: string; name: string }): boolean =>
+    v.id === "merapi" ||
+    (data.active_mode === "LIVE" && !!liveVolcanoReports[v.id]?.level) ||
+    liveLevels[normalizeVolcanoKey(v.name)] !== undefined;
 
   const displayedVolcanoes: NearbyVolcanoEvaluation[] =
     geoInfo.impactVolcanoes.length > 0
@@ -920,10 +934,10 @@ export function ObservatoryPages({
   const viewDistanceKm = isMerapiFocus ? geoInfo.merapiDistanceKm : selectedEval.distanceKm;
   const viewWindDeg = isMerapiFocus
     ? data.parameter_set.wind_direction_deg
-    : liveReport?.wind_direction_deg ?? selectedEval.volcano.defaultWindDeg;
+    : liveReport?.wind_direction_deg ?? null;
   const viewWindLabel = isMerapiFocus
     ? data.parameter_set.wind_direction_label
-    : liveReport?.wind_direction_label || selectedEval.volcano.defaultWindLabel;
+    : liveReport?.wind_direction_label || "Belum tersedia";
   const viewCoordsLabel = isMerapiFocus
     ? data.current_state.seismograph.eruption?.volcano_coords_label ||
       "Latitude -7.542 LU, Longitude 110.442 BT"
@@ -935,18 +949,16 @@ export function ObservatoryPages({
     ? "Sleman, Magelang, Boyolali, Klaten, DIY & Jawa Tengah"
     : selectedEval.volcano.province;
   const viewAuthor = isMerapiFocus
-    ? cleanAuthorLabel(data.current_state.seismograph.climatology?.author || fetchedVolcanoReport?.seismograph?.climatology?.author || viewReportProfile.author)
-    : cleanAuthorLabel(liveReport?.seismograph?.climatology?.author || fetchedVolcanoReport?.seismograph?.climatology?.author || viewReportProfile.author);
+    ? cleanAuthorLabel(data.current_state.seismograph.climatology?.author || fetchedVolcanoReport?.seismograph?.climatology?.author || "")
+    : cleanAuthorLabel(liveReport?.seismograph?.climatology?.author || "");
   const viewVisualObservation = isMerapiFocus
     ? data.current_state.seismograph.climatology?.visual_observation ||
       fetchedVolcanoReport?.seismograph?.climatology?.visual_observation ||
-      viewReportProfile.visualObservation
-    : liveReport?.seismograph?.climatology?.visual_observation ||
-      fetchedVolcanoReport?.seismograph?.climatology?.visual_observation ||
-      viewReportProfile.visualObservation;
+      ""
+    : liveReport?.seismograph?.climatology?.visual_observation || "";
   const viewPeriodLabel = isMerapiFocus
-    ? data.current_state.seismograph.climatology?.period_label || fetchedVolcanoReport?.seismograph?.climatology?.period_label || viewReportProfile.periodLabel
-    : liveReport?.seismograph?.climatology?.period_label || fetchedVolcanoReport?.seismograph?.climatology?.period_label || viewReportProfile.periodLabel;
+    ? data.current_state.seismograph.climatology?.period_label || fetchedVolcanoReport?.seismograph?.climatology?.period_label || ""
+    : liveReport?.seismograph?.climatology?.period_label || "";
   const viewPhotoUrl = isMerapiFocus
     ? data.current_state.seismograph.eruption?.visual_photo_url ||
       fetchedVolcanoReport?.seismograph?.eruption?.visual_photo_url ||
@@ -957,6 +969,9 @@ export function ObservatoryPages({
     setPhotoBroken(false);
   }, [viewPhotoUrl, selectedEval?.volcano.id]);
 
+  // Hanya data resmi: gunung tanpa laporan PVMBG yang termuat tidak diberi angka pengganti.
+  const merapiSeis = officialSeis(data.current_state.seismograph, data.active_mode === "SIMULATION");
+  const viewSeis = isMerapiFocus ? merapiSeis : officialSeis(liveReport?.seismograph, data.active_mode === "SIMULATION");
   const viewSeismoState: CurrentState = isMerapiFocus
     ? data.current_state
     : {
@@ -965,79 +980,12 @@ export function ObservatoryPages({
         volcano_name: selectedEval.volcano.name,
         confirmed_level: confirmedLevel,
         observed_at: liveReport?.observed_at || data.current_state.observed_at,
-        seismograph: liveReport?.seismograph || {
-          amplitude_mm: viewReportProfile.amplitudeMm,
-          frequency_hz: viewReportProfile.frequencyHz,
-          quake_count_6h: viewReportProfile.quakeCount6h,
-          dominant_event: viewReportProfile.dominantEvent,
-          is_illustrative: true,
-          vona: {
-            color_code: viewReportProfile.vonaCode,
-            issued_at: "Laporan rutin PVMBG",
-            ash_cloud: viewReportProfile.ashColumnM > 150 ? "Terpantau tipis" : "Nihil",
-            summary: `${selectedEval.volcano.name}: Kode VONA ${viewReportProfile.vonaCode}, aktivitas ${activeMeta.name} terpantau stabil.`,
-            source_url: "https://magma.esdm.go.id/vona",
-          },
-          eruption: {
-            lava_avalanche_count: viewReportProfile.lavaMaxM > 0 ? 4 : 0,
-            lava_max_distance_m: viewReportProfile.lavaMaxM,
-            river_sectors: viewReportProfile.hazardSectorNote,
-            ash_column_m: viewReportProfile.ashColumnM,
-            visual_photo_url: "",
-            volcano_coords_label: selectedEval.volcano.coords_label,
-            elevation_m: selectedEval.volcano.elevation_m,
-          },
-          climatology: {
-            wind_speed_label: "Belum tersedia",
-            wind_speed_kmh: null,
-            wind_source: "Profil acuan Magnovac (laporan langsung belum termuat)",
-            official_wind_text: "Laporan resmi PVMBG untuk gunung ini belum termuat.",
-            wind_direction_label: viewWindLabel,
-            temp_c: viewReportProfile.tempC,
-            humidity_pct: viewReportProfile.humidityPct,
-            pressure_mmhg: viewReportProfile.pressureMmhg,
-            weather: "Cerah berawan",
-            visual_observation: viewReportProfile.visualObservation,
-            period_label: viewReportProfile.periodLabel,
-            author: viewReportProfile.author,
-          },
-          quake_breakdown: [
-            {
-              quake_type: "Tektonik Jauh",
-              count: Math.max(1, Math.round(viewReportProfile.quakeCount6h * 0.45)),
-              amp_min_mm: 2,
-              amp_max_mm: 8,
-              duration_range_sec: "20-65 detik",
-            },
-            {
-              quake_type: "Hembusan",
-              count: Math.max(1, Math.round(viewReportProfile.quakeCount6h * 0.35)),
-              amp_min_mm: 1,
-              amp_max_mm: 4,
-              duration_range_sec: "10-25 detik",
-            },
-            {
-              quake_type: "Vulkanik Dalam",
-              count: Math.max(0, Math.round(viewReportProfile.quakeCount6h * 0.2)),
-              amp_min_mm: 1,
-              amp_max_mm: 3,
-              duration_range_sec: "8-18 detik",
-            },
-          ],
-          quake_history_series: Array.from({ length: 14 }, (_, idx) => ({
-            date: `H-${13 - idx}`,
-            tektonik_jauh: 2 + (idx % 3),
-            vulkanik_dangkal: confirmedLevel,
-            hybrid: confirmedLevel > 1 ? 4 + (idx % 4) : 1,
-            low_freq: idx % 2,
-            guguran: viewReportProfile.lavaMaxM > 0 ? 3 + (idx % 3) : 0,
-            hembusan: 2 + (idx % 3),
-          })),
-        },
+        seismograph: viewSeis as CurrentState["seismograph"],
+        anomaly_flag: false,
         ash_impact_status:
-          selectedEval.ashRiskDownwind && confirmedLevel >= 2
-            ? `Waspada potensi hujan abu ringan ke arah ${viewWindLabel}`
-            : `Nihil sebaran abu — aman dari arah ${viewWindLabel}`,
+          viewWindDeg === null
+            ? "Arah sebaran abu belum tersedia dari sumber resmi"
+            : `Arah angin puncak ke ${viewWindLabel} (${Math.round(viewWindDeg)}°)`,
       };
 
   const usingReferenceProfile = !isMerapiFocus && !liveReport;
@@ -1054,14 +1002,14 @@ export function ObservatoryPages({
   const viewReportTimeText = noticeTime
     ? noticeTime.timeText
     : usingReferenceProfile
-    ? "Laporan langsung belum termuat — menampilkan profil acuan"
+    ? "Laporan resmi PVMBG untuk gunung ini belum termuat"
     : `Laporan s.d. pukul ${parseApiDate(viewReportObservedAt).toLocaleTimeString("id-ID", {
         hour: "2-digit",
         minute: "2-digit",
         hour12: false,
         timeZone: viewReportIana,
       })} ${viewReportTz}`;
-  const clim = viewSeismoState.seismograph.climatology;
+  const clim = viewSeis?.climatology;
 
   const viewHazardZones = getHazardZonesForVolcano(
     selectedEval.volcano,
@@ -1916,8 +1864,9 @@ export function ObservatoryPages({
                   windKmh={clim?.wind_speed_kmh ?? null}
                   windLabel={viewWindLabel}
                   windDeg={viewWindDeg}
-                  quakeCount6h={viewSeismoState.seismograph.quake_count_6h}
-                  vonaCode={viewSeismoState.seismograph.vona?.color_code ?? "GREEN"}
+                  quakeCount6h={viewSeis?.quake_count_6h ?? null}
+                  vonaCode={viewSeis?.vona?.color_code ?? null}
+                  levelOfficial={isLevelOfficial(selectedEval.volcano)}
                   krbKm={getKrbDangerKm(
                     confirmedLevel,
                     isMerapiFocus ? activeZone?.radius_km : selectedEval.volcano.krbRadiusKm,
@@ -1967,10 +1916,10 @@ export function ObservatoryPages({
                             !isItemMerapi && data.active_mode === "LIVE" ? liveVolcanoReports[item.volcano.id] : undefined;
                           const itemWindDeg = isItemMerapi
                             ? data.parameter_set.wind_direction_deg
-                            : itemLive?.wind_direction_deg ?? item.volcano.defaultWindDeg;
+                            : itemLive?.wind_direction_deg ?? null;
                           const itemWindLbl = isItemMerapi
                             ? data.parameter_set.wind_direction_label
-                            : itemLive?.wind_direction_label || item.volcano.defaultWindLabel;
+                            : itemLive?.wind_direction_label || "Belum tersedia";
                           const itemWindKmh = isItemMerapi
                             ? data.current_state.seismograph.climatology?.wind_speed_kmh ?? null
                             : itemLive?.seismograph?.climatology?.wind_speed_kmh ?? null;
@@ -2011,14 +1960,15 @@ export function ObservatoryPages({
                                 windDeg={itemWindDeg}
                                 quakeCount6h={
                                   isItemMerapi
-                                    ? data.current_state.seismograph.quake_count_6h
-                                    : item.volcano.reportProfile.quakeCount6h
+                                    ? merapiSeis?.quake_count_6h ?? null
+                                    : officialSeis(itemLive?.seismograph, isSim)?.quake_count_6h ?? null
                                 }
                                 vonaCode={
                                   isItemMerapi
-                                    ? data.current_state.seismograph.vona?.color_code ?? "GREEN"
-                                    : item.volcano.reportProfile.vonaCode
+                                    ? merapiSeis?.vona?.color_code ?? null
+                                    : officialSeis(itemLive?.seismograph, isSim)?.vona?.color_code ?? null
                                 }
+                                levelOfficial={isLevelOfficial(item.volcano)}
                                 krbKm={itemKrbKm}
                                 spinPaused={spinPaused}
                                 onFocus={() => setSelectedVolcanoId(item.volcano.id)}
@@ -2199,11 +2149,11 @@ export function ObservatoryPages({
 
                 <div className="detail-stage-hud">
                   <div className="detail-stage-wind">
-                    <WindCompassDial deg={viewWindDeg} />
+                    {viewWindDeg !== null && <WindCompassDial deg={viewWindDeg} />}
                     <div>
                       <span className="detail-hud-kicker">Arah Hembusan Abu</span>
                       <strong className="detail-hud-val">
-                        {viewWindLabel} ({Math.round(viewWindDeg)}°)
+                        {viewWindDeg === null ? "Belum tersedia" : `${viewWindLabel} (${Math.round(viewWindDeg)}°)`}
                         {typeof clim?.wind_speed_kmh === "number" ? ` • ${Math.round(clim.wind_speed_kmh)} km/j` : ""}
                       </strong>
                     </div>
@@ -2306,7 +2256,7 @@ export function ObservatoryPages({
                   <div className="quick-fact">
                     <span className="quick-fact-label">Amplitudo gempa</span>
                     <span className="quick-fact-val">
-                      {viewSeismoState.seismograph.amplitude_mm} mm ({viewSeismoState.seismograph.quake_count_6h}x / 6 jam)
+                      {viewSeis ? `${viewSeis.amplitude_mm} mm (${viewSeis.quake_count_6h}x / 6 jam)` : "Belum tersedia"}
                     </span>
                   </div>
                   <div className="quick-fact">
@@ -2644,6 +2594,9 @@ export function ObservatoryPages({
               >
                 <SeismographPanel
                   state={viewSeismoState}
+                  helicorder={helicorders.find(
+                    (h) => h.volcano_code === MAGMA_CODE_BY_ID[selectedEval.volcano.id]
+                  )}
                   globalPaused={spinPaused}
                 />
                 <div className="magma-right-stack">
@@ -2660,10 +2613,10 @@ export function ObservatoryPages({
                       </div>
                       <span
                         className={`vona-badge vona-badge--${(
-                          viewSeismoState.seismograph.vona?.color_code || "GREEN"
+                          viewSeis?.vona?.color_code || "none"
                         ).toLowerCase()}`}
                       >
-                        VONA {viewSeismoState.seismograph.vona?.color_code || "GREEN"}
+                        VONA {viewSeis?.vona?.color_code || "belum tersedia"}
                       </span>
                     </div>
 
@@ -2685,9 +2638,9 @@ export function ObservatoryPages({
                     <div className="erupsi-bars">
                       <div className="kegempaan-bar-row">
                         <div className="kegempaan-bar-label">
-                          <span>Jarak luncur guguran lava ({viewSeismoState.seismograph.eruption?.lava_avalanche_count ?? 0}x)</span>
+                          <span>Jarak luncur guguran lava {viewSeis?.eruption ? ` (${viewSeis.eruption.lava_avalanche_count}x)` : ""}</span>
                           <span className="kegempaan-bar-num">
-                            <strong>{viewSeismoState.seismograph.eruption?.lava_max_distance_m ?? 0} m</strong> / 5.000 m
+                            <strong>{viewSeis?.eruption ? `${viewSeis.eruption.lava_max_distance_m} m` : "Belum tersedia"}</strong> / 5.000 m
                           </span>
                         </div>
                         <div className="kegempaan-bar-track">
@@ -2698,7 +2651,7 @@ export function ObservatoryPages({
                                 100,
                                 Math.max(
                                   4,
-                                  Math.round(((viewSeismoState.seismograph.eruption?.lava_max_distance_m ?? 0) / 5000) * 100)
+                                  Math.round(((viewSeis?.eruption?.lava_max_distance_m ?? 0) / 5000) * 100)
                                 )
                               )}%`,
                               background: activeMeta.accentHex,
@@ -2711,7 +2664,7 @@ export function ObservatoryPages({
                         <div className="kegempaan-bar-label">
                           <span>Tinggi kolom asap / abu</span>
                           <span className="kegempaan-bar-num">
-                            <strong>{viewSeismoState.seismograph.eruption?.ash_column_m ?? 0} m</strong> di atas puncak
+                            <strong>{viewSeis?.eruption ? `${viewSeis.eruption.ash_column_m} m` : "Belum tersedia"}</strong> di atas puncak
                           </span>
                         </div>
                         <div className="kegempaan-bar-track">
@@ -2722,7 +2675,7 @@ export function ObservatoryPages({
                                 100,
                                 Math.max(
                                   4,
-                                  Math.round(((viewSeismoState.seismograph.eruption?.ash_column_m ?? 0) / 3000) * 100)
+                                  Math.round(((viewSeis?.eruption?.ash_column_m ?? 0) / 3000) * 100)
                                 )
                               )}%`,
                               background: "#1B569E",
@@ -2733,7 +2686,7 @@ export function ObservatoryPages({
                     </div>
 
                     <p className="panel-subtitle" style={{ marginTop: "8px" }}>
-                      <strong>VONA:</strong> {viewSeismoState.seismograph.vona?.summary}
+                      <strong>VONA:</strong> {viewSeis?.vona?.summary || "Belum ada VONA yang termuat untuk gunung ini."}
                     </p>
                   </section>
 
@@ -2741,10 +2694,12 @@ export function ObservatoryPages({
                   <section className="panel stagger-2" aria-label="Klimatologi dan laju angin gunung api">
                     <h3 className="panel-heading">Klimatologi & Laju Angin</h3>
                     <div className="klimatologi-wind-banner">
-                      <WindCompassDial deg={viewWindDeg} />
+                      {viewWindDeg !== null && <WindCompassDial deg={viewWindDeg} />}
                       <div>
                         <strong>
-                          Angin bertiup ke arah {viewWindLabel} ({Math.round(viewWindDeg)}°)
+                          {viewWindDeg === null
+                            ? "Arah angin belum tersedia dari sumber resmi"
+                            : `Angin bertiup ke arah ${viewWindLabel} (${Math.round(viewWindDeg)}°)`}
                           {typeof clim?.wind_speed_kmh === "number" ? ` • ±${Math.round(clim.wind_speed_kmh)} km/jam` : ""}
                         </strong>
                         <div className="panel-subtitle">
@@ -2758,7 +2713,7 @@ export function ObservatoryPages({
                       <tbody>
                         <tr>
                           <th scope="row">Periode pengamatan</th>
-                          <td>{viewSeismoState.seismograph.climatology?.period_label || "Periode 6 jam terbaru"}</td>
+                          <td>{clim?.period_label || "Belum tersedia"}</td>
                         </tr>
                         <tr>
                           <th scope="row">Kalimat angin di laporan PVMBG</th>
@@ -2939,6 +2894,8 @@ export function ObservatoryPages({
                   userLabel={userCoords.label}
                   userCoords={userCoords}
                   focusedEval={selectedEval}
+                  windDeg={viewWindDeg}
+                  windLabel={viewWindLabel}
                   earthquakePins={earthquakes}
                   groundMovementPins={groundMovements}
                   myLocGeohazard={myLocGeohazard}
@@ -3426,6 +3383,7 @@ export function ObservatoryPages({
                     volcanoes={displayedVolcanoes.length > 0 ? displayedVolcanoes : [geoInfo.closestFallback]}
                     selectedId={selectedEval.volcano.id}
                     merapiLevel={data.current_state.confirmed_level}
+                    focusedLevel={confirmedLevel}
                     windDeg={viewWindDeg}
                     onSelectVolcano={setSelectedVolcanoId}
                     heightPx={320}
@@ -4550,7 +4508,7 @@ export function ObservatoryPages({
               </div>
               <div className="fact-tile">
                 <span className="fact-label">Amplitudo</span>
-                <span className="fact-value">{viewSeismoState.seismograph.amplitude_mm} mm</span>
+                <span className="fact-value">{viewSeis ? `${viewSeis.amplitude_mm} mm` : "—"}</span>
               </div>
               <div className="fact-tile">
                 <span className="fact-label">Arah Angin</span>
