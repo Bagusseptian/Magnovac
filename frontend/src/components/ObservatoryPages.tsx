@@ -309,7 +309,7 @@ function VolcanoUnifiedCard({
             e.stopPropagation();
             onOpenDetail();
           }}
-          aria-label={`Buka halaman detail, seismograf, dan peta KRB ${item.volcano.name}`}
+          aria-label={`Buka halaman detail, seismogram, dan peta KRB ${item.volcano.name}`}
         >
           <svg
             width="24"
@@ -825,7 +825,6 @@ export function ObservatoryPages({
     caption: string;
   } | null>(null);
   const [photoBroken, setPhotoBroken] = useState(false);
-  const [newDeviceStatus, setNewDeviceStatus] = useState<"ONLINE" | "OFFLINE">("ONLINE");
   const [addingDevice, setAddingDevice] = useState(false);
   const [newPostName, setNewPostName] = useState("");
   const [newPostDist, setNewPostDist] = useState("8.5");
@@ -853,6 +852,7 @@ export function ObservatoryPages({
     >
   >({});
 
+  const [brokenHeliIds, setBrokenHeliIds] = useState<Set<number>>(() => new Set());
   const liveVolcanoReportsRef = useRef(liveVolcanoReports);
   liveVolcanoReportsRef.current = liveVolcanoReports;
 
@@ -1282,12 +1282,11 @@ export function ObservatoryPages({
       return;
     }
     setAddingDevice(true);
-    const ok = await onAddDevice(idTrim, locTrim, newDeviceStatus);
+    const ok = await onAddDevice(idTrim, locTrim, "OFFLINE");
     setAddingDevice(false);
     if (ok) {
       setNewDeviceId("");
       setNewDeviceLocation("");
-      setNewDeviceStatus("ONLINE");
     }
   };
 
@@ -2098,7 +2097,7 @@ export function ObservatoryPages({
                 [
                   { id: "ringkasan", label: "Ringkasan" },
                   { id: "laporan", label: "Laporan" },
-                  { id: "seismograf", label: "Seismograf" },
+                  { id: "seismograf", label: "Seismogram" },
                   { id: "peta", label: "Peta KRB" },
                 ] as Array<{ id: DetailTab; label: string }>
               ).map((tab) => (
@@ -2594,7 +2593,7 @@ export function ObservatoryPages({
               >
                 <SeismographPanel
                   state={viewSeismoState}
-                  helicorder={helicorders.find(
+                  helicorders={helicorders.filter(
                     (h) => h.volcano_code === MAGMA_CODE_BY_ID[selectedEval.volcano.id]
                   )}
                   globalPaused={spinPaused}
@@ -2844,10 +2843,10 @@ export function ObservatoryPages({
                   </section>
 
                   {helicorders.length > 0 && (
-                    <section className="panel stagger-2" aria-label="Rekaman Helicorder Seismograf PVMBG">
+                    <section className="panel stagger-2" aria-label="Rekaman seismogram helicorder PVMBG">
                       <div className="panel-title-row">
                         <h3 className="panel-heading" style={{ marginBottom: 0 }}>
-                          Helicorder Seismograf Stasiun ({helicorders.length})
+                          Seismogram Helicorder Stasiun ({helicorders.length})
                         </h3>
                         <span className="magma-attrib-note">Sumber: MAGMA Indonesia, PVMBG</span>
                       </div>
@@ -2865,7 +2864,17 @@ export function ObservatoryPages({
                               })
                             }
                           >
-                            <img src={hl.image_url} alt={`Helicorder ${hl.volcano_name} ${hl.station}`} className="cctv-thumb-img" loading="lazy" />
+                            {brokenHeliIds.has(hl.id) ? (
+                              <span className="cctv-thumb-img heli-unavailable">Gambar belum disediakan MAGMA</span>
+                            ) : (
+                              <img
+                                src={hl.image_url}
+                                alt={`Helicorder ${hl.volcano_name} ${hl.station}`}
+                                className="cctv-thumb-img"
+                                loading="lazy"
+                                onError={() => setBrokenHeliIds((prev) => new Set(prev).add(hl.id))}
+                              />
+                            )}
                             <div className="cctv-card-meta">
                               <strong>{hl.volcano_name}</strong>
                               <span>{hl.station} ({hl.channel})</span>
@@ -3863,15 +3872,6 @@ export function ObservatoryPages({
                   onChange={(e) => setNewDeviceLocation(e.target.value)}
                   placeholder="Lokasi dusun (mis. Tegalmulyo, Klaten)"
                 />
-                <select
-                  aria-label="Status awal perangkat"
-                  className="admin-select"
-                  value={newDeviceStatus}
-                  onChange={(e) => setNewDeviceStatus(e.target.value as "ONLINE" | "OFFLINE")}
-                >
-                  <option value="ONLINE">ONLINE</option>
-                  <option value="OFFLINE">OFFLINE</option>
-                </select>
                 <button type="submit" className="admin-btn is-active" disabled={addingDevice}>
                   {addingDevice ? "Menyimpan..." : "+ Tambah perangkat"}
                 </button>

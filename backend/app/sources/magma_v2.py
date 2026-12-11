@@ -734,11 +734,13 @@ class MagmaOpenApiV2Client:
         """Ambil rekaman gambar seismograf helicorder stasiun PVMBG (/api/v2/volcano/helicorder)."""
         all_rows: list[dict[str, Any]] = []
         first_res: Optional[dict[str, Any]] = None
-        for pg in (1, 2):
+        # Ambil semua halaman (±167 stasiun) agar tiap gunung punya rekamannya; jeda antar-request
+        # tetap diatur fetch_cached_json, dan daftar stasiun di-cache 30 menit.
+        for pg in range(1, 31):
             r = await self.fetch_cached_json(
                 f"v2:volcano:helicorder:p{pg}",
                 "/api/v2/volcano/helicorder",
-                ttl_seconds=300,
+                ttl_seconds=1800,
                 params={"page": pg},
                 require_auth=True,
             )
@@ -746,10 +748,14 @@ class MagmaOpenApiV2Client:
                 first_res = r
             if not r.get("ok"):
                 break
-            d_list = (((r.get("data") or {}).get("data") or {}).get("data")) or []
+            page = ((r.get("data") or {}).get("data") or {})
+            d_list = page.get("data") or []
             if not isinstance(d_list, list) or not d_list:
                 break
             all_rows.extend(d_list)
+            total = page.get("total")
+            if isinstance(total, int) and len(all_rows) >= total:
+                break
 
         code_up = volcano_code.strip().upper()
         items: list[HelicorderItemSchema] = []
@@ -778,7 +784,7 @@ class MagmaOpenApiV2Client:
             "ok": bool(items or (first_res and first_res.get("ok"))),
             "fetched_at": (first_res or {}).get("fetched_at") or utc_now().isoformat(),
             "source_attribution": "Sumber: MAGMA Indonesia, PVMBG",
-            "items": [it.model_dump() for it in items[:20]],
+            "items": [it.model_dump() for it in items[:200]],
         }
 
     async def get_volcano_notices(self) -> dict[str, Any]:

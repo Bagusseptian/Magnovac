@@ -1,0 +1,17 @@
+{
+  "name": "Magnovac — Siaga & Mitigasi Gunung Api",
+  "short_name": "Magnovac",
+  "description": "Status gunung api dari MAGMA Indonesia (PVMBG), peringatan sesuai lokasi, dan panduan evakuasi. Bukan kanal peringatan resmi PVMBG.",
+  "lang": "id",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#132b57",
+  "theme_color": "#132b57",
+  "icons": [
+    { "src": "/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "/icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

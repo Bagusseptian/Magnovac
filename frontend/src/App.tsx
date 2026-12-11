@@ -253,9 +253,16 @@ export default function App() {
 
   const loadMagmaV2Feeds = useCallback(async () => {
     try {
-      const [visRes, helRes, notRes, gmRes, ovRes] = await Promise.all([
+      // Helicorder memuat ±17 halaman MAGMA saat cache kosong; jangan tahan feed lain.
+      void fetch(`${API_BASE}/api/v2/helicorders`)
+        .then(async (helRes) => {
+          if (!helRes.ok) return;
+          const j = (await helRes.json()) as { items?: HelicorderItem[] };
+          if (Array.isArray(j.items)) setHelicorders(j.items);
+        })
+        .catch(() => undefined);
+      const [visRes, notRes, gmRes, ovRes] = await Promise.all([
         fetch(`${API_BASE}/api/v2/visuals`),
-        fetch(`${API_BASE}/api/v2/helicorders`),
         fetch(`${API_BASE}/api/v2/volcano/notices`),
         fetch(`${API_BASE}/api/v2/ground-movements`),
         fetch(`${API_BASE}/api/v2/geohazard-overview`),
@@ -263,10 +270,6 @@ export default function App() {
       if (visRes.ok) {
         const j = (await visRes.json()) as { items?: VisualStationItem[] };
         if (Array.isArray(j.items)) setVisuals(j.items);
-      }
-      if (helRes.ok) {
-        const j = (await helRes.json()) as { items?: HelicorderItem[] };
-        if (Array.isArray(j.items)) setHelicorders(j.items);
       }
       if (notRes.ok) {
         const j = (await notRes.json()) as { items?: VolcanoNoticeItem[] };

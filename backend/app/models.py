@@ -242,7 +242,7 @@ class IotTestRequest(BaseModel):
 class CreateDeviceRequest(BaseModel):
     device_id: str = Field(min_length=3, max_length=64)
     location_label: str = Field(min_length=3, max_length=120)
-    status: Literal["ONLINE", "OFFLINE"] = "ONLINE"
+    status: Literal["ONLINE", "OFFLINE"] = "OFFLINE"  # diabaikan server; status dari MQTT
     volcano_id: str = "merapi"
 
 

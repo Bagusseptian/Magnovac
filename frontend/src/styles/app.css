@@ -1915,7 +1915,91 @@ input:focus-visible,
   font-weight: 800;
 }
 
-/* Seismograf & Peta */
+/* Seismogram & Peta */
+.seismogram-paper {
+  border-radius: 12px;
+  overflow: hidden;
+  border: 1.5px solid #e7d9bf;
+  background-color: #fbf8f1;
+  background-image:
+    linear-gradient(rgba(180, 83, 9, 0.08) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(180, 83, 9, 0.08) 1px, transparent 1px);
+  background-size: 20px 20px;
+  margin-bottom: 10px;
+}
+.seismogram-tape {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 6px 12px;
+  background: #1f2937;
+  color: #fbf8f1;
+  font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
+  font-size: 0.74rem;
+  letter-spacing: 0.04em;
+}
+.seismogram-tape-station {
+  font-weight: 700;
+}
+.seismogram-tape-note {
+  opacity: 0.8;
+}
+.seismogram-figure {
+  margin: 0;
+  padding: 8px;
+}
+.seismogram-figure img {
+  display: block;
+  width: 100%;
+  height: auto;
+  background: #fff;
+  border-radius: 6px;
+}
+.seismogram-figure figcaption,
+.seismogram-empty span {
+  margin-top: 6px;
+  font-size: 0.8rem;
+  color: #57534e;
+}
+.seismogram-empty {
+  min-height: 150px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  padding: 18px;
+  color: #292524;
+}
+.seismogram-empty span {
+  display: block;
+  max-width: 44ch;
+}
+.seismogram-stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  gap: 8px;
+  margin-bottom: 4px;
+}
+.seismogram-stat {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px 12px;
+  border-radius: 10px;
+  background: var(--prim-cloud-100);
+  border: 1px solid var(--color-border-strong);
+}
+.seismogram-stat span {
+  font-size: 0.74rem;
+  font-weight: 700;
+  color: #475569;
+}
+.seismogram-stat strong {
+  font-size: 1rem;
+  color: var(--prim-navy-900);
+}
 .seismograph-canvas-wrap {
   border-radius: 14px;
   overflow: hidden;
@@ -1953,31 +2037,15 @@ input:focus-visible,
   padding: 10px 10px 8px;
   margin-bottom: 10px;
 }
-.seismo-illustration-note {
-  margin: 0 0 6px;
-  padding: 3px 10px;
-  display: inline-block;
-  border-radius: 999px;
-  background: #fff3c4;
-  color: #5c4300;
-  font-size: 0.78rem;
-  font-weight: 800;
-}
-.seismo-helicorder {
-  margin: 0;
-}
-.seismo-helicorder img {
-  display: block;
-  width: 100%;
-  height: auto;
-  border-radius: 8px;
-  background: #fff;
-}
-.seismo-helicorder figcaption,
-.seismo-empty {
-  margin: 6px 0 0;
-  color: #dbe5f5;
-  font-size: 0.82rem;
+.heli-unavailable {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 12px;
+  text-align: center;
+  font-size: 0.8rem;
+  color: #475569;
+  background: #f1f5f9;
 }
 .seismo-legend {
   display: flex;

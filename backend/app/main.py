@@ -752,10 +752,11 @@ async def create_device(
         device_id=clean_id,
         volcano_id=req.volcano_id,
         location_label=req.location_label.strip(),
-        status=req.status,
+        # Status hanya berubah dari pesan MQTT perangkat itu sendiri, bukan diisi admin.
+        status="OFFLINE",
         last_mode=active_mode.value,
         last_level=1,
-        last_seen_at=now if req.status == "ONLINE" else None,
+        last_seen_at=None,
     )
     db.add(new_dev)
     db.add(

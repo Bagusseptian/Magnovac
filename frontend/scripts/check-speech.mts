@@ -1,0 +1,14 @@
+import assert from "node:assert";
+import { toSpokenIndonesian as t, splitSentences } from "../src/utils/speechText.ts";
+const cases: [string,string][] = [
+  ["Gunung Merapi berstatus Siaga Level III.", "Gunung Merapi berstatus Siaga Level tiga."],
+  ["Jarak ±7.5 km, tinggi 2968 mdpl", "Jarak sekitar 7 koma 5 kilometer, tinggi 2968 meter di atas permukaan laut"],
+  ["Guguran 1.800 m, asap 150–250 m", "Guguran 1.800 meter, asap 150 sampai 250 meter"],
+  ["Ikuti PVMBG & BPBD", "Ikuti P V M B G dan B P B D"],
+  ["Angin 12 km/jam • 30x gempa", "Angin 12 kilometer per jam, 30 kali gempa"],
+  ["Laporan pukul 06:00 WIB", "Laporan pukul 06:00 waktu Indonesia barat"],
+];
+for (const [i,o] of cases) assert.strictEqual(t(i), o, i);
+assert.deepStrictEqual(splitSentences("Satu. Dua! Tiga"), ["Satu.","Dua!","Tiga"]);
+assert.deepStrictEqual(splitSentences("Guguran 1.800 meter. Pukul 06:00 WIB."), ["Guguran 1.800 meter.","Pukul 06:00 WIB."]);
+console.log("speechText OK");

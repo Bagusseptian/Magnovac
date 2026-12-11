@@ -3,15 +3,15 @@ import type { CurrentState, HelicorderItem } from "../types";
 
 interface Props {
   state: CurrentState;
-  /** Rekaman helicorder MAGMA untuk gunung ini (gambar seismogram asli stasiun PVMBG). */
-  helicorder?: HelicorderItem;
+  /** Stasiun helicorder MAGMA untuk gunung ini (gambar seismogram asli PVMBG), dicoba berurutan. */
+  helicorders?: HelicorderItem[];
   globalPaused?: boolean;
   compact?: boolean;
 }
 
 export function SeismographPanel({
   state,
-  helicorder,
+  helicorders = [],
   globalPaused = false,
   compact = false,
 }: Props) {
@@ -21,6 +21,10 @@ export function SeismographPanel({
   const phaseRef = useRef(0);
 
   const isSimulation = state.mode === "SIMULATION";
+  // MAGMA kadang menolak gambar stasiun ("image source unavailable"): coba stasiun berikutnya.
+  const [heliIdx, setHeliIdx] = useState(0);
+  const [heliLoaded, setHeliLoaded] = useState(false);
+  const helicorder = helicorders[heliIdx];
   // Tanpa data resmi tidak ada angka yang ditampilkan: lebih baik "belum tersedia" daripada angka karangan.
   const seis =
     state.seismograph && (isSimulation || !state.seismograph.is_illustrative) ? state.seismograph : undefined;
@@ -63,42 +67,26 @@ export function SeismographPanel({
 
       ctx.clearRect(0, 0, w, h);
 
-      // Latar belakang kertas perekam seismograf
-      ctx.fillStyle = "#0F1E38";
+      // Kertas seismogram: krem dengan kisi halus (gaya helicorder)
+      ctx.fillStyle = "#FBF8F1";
       ctx.fillRect(0, 0, w, h);
-
-      // Garis kisi horizontal & vertikal
-      ctx.strokeStyle = "rgba(255, 255, 255, 0.1)";
       ctx.lineWidth = 1 * dpr;
-      for (let gx = 0; gx < w; gx += 40 * dpr) {
+      for (let gx = 0; gx < w; gx += 20 * dpr) {
+        ctx.strokeStyle = gx % (100 * dpr) === 0 ? "rgba(180, 83, 9, 0.22)" : "rgba(180, 83, 9, 0.08)";
         ctx.beginPath();
         ctx.moveTo(gx, 0);
         ctx.lineTo(gx, h);
         ctx.stroke();
       }
-      for (let gy = 24 * dpr; gy < h; gy += 28 * dpr) {
+      for (let gy = 0; gy < h; gy += 20 * dpr) {
+        ctx.strokeStyle = "rgba(180, 83, 9, 0.08)";
         ctx.beginPath();
         ctx.moveTo(0, gy);
         ctx.lineTo(w, gy);
         ctx.stroke();
       }
 
-      // Garis tengah nol (dashed)
-      ctx.strokeStyle = "rgba(255, 255, 255, 0.25)";
-      ctx.setLineDash([4 * dpr, 4 * dpr]);
-      ctx.beginPath();
-      ctx.moveTo(0, midY);
-      ctx.lineTo(w, midY);
-      ctx.stroke();
-      ctx.setLineDash([]);
-
-      // Zona ambang waspada (band kuning transparan di tepi atas/bawah saat amplitudo tinggi)
-      const thresholdOffset = h * 0.34;
-      ctx.fillStyle = "rgba(224, 176, 0, 0.08)";
-      ctx.fillRect(0, 0, w, midY - thresholdOffset);
-      ctx.fillRect(0, midY + thresholdOffset, w, h - (midY + thresholdOffset));
-
-      // Gelombang seismograf yang digerakkan langsung oleh amplitudo & frekuensi aktif
+      // Jejak tinta latihan, skalanya mengikuti amplitudo skenario
       const maxAmpNorm = Math.min(0.42, 0.07 + (seis.amplitude_mm / 55) * 0.35);
       const freqFactor = 0.09;
       const t = phaseRef.current;
@@ -132,17 +120,17 @@ export function SeismographPanel({
         }
       }
 
-      ctx.strokeStyle = state.confirmed_level >= 3 ? "#F96D4B" : state.confirmed_level === 2 ? "#F7B917" : "#3FD47A";
-      ctx.lineWidth = 2.2 * dpr;
+      ctx.strokeStyle = "#1F2937";
+      ctx.lineWidth = 1.4 * dpr;
       ctx.stroke();
 
       // Penanda puncak / anomali berbentuk lingkaran (tidak hanya mengandalkan warna)
       ctx.beginPath();
       ctx.arc(peakX, peakY, 4.5 * dpr, 0, Math.PI * 2);
-      ctx.fillStyle = state.anomaly_flag ? "#FF4D4F" : "#FFFFFF";
+      ctx.fillStyle = state.anomaly_flag ? "#DC2626" : "#B45309";
       ctx.fill();
       ctx.lineWidth = 1.5 * dpr;
-      ctx.strokeStyle = "#0F1E38";
+      ctx.strokeStyle = "#FBF8F1";
       ctx.stroke();
 
       if (!isPaused) {
@@ -159,14 +147,16 @@ export function SeismographPanel({
   }, [compact, isPaused, seis, showIllustration, state.anomaly_flag, state.confirmed_level]);
 
   return (
-    <section className="panel" aria-label="Pembacaan seismograf stasiun pemantauan">
+    <section className="panel" aria-label="Seismogram stasiun pemantauan">
       <div className="panel-title-row">
         <div>
           <h3 className="panel-heading" style={{ marginBottom: "2px" }}>
-            Pembacaan seismograf — {state.volcano_name}
+            Seismogram — {state.volcano_name}
           </h3>
           <p className="panel-subtitle">
-            {`${state.volcano_name} • Mode ${state.mode === "SIMULATION" ? "Simulasi" : "Live PVMBG"} (${state.volcano_id === "merapi" ? state.report_id : "PVMBG-VAR"}).`}
+            {isSimulation
+              ? "Mode Simulasi • skenario latihan, bukan data PVMBG"
+              : `Sumber: MAGMA Indonesia, PVMBG • ${state.volcano_id === "merapi" ? state.report_id : "laporan VAR terbaru"}`}
           </p>
         </div>
         {!compact && showIllustration && (
@@ -176,51 +166,80 @@ export function SeismographPanel({
             aria-pressed={localPaused}
             onClick={() => setLocalPaused((p) => !p)}
           >
-            {localPaused ? "Jalankan grafik" : "Jeda grafik"}
+            {localPaused ? "Jalankan" : "Jeda"}
           </button>
         )}
       </div>
 
-      <div className="seismo-canvas-wrap">
+      <div className="seismogram-paper">
+        <div className="seismogram-tape">
+          <span className="seismogram-tape-station">
+            {showIllustration
+              ? "LATIHAN • ILUSTRASI"
+              : helicorder
+                ? `STASIUN ${helicorder.station} • ${helicorder.channel}`
+                : "STASIUN • -"}
+          </span>
+          <span className="seismogram-tape-note">
+            {showIllustration ? "Bukan rekaman seismometer" : helicorder ? "Helicorder MAGMA" : "Rekaman belum tersedia"}
+          </span>
+        </div>
         {showIllustration ? (
-          <>
-            <p className="seismo-illustration-note" role="note">
-              Ilustrasi latihan — bukan rekaman seismometer
-            </p>
-            <canvas
-              ref={canvasRef}
-              className="seismo-canvas"
-              style={{ width: "100%", height: compact ? "120px" : "185px" }}
-              role="img"
-              aria-label={`Ilustrasi gelombang untuk latihan, bukan rekaman seismometer. Amplitudo skenario ${seis.amplitude_mm} milimeter.`}
-            />
-          </>
+          <canvas
+            ref={canvasRef}
+            className="seismo-canvas"
+            style={{ width: "100%", height: compact ? "120px" : "185px" }}
+            role="img"
+            aria-label={`Ilustrasi gelombang untuk latihan, bukan rekaman seismometer. Amplitudo skenario ${seis.amplitude_mm} milimeter.`}
+          />
         ) : helicorder ? (
-          <figure className="seismo-helicorder">
+          <figure className="seismogram-figure">
             <img
+              key={helicorder.id}
+              onLoad={() => setHeliLoaded(true)}
+              onError={() => {
+                setHeliLoaded(false);
+                setHeliIdx((i) => i + 1);
+              }}
               src={helicorder.image_url}
-              alt={`Rekaman helicorder ${helicorder.volcano_name}, stasiun ${helicorder.station} kanal ${helicorder.channel}`}
+              alt={`Seismogram helicorder ${helicorder.volcano_name}, stasiun ${helicorder.station} kanal ${helicorder.channel}`}
               loading="lazy"
             />
             <figcaption>
-              Rekaman seismogram asli stasiun {helicorder.station} ({helicorder.channel}) •{" "}
+              {heliLoaded ? "Rekaman asli" : "Memuat gambar dari"} stasiun {helicorder.station} ({helicorder.channel}) •{" "}
               {helicorder.source_attribution || "Sumber: MAGMA Indonesia, PVMBG"}
             </figcaption>
           </figure>
         ) : (
-          <p className="seismo-empty" role="status">
-            Rekaman seismogram stasiun untuk {state.volcano_name} belum tersedia dari MAGMA saat ini.
-          </p>
-        )}
-        {seis && (
-          <div className="seismo-legend">
-            <span className="seismo-pill" style={{ borderColor: levelColor, color: levelColor }}>
-              Amplitudo maks: {seis.amplitude_mm} mm
+          <div className="seismogram-empty" role="status">
+            <strong>Gambar seismogram belum tersedia</strong>
+            <span>
+              {helicorders.length > 0
+                ? `Server MAGMA belum menyediakan gambar dari ${helicorders.length} stasiun ${state.volcano_name}.`
+                : `MAGMA tidak memuat stasiun helicorder untuk ${state.volcano_name}.`}
             </span>
-            <span className="seismo-pill">Kejadian (6 jam): {seis.quake_count_6h}x</span>
           </div>
         )}
       </div>
+
+      {seis ? (
+        <div className="seismogram-stats">
+          <div className="seismogram-stat">
+            <span>Amplitudo maks</span>
+            <strong style={{ color: levelColor }}>{seis.amplitude_mm} mm</strong>
+          </div>
+          <div className="seismogram-stat">
+            <span>Gempa (6 jam)</span>
+            <strong>{seis.quake_count_6h}x</strong>
+          </div>
+          <div className="seismogram-stat">
+            <span>Getaran dominan</span>
+            <strong>{seis.dominant_event}</strong>
+          </div>
+        </div>
+      ) : (
+        <p className="panel-footnote">Angka kegempaan untuk {state.volcano_name} belum termuat dari laporan PVMBG.</p>
+      )}
 
       {!compact && seis && (
         <>
@@ -370,18 +389,17 @@ export function SeismographPanel({
 
           <table className="data-table" style={{ marginTop: "10px" }}>
             <tbody>
-              <tr>
-                <th scope="row">Jenis getaran dominan</th>
-                <td>{seis.dominant_event}</td>
-              </tr>
-              <tr>
-                <th scope="row">Status lonjakan tunggal</th>
-                <td>
-                  {state.anomaly_flag
-                    ? "Terdeteksi lonjakan sesaat (ditandai titik merah, tidak memicu alarm)"
-                    : "Stabil mengikuti tren siklus tervalidasi"}
-                </td>
-              </tr>
+              {state.volcano_id === "merapi" && (
+                // Penahan lonjakan tunggal hanya berjalan untuk gunung pantauan utama.
+                <tr>
+                  <th scope="row">Status lonjakan tunggal</th>
+                  <td>
+                    {state.anomaly_flag
+                      ? "Terdeteksi lonjakan sesaat (ditandai titik merah, tidak memicu alarm)"
+                      : "Stabil mengikuti tren siklus tervalidasi"}
+                  </td>
+                </tr>
+              )}
             </tbody>
           </table>
           <p className="panel-footnote">

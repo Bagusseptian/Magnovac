@@ -127,13 +127,20 @@ python firmware/virtual_device.py --device-id esp32-dusun-01 --auto-ack
   cd frontend
   npx playwright test
   ```
+- **Pelafalan suara bahasa Indonesia:** `cd frontend && npm run test:speech`
+
+---
+
+## Memasang di Handphone (PWA)
+Setelah aplikasi di-deploy dengan HTTPS, buka alamatnya di Chrome (Android) lalu pilih **Tambahkan ke layar utama**; di iPhone pakai Safari → **Bagikan → Tambahkan ke Layar Utama**. Aplikasi terbuka layar penuh dengan ikon Magnovac. Aplikasi HP tetap memanggil backend Magnovac, bukan MAGMA langsung, jadi kredensial MAGMA tidak pernah masuk ke perangkat.
 
 ---
 
 ## Batasan yang Diketahui
+- Gambar seismogram helicorder diambil dari MAGMA per stasiun. Bila server MAGMA belum menyediakan gambar (respons "image source unavailable"), panel menulis "belum tersedia", bukan menggambar gelombang. Merapi tidak memiliki stasiun helicorder di MAGMA (dipantau BPPTKG).
 - MAGMA Indonesia (`magma.esdm.go.id`) tidak mengekspos REST JSON publik pada `/api/v1/home/vona` (mengembalikan `404`); adapter `MagmaSource` mem-parsing halaman HTML `/v1/gunung-api/laporan` dan dapat terpengaruh bila struktur HTML portal berubah.
 - Angka radius zona bahaya khusus, nama pos pengungsian, rute dusun, dan nomor darurat adalah **contoh data** yang wajib diganti sesuai dokumen BPBD setempat sebelum dipakai di lapangan.
-- Web Speech API (`id-ID`) dan Vibration API bergantung pada dukungan suara bahasa Indonesia pada sistem operasi dan peramban pengguna.
+- Web Speech API memilih suara Indonesia terbaik yang terpasang (suara *Natural*/online di Edge, lalu Google Bahasa Indonesia); kualitas tetap bergantung pada suara bahasa Indonesia di sistem operasi dan peramban pengguna. Vibration API juga bergantung pada peramban.
 
 ---
 

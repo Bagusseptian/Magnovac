@@ -212,11 +212,11 @@ test.describe("Magnovac Mode Warga, Dasbor Admin, & Animasi Vulkanik", () => {
     await expect(page.locator(".magma-report-card")).toContainText("2084 mdpl");
     await page.screenshot({ path: `${SCREENSHOT_DIR}/desktop-wide-tangkuban-laporan.png` });
 
-    await page.getByRole("tab", { name: "Seismograf" }).click();
+    await page.getByRole("tab", { name: "Seismogram" }).click();
     await page.waitForTimeout(420);
-    await expect(page.locator("body")).toContainText("Pembacaan seismograf — Gunung Tangkuban Parahu");
+    await expect(page.locator("body")).toContainText("Seismogram — Gunung Tangkuban Parahu");
     await expect(page.locator("body")).toContainText("Erupsi, Guguran Lava & VONA — Gunung Tangkuban Parahu");
-    await page.screenshot({ path: `${SCREENSHOT_DIR}/desktop-wide-tangkuban-seismograf.png` });
+    await page.screenshot({ path: `${SCREENSHOT_DIR}/desktop-wide-tangkuban-seismogram.png` });
 
     await page.getByRole("tab", { name: "Peta KRB" }).click();
     await page.waitForTimeout(420);
@@ -288,8 +288,8 @@ test.describe("Magnovac Mode Warga, Dasbor Admin, & Animasi Vulkanik", () => {
     await page.getByRole("button", { name: "Tutup foto visual" }).click();
     await page.screenshot({ path: `${SCREENSHOT_DIR}/desktop-laporan-magma.png` });
 
-    await page.getByRole("tab", { name: "Seismograf" }).click();
-    await expect(page.locator("body")).toContainText("Pembacaan seismograf");
+    await page.getByRole("tab", { name: "Seismogram" }).click();
+    await expect(page.locator("body")).toContainText("Seismogram —");
     await expect(page.locator("body")).toContainText("Grafik Kegempaan");
     await expect(page.locator(".stacked-svg-wrap")).toBeVisible();
     await expect(page.locator("body")).toContainText("Tektonik Jauh");
@@ -380,7 +380,7 @@ test.describe("Magnovac Mode Warga, Dasbor Admin, & Animasi Vulkanik", () => {
     await expect(page.locator(".magma-report-card")).toContainText("3371 mdpl");
     await page.screenshot({ path: `${SCREENSHOT_DIR}/desktop-laporan-sumbing.png` });
 
-    await page.getByRole("tab", { name: "Seismograf" }).click();
+    await page.getByRole("tab", { name: "Seismogram" }).click();
     await page.waitForTimeout(420);
     await expect(page.locator("body")).toContainText("Erupsi, Guguran Lava & VONA — Gunung Sumbing");
 
@@ -481,9 +481,9 @@ test.describe("Magnovac Mode Warga, Dasbor Admin, & Animasi Vulkanik", () => {
     await page.waitForTimeout(350);
     await assertNoMobileClipping("Detail-Laporan");
 
-    await page.getByRole("tab", { name: "Seismograf" }).click();
+    await page.getByRole("tab", { name: "Seismogram" }).click();
     await page.waitForTimeout(350);
-    await assertNoMobileClipping("Detail-Seismograf");
+    await assertNoMobileClipping("Detail-Seismogram");
 
     await page.getByRole("tab", { name: "Peta KRB" }).click();
     await page.waitForTimeout(350);
