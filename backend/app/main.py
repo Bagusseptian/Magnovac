@@ -324,6 +324,31 @@ def require_national_admin(request: Request) -> dict[str, Any]:
     return user
 
 
+def require_national_operator(request: Request) -> dict[str, Any]:
+    """Tindakan yang berlaku untuk seluruh aplikasi (mode Live/Simulasi, skenario) hanya oleh Admin Pusat."""
+    user = require_admin(request)
+    if str(user.get("scope") or "NASIONAL").upper() != "NASIONAL":
+        raise HTTPException(
+            status_code=403,
+            detail="Mode data dan skenario simulasi berlaku untuk seluruh aplikasi; hanya Admin Pusat Nasional yang dapat mengubahnya.",
+        )
+    return user
+
+
+def _volcano_code_for(volcano_id: str) -> str:
+    """Kode MAGMA (mis. MER) dari volcano_id aplikasi (mis. 'merapi', 'tangkuban-parahu')."""
+    from app.sources.magma import MAGMA_VOLCANO_CODES
+
+    norm = _normalize_volcano_name((volcano_id or "").replace("-", " "))
+    return (MAGMA_VOLCANO_CODES.get(norm) or (volcano_id or "")[:3]).strip().upper()
+
+
+def _require_volcano_scope(admin: dict[str, Any], volcano_id: str) -> None:
+    code = _volcano_code_for(volcano_id)
+    if not _scope_allows(admin, code):
+        raise HTTPException(status_code=403, detail=f"Akun petugas wilayah Anda tidak berwenang untuk gunung {code}.")
+
+
 async def run_live_poll_cycle() -> DashboardPayload:
     fetch_res = (
         await magma_v2_client.fetch_volcano_observation(settings.default_volcano_id)
@@ -670,7 +695,7 @@ async def admin_logout() -> dict[str, bool]:
 @app.post("/api/mode", response_model=DashboardPayload)
 async def switch_mode(
     req: ModeRequest,
-    _admin: dict[str, Any] = Depends(require_admin),
+    _admin: dict[str, Any] = Depends(require_national_operator),
     db: Session = Depends(get_db),
 ) -> DashboardPayload:
     set_active_mode(db, req.mode)
@@ -680,7 +705,7 @@ async def switch_mode(
 
 
 @app.post("/api/live/poll", response_model=DashboardPayload)
-async def manual_live_poll(_admin: dict[str, Any] = Depends(require_admin)) -> DashboardPayload:
+async def manual_live_poll(_admin: dict[str, Any] = Depends(require_national_operator)) -> DashboardPayload:
     return await run_live_poll_cycle()
 
 
@@ -692,7 +717,7 @@ async def list_replay_scenarios() -> list[dict[str, str]]:
 @app.post("/api/replay/control", response_model=DashboardPayload)
 async def control_replay(
     req: ReplayControlRequest,
-    _admin: dict[str, Any] = Depends(require_admin),
+    _admin: dict[str, Any] = Depends(require_national_operator),
 ) -> DashboardPayload:
     global _last_replay_tick
     if req.speed is not None:
@@ -738,9 +763,10 @@ async def control_replay(
 @app.post("/api/devices")
 async def create_device(
     req: CreateDeviceRequest,
-    _admin: dict[str, Any] = Depends(require_admin),
+    admin: dict[str, Any] = Depends(require_admin),
     db: Session = Depends(get_db),
 ) -> DashboardPayload:
+    _require_volcano_scope(admin, req.volcano_id)
     clean_id = req.device_id.strip()
     existing = db.query(DeviceRow).filter(DeviceRow.device_id == clean_id).first()
     if existing:
@@ -782,12 +808,13 @@ async def create_device(
 @app.delete("/api/devices/{device_id}")
 async def delete_device(
     device_id: str,
-    _admin: dict[str, Any] = Depends(require_admin),
+    admin: dict[str, Any] = Depends(require_admin),
     db: Session = Depends(get_db),
 ) -> DashboardPayload:
     row = db.query(DeviceRow).filter(DeviceRow.device_id == device_id).first()
     if not row:
         raise HTTPException(status_code=404, detail=f"Perangkat '{device_id}' tidak ditemukan.")
+    _require_volcano_scope(admin, row.volcano_id)
     now = utc_now()
     active_mode = get_active_mode(db)
     db.delete(row)
@@ -995,37 +1022,13 @@ async def get_volcano_live_report(volcano_id: str) -> dict[str, Any]:
     }
 
 
-@app.get("/api/geolocate")
-async def geolocate_via_ip() -> dict[str, Any]:
-    """Fallback perkiraan lokasi jaringan saat perangkat PC/Windows tidak memiliki sensor GPS fisik."""
-    import httpx
-
-    try:
-        async with httpx.AsyncClient(timeout=3.5) as client:
-            r = await client.get("http://ip-api.com/json/?fields=status,city,regionName,lat,lon")
-            if r.status_code == 200:
-                data_ip = r.json()
-                if data_ip.get("status") == "success" and isinstance(data_ip.get("lat"), (int, float)):
-                    city = data_ip.get("city") or "Wilayah Anda"
-                    region = data_ip.get("regionName") or ""
-                    label = f"{city}, {region}".strip(" ,")
-                    return {
-                        "ok": True,
-                        "lat": round(float(data_ip["lat"]), 4),
-                        "lon": round(float(data_ip["lon"]), 4),
-                        "label": f"{label} (Perkiraan Lokasi Jaringan)",
-                    }
-    except Exception:
-        pass
-    return {"ok": False}
-
-
 @app.post("/api/iot/test")
 async def trigger_iot_test(
     req: IotTestRequest,
-    _admin: dict[str, Any] = Depends(require_admin),
+    admin: dict[str, Any] = Depends(require_admin),
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
+    _require_volcano_scope(admin, req.volcano_id)
     if req.mode == DataMode.LIVE and not req.confirmed_live:
         raise HTTPException(
             status_code=400,
@@ -1486,6 +1489,8 @@ async def acknowledge_alert(
     lat_r = round(req.lat, 3) if req.lat is not None else None
     lon_r = round(req.lon, 3) if req.lon is not None else None
 
+    # Jawaban hanya dicocokkan lewat token perangkat. Nama + area tidak dipakai, karena warga
+    # satu desa sering memakai nama bawaan yang sama dan jawabannya akan saling menimpa.
     existing = None
     if clean_tok != "anon":
         existing = (
@@ -1493,20 +1498,9 @@ async def acknowledge_alert(
             .filter(AlertAckRow.alert_id == row.id, AlertAckRow.client_token == clean_tok)
             .first()
         )
-    if existing is None:
-        existing = (
-            db.query(AlertAckRow)
-            .filter(
-                AlertAckRow.alert_id == row.id,
-                AlertAckRow.recipient_name == clean_name,
-                AlertAckRow.area_label == clean_area,
-            )
-            .first()
-        )
 
     is_updated = existing is not None
     if existing is not None:
-        existing.client_token = clean_tok
         existing.recipient_name = clean_name
         existing.area_label = clean_area
         existing.condition_status = req.condition_status
@@ -1862,9 +1856,10 @@ async def list_mitigation_tasks(
 @app.post("/api/mitigation/tasks")
 async def create_mitigation_task(
     req: CreateMitigationTaskRequest,
-    _admin: dict[str, Any] = Depends(require_admin),
+    admin: dict[str, Any] = Depends(require_admin),
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
+    _require_volcano_scope(admin, req.volcano_id)
     now = utc_now()
     row = MitigationTaskRow(
         id=f"TASK-{uuid.uuid4().hex[:8].upper()}",
@@ -1898,12 +1893,13 @@ async def create_mitigation_task(
 async def update_mitigation_task(
     task_id: str,
     req: UpdateMitigationTaskRequest,
-    _admin: dict[str, Any] = Depends(require_admin),
+    admin: dict[str, Any] = Depends(require_admin),
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
     row = db.query(MitigationTaskRow).filter(MitigationTaskRow.id == task_id).first()
     if not row:
         raise HTTPException(status_code=404, detail=f"Tugas mitigasi '{task_id}' tidak ditemukan.")
+    _require_volcano_scope(admin, row.volcano_id)
     if req.status is not None:
         row.status = req.status
     if req.priority is not None:
@@ -1931,12 +1927,13 @@ async def update_mitigation_task(
 @app.delete("/api/mitigation/tasks/{task_id}")
 async def delete_mitigation_task(
     task_id: str,
-    _admin: dict[str, Any] = Depends(require_admin),
+    admin: dict[str, Any] = Depends(require_admin),
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
     row = db.query(MitigationTaskRow).filter(MitigationTaskRow.id == task_id).first()
     if not row:
         raise HTTPException(status_code=404, detail=f"Tugas mitigasi '{task_id}' tidak ditemukan.")
+    _require_volcano_scope(admin, row.volcano_id)
     db.delete(row)
     db.commit()
     return {"deleted": True, "id": task_id}
