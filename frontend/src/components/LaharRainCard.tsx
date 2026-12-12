@@ -1,5 +1,5 @@
 import { SpeakButton } from "./SpeakButton";
-import { laharRelevant, rainCategory, rainRisk, rainTimeText, type RainOutlook } from "../utils/rainLahar";
+import { laharRelevant, rainCategory, rainRisk, rainTimeText, type LocalTz, type RainOutlook } from "../utils/rainLahar";
 
 interface Props {
   rain: RainOutlook;
@@ -7,6 +7,7 @@ interface Props {
   level: number;
   rivers: string[];
   recommendation: string;
+  tz?: LocalTz;
 }
 
 const BADGE = {
@@ -16,13 +17,20 @@ const BADGE = {
 } as const;
 
 /** Kalimat prakiraan hujan & lahar (dipakai kartu dan ringkasan suara). */
-export function describeRain(rain: RainOutlook, volcanoName: string, level: number, rivers: string[], recommendation: string) {
+export function describeRain(
+  rain: RainOutlook,
+  volcanoName: string,
+  level: number,
+  rivers: string[],
+  recommendation: string,
+  tz: LocalTz = "WIB"
+) {
   const relevant = laharRelevant(level, rivers, recommendation);
   const risk = rainRisk(rain);
   const shown = relevant ? risk : risk === "RENDAH" ? "RENDAH" : "SEDANG";
   const riverText = rivers.length ? rivers.join(", ") : "sungai yang berhulu di puncak";
-  const peak = rain.max_hour_time ? rainTimeText(rain.max_hour_time) : "";
-  const first = rain.first_rain_time ? rainTimeText(rain.first_rain_time) : "";
+  const peak = rain.max_hour_time ? rainTimeText(rain.max_hour_time, undefined, tz) : "";
+  const first = rain.first_rain_time ? rainTimeText(rain.first_rain_time, undefined, tz) : "";
 
   let headline: string;
   let advice: string[];
@@ -47,8 +55,8 @@ export function describeRain(rain: RainOutlook, volcanoName: string, level: numb
 }
 
 /** Peringatan hujan & lahar: prakiraan hujan di puncak (Open-Meteo) + sungai yang disebut PVMBG. */
-export function LaharRainCard({ rain, volcanoName, level, rivers, recommendation }: Props) {
-  const { relevant, shown, headline, advice } = describeRain(rain, volcanoName, level, rivers, recommendation);
+export function LaharRainCard({ rain, volcanoName, level, rivers, recommendation, tz }: Props) {
+  const { relevant, shown, headline, advice } = describeRain(rain, volcanoName, level, rivers, recommendation, tz);
   const spoken = [`Prakiraan hujan dan lahar ${volcanoName}.`, headline, ...advice].join(" ");
 
   return (

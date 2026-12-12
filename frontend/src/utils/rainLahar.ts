@@ -30,10 +30,17 @@ export function laharRelevant(level: number, rivers: string[], recommendation: s
 }
 
 /** "2026-12-13T16:00" → "pukul 16.00 WIB hari ini" / "besok". */
-export function rainTimeText(iso: string, now: Date = new Date()): string {
+const TZ_OFFSET = { WIB: 7, WITA: 8, WIT: 9 } as const;
+export type LocalTz = keyof typeof TZ_OFFSET;
+
+/** iso = jam WIB dari Open-Meteo (timezone Asia/Jakarta); ditampilkan dalam zona waktu gunung. */
+export function rainTimeText(iso: string, now: Date = new Date(), tz: LocalTz = "WIB"): string {
   const m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/.exec(iso);
   if (!m) return "";
-  const todayWib = new Date(now.getTime() + 7 * 3600 * 1000).toISOString().slice(0, 10);
-  const day = `${m[1]}-${m[2]}-${m[3]}` === todayWib ? "hari ini" : "besok";
-  return `pukul ${m[4]}.${m[5]} WIB ${day}`;
+  const offset = TZ_OFFSET[tz];
+  const utcMs = Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4], +m[5]) - 7 * 3600 * 1000;
+  const local = new Date(utcMs + offset * 3600 * 1000).toISOString();
+  const today = new Date(now.getTime() + offset * 3600 * 1000).toISOString().slice(0, 10);
+  const day = local.slice(0, 10) === today ? "hari ini" : "besok";
+  return `pukul ${local.slice(11, 13)}.${local.slice(14, 16)} ${tz} ${day}`;
 }

@@ -38,4 +38,6 @@ assert.ok(!laharRelevant(1, [], "Tidak mendekati kawah"));
 const now = new Date("2026-12-13T05:00:00Z"); // 12.00 WIB
 assert.strictEqual(rainTimeText("2026-12-13T16:00", now), "pukul 16.00 WIB hari ini");
 assert.strictEqual(rainTimeText("2026-12-14T02:00", now), "pukul 02.00 WIB besok");
+assert.strictEqual(rainTimeText("2026-12-13T16:00", now, "WITA"), "pukul 17.00 WITA hari ini");
+assert.strictEqual(rainTimeText("2026-12-13T23:30", now, "WIT"), "pukul 01.30 WIT besok");
 console.log("rainLahar OK");

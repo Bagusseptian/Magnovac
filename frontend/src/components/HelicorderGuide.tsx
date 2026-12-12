@@ -20,7 +20,7 @@ function Sample({ kind }: { kind: "tenang" | "ramai" | "kuat" }) {
   );
 }
 
-export function HelicorderGuide() {
+export function HelicorderGuide({ trendHeadline }: { trendHeadline?: string }) {
   return (
     <div className="heli-guide" role="note" aria-label="Cara membaca gambar seismogram">
       <p className="heli-guide-title">Cara membaca gambar getaran ini</p>
@@ -45,6 +45,15 @@ export function HelicorderGuide() {
           </span>
         </li>
       </ul>
+      <p className="heli-guide-note">
+        <strong>Bagian putih kosong</strong> = jam yang belum terekam atau belum dikirim, <strong>bukan</strong> tanda
+        gunung tenang.
+      </p>
+      {trendHeadline && (
+        <p className="heli-guide-trend">
+          <strong>Kesimpulan dari laporan harian PVMBG:</strong> {trendHeadline}
+        </p>
+      )}
       <p className="heli-guide-note">
         Tiap baris = 30 menit, dibaca dari atas ke bawah; jam di kiri dalam UTC (WIB = UTC+7). Gambar ini tidak bisa
         dipakai sendirian untuk menilai bahaya: status dan rekomendasi PVMBG di halaman Ringkasan yang menentukan.

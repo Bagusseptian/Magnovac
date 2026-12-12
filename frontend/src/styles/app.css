@@ -1842,6 +1842,21 @@ input:focus-visible,
 .btn--active:hover:not(:disabled) {
   background: #1d3d78;
 }
+/* Tombol aksi utama (mulai simulasi, simpan hasil/skor): sama dengan tombol aktif, sedikit lebih besar */
+.btn--primary {
+  min-height: 48px;
+  font-size: 1rem;
+  background: var(--prim-navy-900);
+  border-color: var(--prim-navy-900);
+  color: var(--prim-white);
+}
+.btn--primary:hover:not(:disabled) {
+  background: #1d3d78;
+}
+.panel-footnote { margin: 8px 0 0; font-size: 0.82rem; line-height: 1.45; color: var(--prim-slate-600); }
+.switch-label { display: flex; align-items: center; gap: 10px; min-height: 44px; font-size: 0.95rem; cursor: pointer; }
+.switch-label input { width: 22px; height: 22px; flex: none; accent-color: var(--prim-navy-900); }
+.status-chip { display: inline-block; padding: 2px 10px; border-radius: 999px; background: var(--prim-cloud-100); color: var(--ink-strong); font-size: 0.78rem; font-weight: 700; }
 .btn:disabled {
   opacity: 0.55;
   cursor: not-allowed;
@@ -4888,6 +4903,21 @@ input:focus-visible,
   display: block;
   background: #0F1744;
 }
+/* Helicorder: tampilkan rekaman utuh (bukan dipotong); teks alt tidak tampil selama gambar dimuat */
+.helicorder-grid img.cctv-thumb-img {
+  height: auto;
+  aspect-ratio: 5 / 3;
+  object-fit: contain;
+  background: #fff;
+  color: transparent;
+}
+.helicorder-grid .heli-unavailable {
+  height: auto;
+  aspect-ratio: 5 / 3;
+  background: #f1f5f9;
+  color: #334155;
+  font-size: 0.9rem;
+}
 
 .cctv-card-meta {
   padding: 7px 10px;
@@ -6180,6 +6210,7 @@ input:focus-visible,
 .heli-guide-list li { display: flex; gap: 10px; align-items: center; line-height: 1.45; }
 .heli-guide-list svg { flex: 0 0 auto; }
 .heli-guide-note { margin: 8px 0 0; font-size: 0.82rem; color: var(--prim-slate-600); line-height: 1.45; }
+.heli-guide-trend { margin: 10px 0 0; padding: 8px 10px; border-left: 4px solid var(--prim-navy-900); background: #fff; font-size: 0.95rem; line-height: 1.5; }
 @media (max-width: 480px) {
   .heli-guide-list li { flex-direction: column; align-items: flex-start; }
 }

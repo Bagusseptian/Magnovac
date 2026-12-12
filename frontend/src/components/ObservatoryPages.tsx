@@ -31,7 +31,7 @@ import { DangerZoneCard, describeDanger } from "./DangerZoneCard";
 import { LaharRainCard, describeRain } from "./LaharRainCard";
 import { SpeakButton } from "./SpeakButton";
 import { HelicorderGuide } from "./HelicorderGuide";
-import type { RainOutlook } from "../utils/rainLahar";
+import type { LocalTz, RainOutlook } from "../utils/rainLahar";
 import { EmergencyAlertOverlay, alertSourceText, ewsActionText, type EwsNearestPost } from "./EmergencyAlertOverlay";
 import { KrbEvacuationMap } from "./KrbEvacuationMap";
 import { OsmImpactRadarMap } from "./OsmImpactRadarMap";
@@ -1109,11 +1109,19 @@ export function ObservatoryPages({
     ? describeDanger(trustedZones, selectedEval.distanceKm, selectedEval.bearingDeg, viewVolcanoName, recKind === "SCENARIO")
     : null;
   const rainText = viewRain
-    ? describeRain(viewRain, viewVolcanoName, confirmedLevel, zoneRivers, recKind !== "GUIDANCE" ? officialRecommendationText : "")
+    ? describeRain(
+        viewRain,
+        viewVolcanoName,
+        confirmedLevel,
+        zoneRivers,
+        recKind !== "GUIDANCE" ? officialRecommendationText : "",
+        viewReportTz as LocalTz
+      )
     : null;
   // Satu ringkasan suara untuk warga (terutama lansia): status, posisi terhadap zona, hujan/lahar, tindakan.
   const citizenSummary = [
-    `${viewVolcanoName}${isSim ? ", skenario latihan" : ""}: status ${activeMeta.name}, Level ${activeMeta.roman}.`,
+    isSim ? "Ini latihan, bukan kejadian nyata." : "",
+    `${viewVolcanoName}: status ${activeMeta.name}, Level ${activeMeta.roman}.`,
     dangerText ? `${dangerText.headline} ${dangerText.action}` : activeMeta.guidance,
     rainText && rainText.risk !== "RENDAH" ? `${rainText.headline} ${rainText.advice[0] || ""}` : "",
     "Ikuti selalu arahan BPBD dan petugas.",
@@ -2433,6 +2441,7 @@ export function ObservatoryPages({
                     level={confirmedLevel}
                     rivers={zoneRivers}
                     recommendation={recKind !== "GUIDANCE" ? officialRecommendationText : ""}
+                    tz={viewReportTz as LocalTz}
                   />
                 )}
 
@@ -2984,7 +2993,7 @@ export function ObservatoryPages({
                         </h3>
                         <span className="magma-attrib-note">Sumber: MAGMA Indonesia, PVMBG</span>
                       </div>
-                      <HelicorderGuide />
+                      <HelicorderGuide trendHeadline={viewSeismoState.seismograph?.quake_trend?.headline} />
                       <div className="helicorder-grid">
                         {viewHelicorders.slice(0, 6).map((hl) => (
                           <button

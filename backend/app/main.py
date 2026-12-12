@@ -1226,6 +1226,8 @@ async def proxy_official_image(url: str = Query(..., min_length=10, max_length=5
     )
 
 
+# shortcut: koordinat bebas dalam kotak Indonesia (cache per 0,01°); sebelum dibuka publik, terima id gunung
+# dan cari koordinatnya di server agar kuota Open-Meteo tidak bisa dihabiskan dengan koordinat acak.
 @app.get("/api/weather/summit")
 async def get_weather_summit(
     lat: float = Query(..., ge=-11.5, le=6.5),
