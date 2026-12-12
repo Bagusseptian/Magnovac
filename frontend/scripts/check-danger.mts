@@ -41,3 +41,30 @@ assert.strictEqual(rainTimeText("2026-12-14T02:00", now), "pukul 02.00 WIB besok
 assert.strictEqual(rainTimeText("2026-12-13T16:00", now, "WITA"), "pukul 17.00 WITA hari ini");
 assert.strictEqual(rainTimeText("2026-12-13T23:30", now, "WIT"), "pukul 01.30 WIT besok");
 console.log("rainLahar OK");
+
+// Kabar getaran: rincian VAR asli Merapi + jenis tak dikenal + rincian kosong
+import { describeQuakes, plainQuake } from "../src/utils/quakePlain.ts";
+const q = describeQuakes(
+  [
+    { quake_type: "guguran", count: 130, amp_min_mm: 3, amp_max_mm: 30, duration_range_sec: "" },
+    { quake_type: "hybrid/fase banyak", count: 40, amp_min_mm: 2, amp_max_mm: 10, duration_range_sec: "" },
+    { quake_type: "tektonik jauh", count: 2, amp_min_mm: 5, amp_max_mm: 42, duration_range_sec: "" },
+    { quake_type: "awan panas guguran", count: 1, amp_min_mm: 20, amp_max_mm: 40, duration_range_sec: "" },
+    { quake_type: "gempa aneh", count: 3, amp_min_mm: 1, amp_max_mm: 1, duration_range_sec: "" },
+  ],
+  "Laporan 24 jam, 12 Des 2026 00:00–24:00 WIB (No. 202612122400)",
+  { count: 12, maxDistanceM: 1800 }
+);
+assert.ok(q.hasData);
+assert.strictEqual(q.fromVolcano, 174);
+assert.strictEqual(q.notFromVolcano, 2);
+assert.match(q.headline, /^Menurut laporan PVMBG 24 jam, 12 Des 2026 00:00–24:00 WIB, tercatat 174 gempa dari gunung dan 2 gempa dari patahan bumi/);
+assert.match(q.headline, /Paling sering: guguran \(130 kali\)/);
+assert.match(q.dangerNote, /awan panas guguran 1 kali/);
+assert.match(q.lavaNote, /1\.800 meter/);
+assert.strictEqual(plainQuake({ quake_type: "awan panas guguran", count: 1, amp_min_mm: 0, amp_max_mm: 0, duration_range_sec: "" }).tone, "BAHAYA");
+assert.strictEqual(q.items.find((i) => i.name === "Gempa aneh")?.meaning, "");
+const empty = describeQuakes([], "", undefined);
+assert.ok(!empty.hasData);
+assert.match(empty.headline, /bukan berarti gunung tenang/);
+console.log("quakePlain OK");

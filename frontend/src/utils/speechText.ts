@@ -18,6 +18,8 @@ const WORDS: Array<[RegExp, string]> = [
   [/(\d)\s?x\b/g, "$1 kali"],
   [/(\d)\s?×/g, "$1 kali"],
   [/\/hari\b/g, " per hari"],
+  // "hybrid/fase banyak", "Batu/kerikil": garis miring di antara kata dibaca "atau".
+  [/([A-Za-z])\/([A-Za-z])/g, "$1 atau $2"],
   // Jam bertitik ("pukul 16.00") jangan dibaca sebagai angka desimal.
   [/\bpukul (\d{1,2})\.(\d{2})\b/g, "pukul $1:$2"],
   [/\bWIB\b/g, "waktu Indonesia barat"],

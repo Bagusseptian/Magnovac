@@ -328,6 +328,12 @@ test.describe("Magnovac Mode Warga, Dasbor Admin, & Animasi Vulkanik", () => {
     await expect(page.locator("body")).toContainText("Seismogram —");
     await expect(page.locator("body")).toContainText("Grafik Kegempaan");
     await expect(page.locator(".stacked-svg-wrap")).toBeVisible();
+    // Kabar Getaran: kegempaan dalam bahasa sehari-hari, ditandai latihan di mode Simulasi
+    const plainQuake = page.locator(".quake-plain");
+    await expect(plainQuake).toBeVisible();
+    await expect(plainQuake).toContainText("(latihan)");
+    await expect(plainQuake).toContainText("Skenario latihan, bukan data PVMBG");
+    await expect(plainQuake.getByRole("button", { name: "Bacakan kabar getaran" })).toBeVisible();
     const trendBox = page.locator(".quake-trend-box");
     await expect(trendBox).toHaveAttribute("data-status", "MENINGKAT");
     await expect(trendBox).toContainText("Tren Kegempaan (data latihan)");

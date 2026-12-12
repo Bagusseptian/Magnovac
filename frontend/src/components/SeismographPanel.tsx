@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import type { CurrentState, HelicorderItem } from "../types";
+import { QuakePlainCard } from "./QuakePlainCard";
 import { QuakeTrendCard } from "./QuakeTrendCard";
 
 const OFFICIAL_LEVEL_TEXT = ["", "Level I (Normal)", "Level II (Waspada)", "Level III (Siaga)", "Level IV (Awas)"];
@@ -32,15 +33,6 @@ export function SeismographPanel({
   const seis =
     state.seismograph && (isSimulation || !state.seismograph.is_illustrative) ? state.seismograph : undefined;
   const showIllustration = isSimulation && !!seis;
-
-  const levelColor =
-    state.confirmed_level === 4
-      ? "#C62828"
-      : state.confirmed_level === 3
-        ? "#E8720C"
-        : state.confirmed_level === 2
-          ? "#B88600"
-          : "#167B48";
 
   const isPaused = globalPaused || localPaused;
 
@@ -159,7 +151,7 @@ export function SeismographPanel({
           <p className="panel-subtitle">
             {isSimulation
               ? "Mode Simulasi • skenario latihan, bukan data PVMBG"
-              : `Sumber: MAGMA Indonesia, PVMBG • ${state.volcano_id === "merapi" ? state.report_id : "laporan VAR terbaru"}`}
+              : `Sumber: MAGMA Indonesia, PVMBG • ${seis?.climatology?.period_label || "laporan VAR terbaru"}`}
           </p>
         </div>
         {!compact && showIllustration && (
@@ -174,6 +166,23 @@ export function SeismographPanel({
         )}
       </div>
 
+      {!compact && seis && (
+        <QuakePlainCard
+          seis={seis}
+          volcanoName={state.volcano_name}
+          isSimulation={isSimulation}
+          officialLevelText={OFFICIAL_LEVEL_TEXT[state.confirmed_level] || `Level ${state.confirmed_level}`}
+        />
+      )}
+
+      {!showIllustration && !helicorder ? (
+        <p className="seismogram-empty-line" role="status">
+          Gambar rekaman getaran{" "}
+          {helicorders.length > 0
+            ? `dari ${helicorders.length} stasiun ${state.volcano_name} belum disediakan server MAGMA.`
+            : `untuk ${state.volcano_name} tidak tersedia di MAGMA.`}
+        </p>
+      ) : (
       <div className="seismogram-paper">
         <div className="seismogram-tape">
           <span className="seismogram-tape-station">
@@ -221,33 +230,23 @@ export function SeismographPanel({
               )}
             </figcaption>
           </figure>
-        ) : (
-          <div className="seismogram-empty" role="status">
-            <strong>Gambar seismogram belum tersedia</strong>
-            <span>
-              {helicorders.length > 0
-                ? `Server MAGMA belum menyediakan gambar dari ${helicorders.length} stasiun ${state.volcano_name}.`
-                : `MAGMA tidak memuat stasiun helicorder untuk ${state.volcano_name}.`}
-            </span>
-          </div>
-        )}
+        ) : null}
       </div>
+      )}
 
       {seis ? (
-        <div className="seismogram-stats">
-          <div className="seismogram-stat">
-            <span>Amplitudo maks</span>
-            <strong style={{ color: levelColor }}>{seis.amplitude_mm} mm</strong>
+        compact ? (
+          <div className="seismogram-stats">
+            <div className="seismogram-stat">
+              <span>Gempa per laporan</span>
+              <strong>{seis.quake_count_6h}x</strong>
+            </div>
+            <div className="seismogram-stat">
+              <span>Paling sering</span>
+              <strong>{seis.quake_count_6h > 0 ? seis.dominant_event : "—"}</strong>
+            </div>
           </div>
-          <div className="seismogram-stat">
-            <span>Gempa (6 jam)</span>
-            <strong>{seis.quake_count_6h}x</strong>
-          </div>
-          <div className="seismogram-stat">
-            <span>Getaran dominan</span>
-            <strong>{seis.dominant_event}</strong>
-          </div>
-        </div>
+        ) : null
       ) : (
         <p className="panel-footnote">Angka kegempaan untuk {state.volcano_name} belum termuat dari laporan PVMBG.</p>
       )}
@@ -384,7 +383,7 @@ export function SeismographPanel({
                 )}
 
                 {seis.quake_breakdown && seis.quake_breakdown.length > 0 && (
-                  <div className="kegempaan-6h-strip" aria-label="Rincian 6 jam terakhir">
+                  <div className="kegempaan-6h-strip" aria-label="Rincian per jenis gempa dalam satu periode laporan">
                     {seis.quake_breakdown.map((q) => (
                       <div key={q.quake_type} className="kegempaan-6h-chip">
                         <span className="kegempaan-6h-name">{q.quake_type}</span>
@@ -406,6 +405,22 @@ export function SeismographPanel({
             />
           )}
 
+          <details className="seismo-tech">
+            <summary>Rincian teknis (untuk petugas)</summary>
+            <div className="seismogram-stats">
+              <div className="seismogram-stat">
+                <span>Amplitudo maks (semua jenis)</span>
+                <strong>{seis.amplitude_mm} mm</strong>
+              </div>
+              <div className="seismogram-stat">
+                <span>Total gempa satu periode laporan</span>
+                <strong>{seis.quake_count_6h}x</strong>
+              </div>
+              <div className="seismogram-stat">
+                <span>Jenis terbanyak</span>
+                <strong>{seis.quake_count_6h > 0 ? seis.dominant_event : "—"}</strong>
+              </div>
+            </div>
           <table className="data-table" style={{ marginTop: "10px" }}>
             <tbody>
               {state.volcano_id === "merapi" && (
@@ -421,6 +436,7 @@ export function SeismographPanel({
               )}
             </tbody>
           </table>
+          </details>
           <p className="panel-footnote">
             {isSimulation
               ? "Mode latihan: semua angka & grafik di panel ini adalah skenario latihan, bukan data PVMBG."

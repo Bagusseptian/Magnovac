@@ -6214,3 +6214,32 @@ input:focus-visible,
 @media (max-width: 480px) {
   .heli-guide-list li { flex-direction: column; align-items: flex-start; }
 }
+
+/* Kabar Getaran: kegempaan VAR dalam bahasa sehari-hari untuk warga */
+.quake-plain { margin: 4px 0 14px; padding: 16px; border: 1.5px solid var(--prim-mist-300); border-radius: 14px; background: var(--prim-cloud-50); color: var(--ink-strong); }
+.quake-plain-head h3 { margin: 0; font-size: 1.15rem; }
+.quake-plain-sub { display: block; margin-top: 2px; font-size: 0.82rem; color: var(--prim-slate-600); }
+.quake-plain-headline { margin: 10px 0; font-size: 1.05rem; line-height: 1.55; font-weight: 600; }
+.quake-meter { margin: 8px 0 12px; }
+.quake-meter-title { display: block; font-size: 0.85rem; color: var(--prim-slate-600); margin-bottom: 4px; }
+.quake-meter-row { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; }
+.quake-meter-seg { padding: 8px 4px; text-align: center; border-radius: 8px; background: var(--prim-cloud-100); color: var(--prim-slate-600); font-size: 0.9rem; font-weight: 700; }
+.quake-meter-seg[data-on="true"][data-key="MENURUN"] { background: var(--prim-level-1); color: #fff; }
+.quake-meter-seg[data-on="true"][data-key="STABIL"] { background: var(--prim-navy-900); color: #fff; }
+.quake-meter-seg[data-on="true"][data-key="MENINGKAT"] { background: #b45309; color: #fff; }
+.quake-plain-danger { margin: 8px 0; padding: 10px 12px; border-left: 5px solid var(--prim-level-4); background: #fdecec; font-weight: 700; line-height: 1.5; }
+.quake-plain-lava { margin: 8px 0; padding: 10px 12px; border-left: 5px solid var(--prim-level-3); background: #fff4e8; line-height: 1.5; }
+.quake-plain-list { list-style: none; margin: 10px 0; padding: 0; display: grid; gap: 10px; }
+.quake-plain-row { display: flex; justify-content: space-between; gap: 8px; font-size: 1rem; }
+.quake-plain-count { font-weight: 800; white-space: nowrap; }
+.quake-plain-bar { height: 8px; margin: 4px 0; border-radius: 4px; background: var(--prim-cloud-100); overflow: hidden; }
+.quake-plain-bar i { display: block; height: 100%; background: var(--prim-observatory-500); }
+.quake-plain-list li[data-tone="BUKAN_GUNUNG"] .quake-plain-bar i { background: var(--prim-mist-300); }
+.quake-plain-list li[data-tone="BAHAYA"] .quake-plain-bar i { background: var(--prim-level-4); }
+.quake-plain-list li[data-tone="AIR"] .quake-plain-bar i { background: var(--prim-level-3); }
+.quake-plain-meaning { display: block; font-size: 0.92rem; color: var(--prim-slate-600); line-height: 1.45; }
+.quake-plain-visual { margin: 10px 0; line-height: 1.5; }
+.quake-plain-foot { margin: 10px 0; font-size: 0.88rem; color: var(--prim-slate-600); line-height: 1.45; }
+.seismogram-empty-line { margin: 0 0 12px; padding: 10px 12px; border-radius: 10px; background: var(--prim-cloud-100); color: var(--prim-slate-600); font-size: 0.92rem; }
+.seismo-tech { margin-top: 12px; border-top: 1px solid var(--prim-mist-200); padding-top: 8px; }
+.seismo-tech summary { cursor: pointer; min-height: 44px; display: flex; align-items: center; font-weight: 700; color: var(--prim-observatory-700); }
