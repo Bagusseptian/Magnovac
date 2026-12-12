@@ -3331,7 +3331,10 @@ export function ObservatoryPages({
                     </strong>
                     <div className="admin-meta-note">
                       {data.current_state.seismograph.quake_trend.headline} Tinjau kesiapan pos evakuasi, sirene, dan
-                      daftar warga rentan. Olahan dari laporan PVMBG, bukan perubahan status resmi.
+                      daftar warga rentan.{" "}
+                      {data.active_mode === "SIMULATION"
+                        ? "Skenario latihan, bukan data atau status PVMBG."
+                        : "Olahan dari laporan PVMBG, bukan perubahan status resmi."}
                     </div>
                   </div>
                 </div>

@@ -1128,10 +1128,18 @@ class MagmaOpenApiV2Client:
             rows = [x for x in fallback_arr if isinstance(x, dict)]
 
         grouped: dict[str, list[dict[str, Any]]] = {}
+        seen_notices: set[str] = set()
         for item in rows:
             lap = item.get("laporan_terakhir") or item
             if not isinstance(lap, dict):
                 continue
+            # Halaman diambil pada waktu berbeda (cache); laporan baru menggeser isi halaman, jadi satu
+            # laporan bisa muncul di dua halaman. Tanpa ini periodenya terjumlah dua kali.
+            notice = str(lap.get("noticenumber") or "")
+            if notice:
+                if notice in seen_notices:
+                    continue
+                seen_notices.add(notice)
             tgl = str(lap.get("tanggal") or "").strip()[:10]
             if tgl:
                 grouped.setdefault(tgl, []).append(lap)

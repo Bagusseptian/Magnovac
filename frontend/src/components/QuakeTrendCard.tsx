@@ -34,10 +34,14 @@ export function QuakeTrendCard({ trend, isSimulation, officialLevelText }: Props
     trend.recent_dates.length > 0
       ? `${shortDate(trend.recent_dates[0])}–${shortDate(trend.recent_dates[trend.recent_dates.length - 1])}`
       : "";
+  // Mode latihan: level dan angka adalah skenario, jadi tidak boleh disebut status resmi atau data PVMBG.
+  const statusNote = isSimulation
+    ? `Level skenario latihan: ${officialLevelText}. Angka ini skenario latihan, bukan data atau status PVMBG.`
+    : `Status resmi tetap ${officialLevelText}.`;
   const spoken = [
     `Tren kegempaan: ${meta.label}.`,
     trend.headline,
-    `Status resmi tetap ${officialLevelText}.`,
+    statusNote,
     "Yang bisa Anda lakukan:",
     ...trend.actions,
   ].join(" ");
@@ -114,7 +118,16 @@ export function QuakeTrendCard({ trend, isSimulation, officialLevelText }: Props
       </div>
 
       <p className="panel-footnote">
-        Status resmi tetap <strong>{officialLevelText}</strong>. {trend.disclaimer}
+        {isSimulation ? (
+          <>
+            Level skenario latihan: <strong>{officialLevelText}</strong>. Angka di kartu ini skenario latihan, bukan
+            data atau status PVMBG.
+          </>
+        ) : (
+          <>
+            Status resmi tetap <strong>{officialLevelText}</strong>. {trend.disclaimer}
+          </>
+        )}
       </p>
     </section>
   );

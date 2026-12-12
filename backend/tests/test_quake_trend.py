@@ -85,7 +85,10 @@ def _lap(notice: str, guguran: int) -> dict:
 def test_var_history_follows_laravel_pages_and_skips_incomplete_days(monkeypatch):
     # Halaman 1: hari ini belum lengkap (2 periode) + 1 hari penuh; halaman 2: 1 hari penuh + 1 hari terpotong
     page1 = [_lap("202612120600", 9), _lap("202612120000", 9)] + [_lap(f"20261211{h}", 10) for h in ("1800", "1200", "0600", "0000")]
-    page2 = [_lap(f"20261210{h}", 20) for h in ("1800", "1200", "0600", "0000")] + [_lap("202612091800", 7)]
+    # Halaman 2 bergeser: laporan 11 Des 00.00 muncul lagi (tidak boleh terjumlah dua kali)
+    page2 = [_lap("202612110000", 10)] + [_lap(f"20261210{h}", 20) for h in ("1800", "1200", "0600", "0000")] + [
+        _lap("202612091800", 7)
+    ]
     pages = {1: page1, 2: page2}
     asked: list[int] = []
 

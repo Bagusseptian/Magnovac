@@ -16,6 +16,9 @@ async function closeEws(page: Page) {
   }
 }
 
+// Tautan "Langsung ke isi utama" (top:-120px) ikut terpotret saat elemen lebih tinggi dari layar; di aplikasi tetap tersembunyi.
+const SHOT_STYLE = ".skip-link { display: none !important; }";
+
 async function adminGo(page: Page, label: string) {
   await page.locator(".wp-nav-item", { hasText: label }).first().click();
   await expect(page.locator(".wp-page-title")).toContainText(label);
@@ -284,7 +287,7 @@ test.describe("Magnovac Mode Warga, Dasbor Admin, & Animasi Vulkanik", () => {
     // Tren kegempaan (data latihan) naik bersama level: muncul di "Perlu Tindakan Sekarang" petugas
     await adminGo(page, "Ringkasan");
     await expect(page.locator(".quake-trend-admin-item")).toContainText("meningkat (data latihan)");
-    await expect(page.locator(".quake-trend-admin-item")).toContainText("bukan perubahan status resmi");
+    await expect(page.locator(".quake-trend-admin-item")).toContainText("Skenario latihan, bukan data atau status PVMBG");
     await page.getByRole("button", { name: "Lihat Tampilan Warga" }).click();
     await closeEws(page);
     await page.locator(".slide-cta-btn").click();
@@ -310,9 +313,12 @@ test.describe("Magnovac Mode Warga, Dasbor Admin, & Animasi Vulkanik", () => {
     const trendBox = page.locator(".quake-trend-box");
     await expect(trendBox).toHaveAttribute("data-status", "MENINGKAT");
     await expect(trendBox).toContainText("Tren Kegempaan (data latihan)");
-    await expect(trendBox).toContainText("Status resmi tetap Level III (Siaga)");
+    await expect(trendBox).toContainText("Level skenario latihan: Level III (Siaga)");
+    await expect(trendBox).not.toContainText("Status resmi");
+    await expect(trendBox).not.toContainText("laporan harian PVMBG");
     await expect(trendBox).toContainText("Yang bisa Anda lakukan");
-    await trendBox.screenshot({ path: `${SCREENSHOT_DIR}/desktop-tren-kegempaan.png` });
+    await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+    await trendBox.screenshot({ path: `${SCREENSHOT_DIR}/desktop-tren-kegempaan.png`, style: SHOT_STYLE });
     await expect(page.locator("body")).toContainText("Tektonik Jauh");
     await expect(page.locator("body")).toContainText("VONA ORANGE");
     await expect(page.locator("body")).toContainText("Klimatologi & Laju Angin");
@@ -511,7 +517,8 @@ test.describe("Magnovac Mode Warga, Dasbor Admin, & Animasi Vulkanik", () => {
     await page.waitForTimeout(350);
     await assertNoMobileClipping("Detail-Seismogram");
     if ((await page.locator(".quake-trend-box").count()) > 0) {
-      await page.locator(".quake-trend-box").screenshot({ path: `${SCREENSHOT_DIR}/mobile-360-tren-kegempaan.png` });
+      await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+      await page.locator(".quake-trend-box").screenshot({ path: `${SCREENSHOT_DIR}/mobile-360-tren-kegempaan.png`, style: SHOT_STYLE });
     }
 
     await page.getByRole("tab", { name: "Peta KRB" }).click();
