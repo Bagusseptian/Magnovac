@@ -297,6 +297,8 @@ class CreateAlertRequest(BaseModel):
     target_lon: Optional[float] = Field(default=None, ge=-180.0, le=180.0)
     target_radius_km: float = Field(default=15.0, ge=1.0, le=100.0)
     mode: DataMode = DataMode.LIVE
+    # Ikut membunyikan sirene dusun (MQTT gunung/{id}/notif) dengan pola sesuai level & mode alert.
+    sound_sirens: bool = False
 
 
 class AlertAckRequest(BaseModel):
@@ -345,6 +347,7 @@ class SmartAlertSchema(BaseModel):
     your_condition: Optional[str] = None
     mode: DataMode
     issued_at: datetime
+    closed_at: Optional[datetime] = None
     ack_count: int = 0
     ack_safe: int = 0
     ack_evacuating: int = 0
@@ -649,6 +652,8 @@ class AlertRow(Base):
     target_radius_km: Mapped[float] = mapped_column(Float, nullable=False, default=15.0)
     mode: Mapped[str] = mapped_column(String(20), nullable=False, default="LIVE", index=True)
     issued_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False, index=True)
+    # Diisi saat alert berakhir (mis. simulasi dikembalikan normal): warga tidak lagi diminta menjawab.
+    closed_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
 
 
 class AlertAckRow(Base):

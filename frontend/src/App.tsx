@@ -621,6 +621,7 @@ export default function App() {
     target_lon?: number;
     target_radius_km?: number;
     mode: DataMode;
+    sound_sirens?: boolean;
   }): Promise<boolean> => {
     const res = await adminFetch(`${API_BASE}/api/alerts`, {
       method: "POST",
@@ -630,7 +631,16 @@ export default function App() {
     if (res.ok) {
       await loadAlertsAndTasks();
       await loadAdminData();
-      showToast("Smart Alert dikirim ke warga & relawan");
+      const body = (await res.json().catch(() => ({}))) as { siren?: { requested: boolean; delivered: boolean } };
+      if (body.siren?.requested) {
+        showToast(
+          body.siren.delivered
+            ? "Smart Alert dikirim ke warga & sirene dusun dibunyikan"
+            : "Smart Alert dikirim ke warga, tetapi broker MQTT belum terhubung — sirene tidak berbunyi"
+        );
+      } else {
+        showToast("Smart Alert dikirim ke warga & relawan");
+      }
       return true;
     }
     const err = (await res.json().catch(() => ({}))) as { detail?: unknown };

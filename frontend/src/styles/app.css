@@ -5993,3 +5993,32 @@ input:focus-visible,
     min-height: 40px;
   }
 }
+
+/* Smart Alert: pilihan ikut membunyikan sirene dusun */
+.alert-siren-toggle {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 10px 12px;
+  border: 1px solid rgba(247, 185, 23, 0.45);
+  border-radius: 12px;
+  background: rgba(247, 185, 23, 0.08);
+  font-weight: 700;
+  cursor: pointer;
+}
+.alert-siren-toggle input {
+  width: 20px;
+  height: 20px;
+  margin-top: 2px;
+  flex: 0 0 auto;
+  accent-color: #f7b917;
+}
+.alert-siren-toggle span {
+  min-width: 0;
+}
+.alert-siren-toggle small {
+  display: block;
+  margin-top: 2px;
+  font-weight: 500;
+  opacity: 0.8;
+}

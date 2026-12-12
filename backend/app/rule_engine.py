@@ -312,6 +312,8 @@ class RuleEngine:
         mode: DataMode,
         level: int,
         now: Optional[datetime] = None,
+        event_type: str = "IOT_TEST",
+        message: Optional[str] = None,
     ) -> EventSchema:
         ts = ensure_utc(now or utc_now())
         pattern = compute_device_pattern(mode, level)
@@ -321,11 +323,11 @@ class RuleEngine:
             event_id=f"evt-{uuid.uuid4().hex[:10]}",
             volcano_id=volcano_id,
             mode=mode.value,
-            event_type="IOT_TEST",
+            event_type=event_type,
             urgency=compute_urgency(level),
             level=level,
             pattern=pattern,
-            message=f"{prefix}Uji notifikasi perangkat IoT untuk {label} (Level {level}).",
+            message=prefix + (message or f"Uji notifikasi perangkat IoT untuk {label} (Level {level})."),
             issued_at=ts,
             expires_at=ts + timedelta(minutes=self.event_expires_minutes),
         )

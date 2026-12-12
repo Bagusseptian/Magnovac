@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import uuid
 from typing import Any, Awaitable, Callable, Optional
 
 import paho.mqtt.client as mqtt
@@ -30,6 +31,8 @@ class MqttDispatcher:
         self.port = settings.mqtt_port
         self.username = settings.mqtt_server_user
         self.password = settings.mqtt_server_pass
+        prefix = (settings.mqtt_topic_prefix or "").strip().strip("/")
+        self.topic_root = f"{prefix}/gunung" if prefix else "gunung"
         self.connected: bool = False
 
         self._loop: Optional[asyncio.AbstractEventLoop] = None
@@ -39,7 +42,8 @@ class MqttDispatcher:
 
         self._client = mqtt.Client(
             callback_api_version=mqtt.CallbackAPIVersion.VERSION2,
-            client_id="magnovac-dispatcher",
+            # ID unik per proses: di broker publik, ID yang sama milik orang lain akan saling memutus.
+            client_id=f"magnovac-dispatcher-{uuid.uuid4().hex[:8]}",
             protocol=mqtt.MQTTv311,
         )
         if self.username:
@@ -81,7 +85,7 @@ class MqttDispatcher:
 
     def publish_notification(self, event: EventSchema) -> bool:
         """Kirim payload notifikasi wajib ke topik gunung/{id}/notif dengan QoS 1."""
-        topic = f"gunung/{event.volcano_id}/notif"
+        topic = f"{self.topic_root}/{event.volcano_id}/notif"
         payload = {
             "event_id": event.event_id,
             "mode": event.mode.value,
@@ -111,8 +115,8 @@ class MqttDispatcher:
     ) -> None:
         if reason_code == 0 or not reason_code.is_failure:
             self.connected = True
-            client.subscribe("gunung/+/device/+/status", qos=1)
-            client.subscribe("gunung/+/device/+/ack", qos=1)
+            client.subscribe(f"{self.topic_root}/+/device/+/status", qos=1)
+            client.subscribe(f"{self.topic_root}/+/device/+/ack", qos=1)
             logger.info("Terhubung ke Mosquitto %s:%s", self.host, self.port)
         else:
             self.connected = False
@@ -141,9 +145,12 @@ class MqttDispatcher:
     ) -> None:
         if not self._loop or self._loop.is_closed():
             return
-        parts = msg.topic.split("/")
-        # Format: gunung/{volcano_id}/device/{device_id}/{status|ack}
-        if len(parts) != 5 or parts[0] != "gunung" or parts[2] != "device":
+        root = self.topic_root + "/"
+        if not msg.topic.startswith(root):
+            return
+        parts = ["gunung"] + msg.topic[len(root):].split("/")
+        # Format: [awalan/]gunung/{volcano_id}/device/{device_id}/{status|ack}
+        if len(parts) != 5 or parts[2] != "device":
             return
 
         volcano_id = parts[1]

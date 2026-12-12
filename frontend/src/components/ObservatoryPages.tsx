@@ -419,6 +419,7 @@ interface Props {
     target_lon?: number;
     target_radius_km?: number;
     mode: DataMode;
+    sound_sirens?: boolean;
   }) => Promise<boolean>;
   tasks: MitigationTask[];
   taskSummary: MitigationSummary;
@@ -782,6 +783,8 @@ export function ObservatoryPages({
   const [newAlertRadius, setNewAlertRadius] = useState("");
   // Level latihan hanya bisa dipilih di Mode Simulasi; di Live level selalu mengikuti status resmi PVMBG.
   const [drillAlertLevel, setDrillAlertLevel] = useState<number | null>(null);
+  // null = ikut bawaan mode: latihan (Simulasi) langsung membunyikan sirene; Live harus dicentang sendiri
+  const [alertSirenChoice, setAlertSirenChoice] = useState<boolean | null>(null);
   const [incVolcanoCode, setIncVolcanoCode] = useState("");
   const [incArea, setIncArea] = useState("");
   const [incDeaths, setIncDeaths] = useState("0");
@@ -1032,7 +1035,9 @@ export function ObservatoryPages({
   const isAcked = (a: SmartAlert) => Boolean(a.you_acknowledged) || ackDoneIds.includes(a.id);
   // Alert yang masih perlu dijawab warga: terbit < 24 jam, belum dijawab, dan tidak tergantikan alert
   // lebih baru untuk gunung yang sama yang sudah dijawab. Aturan sama dengan layar darurat.
-  const isRecentAlert = (a: SmartAlert) => Date.now() - parseApiDate(a.issued_at).getTime() < 24 * 3600 * 1000;
+  // Alert yang sudah ditutup (mis. simulasi dikembalikan normal) tidak lagi meminta jawaban warga.
+  const isRecentAlert = (a: SmartAlert) =>
+    !a.closed_at && Date.now() - parseApiDate(a.issued_at).getTime() < 24 * 3600 * 1000;
   const pendingAlerts = targetedAlerts.filter(
     (a) =>
       isRecentAlert(a) &&
@@ -1045,14 +1050,10 @@ export function ObservatoryPages({
           parseApiDate(o.issued_at).getTime() >= parseApiDate(a.issued_at).getTime()
       )
   );
-  // Kartu konfirmasi: utamakan alert yang belum dijawab; bila semua sudah dijawab, tampilkan alert
-  // terbaru < 24 jam agar warga tetap melihat status "Terkonfirmasi". Alert lama tidak ditampilkan lagi.
-  const recentTargeted = targetedAlerts.filter(isRecentAlert);
+  // Kartu & tombol peringatan hanya untuk alert yang masih menunggu jawaban warga. Setelah dijawab,
+  // kartu hilang (konfirmasi ditandai lewat notifikasi singkat); muncul lagi bila ada alert baru.
   const activeAlert: SmartAlert | undefined =
-    pendingAlerts.find((a) => a.volcano_id === selectedEval?.volcano.id) ||
-    pendingAlerts[0] ||
-    recentTargeted.find((a) => a.volcano_id === selectedEval?.volcano.id) ||
-    recentTargeted[0];
+    pendingAlerts.find((a) => a.volcano_id === selectedEval?.volcano.id) || pendingAlerts[0];
   const ackPillText = (a: SmartAlert) =>
     a.target_recipients > 0
       ? `${a.ack_count}/${a.target_recipients} warga (${a.ack_ratio_pct}%)`
@@ -1092,6 +1093,7 @@ export function ObservatoryPages({
     if (ok) {
       setAckDoneIds((prev) => (prev.includes(alertObj.id) ? prev : [...prev, alertObj.id]));
       setAckNotes("");
+      setAlertModalOpen(false);
     }
   };
 
@@ -1114,6 +1116,11 @@ export function ObservatoryPages({
     VOLCANO_CATALOG.find((v) => v.id === effectiveAlertVolcanoId) || selectedEval.volcano;
   const alertOfficialLevel = getLiveLevel(alertTargetVolcano);
   const alertTargetLevel = isSim && drillAlertLevel ? drillAlertLevel : alertOfficialLevel;
+  const alertSoundSirens = alertSirenChoice ?? isSim;
+  // Pilihan sirene tidak boleh terbawa antar mode (centang di latihan jangan ikut tercentang di Live).
+  useEffect(() => {
+    setAlertSirenChoice(null);
+  }, [isSim]);
   const alertDefaultRadius = ({ 1: 5, 2: 8, 3: 15, 4: 20 } as Record<number, number>)[alertTargetLevel] || 15;
   // Latihan dengan level berbeda dari status saat ini: rekomendasi bawaan mengikuti level latihan, bukan
   // rekomendasi Level I yang sedang berlaku (mis. Level IV tidak boleh berisi "beraktivitas seperti biasa").
@@ -1155,6 +1162,7 @@ export function ObservatoryPages({
       target_lon: alertTargetVolcano.lon,
       target_radius_km: radius,
       mode: data.active_mode,
+      sound_sirens: alertSoundSirens,
     });
     setCreatingAlert(false);
     if (ok) {
@@ -3499,8 +3507,23 @@ export function ObservatoryPages({
                   onChange={(e) => setNewAlertRecipients(e.target.value)}
                   placeholder="Perkiraan jumlah warga sasaran (opsional)"
                 />
+                <label className="alert-siren-toggle">
+                  <input
+                    type="checkbox"
+                    checked={alertSoundSirens}
+                    onChange={(e) => setAlertSirenChoice(e.target.checked)}
+                  />
+                  <span>
+                    Bunyikan sirene dusun {LEVEL_META[alertTargetLevel]?.roman ? `(pola Level ${LEVEL_META[alertTargetLevel].roman})` : ""}
+                    <small>
+                      {isSim
+                        ? "Pola latihan simulasi dikirim ke node sirene IoT (MQTT)."
+                        : "Mode Live: sirene di lapangan benar-benar berbunyi. Centang hanya bila evakuasi memang diperintahkan."}
+                    </small>
+                  </span>
+                </label>
                 <button type="submit" className="admin-btn is-active" disabled={creatingAlert}>
-                  {creatingAlert ? "Mengirim..." : "Kirim Smart Alert"}
+                  {creatingAlert ? "Mengirim..." : alertSoundSirens ? "Kirim Smart Alert + Sirene" : "Kirim Smart Alert"}
                 </button>
               </form>
               <div className="admin-alerts-list">

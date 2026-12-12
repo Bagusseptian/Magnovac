@@ -460,6 +460,21 @@ def _create_drill_alert_on_awas(db: Session, result: Any, fetch_res: Any) -> Opt
     return row
 
 
+def _notify_devices_simulation_normal() -> None:
+    """Setelah simulasi di-reset, kembalikan node sirene ke Level I. Tanpa ini perangkat tetap
+    memegang level terakhir (mis. Level IV) karena level tidak 'turun' lewat rule engine."""
+    with SessionLocal() as db:
+        event = rule_engine.create_manual_test_event(
+            db=db,
+            volcano_id=settings.default_volcano_id,
+            mode=DataMode.SIMULATION,
+            level=1,
+            event_type="SIMULATION_RESET",
+            message="Simulasi diulang: node sirene dikembalikan ke Level I (Normal).",
+        )
+    mqtt_dispatcher.publish_notification(event)
+
+
 async def reset_simulation_state() -> None:
     now = utc_now()
     with SessionLocal() as db:
@@ -484,7 +499,12 @@ async def reset_simulation_state() -> None:
             state_row.fetch_error = None
             state_row.updated_at = now
         db.query(EventRow).filter(EventRow.mode == DataMode.SIMULATION.value).delete()
+        # Latihan selesai: alert simulasi yang masih terbuka ditutup (riwayat & jawaban warga tetap tersimpan).
+        db.query(AlertRow).filter(AlertRow.mode == DataMode.SIMULATION.value, AlertRow.closed_at.is_(None)).update(
+            {AlertRow.closed_at: now}, synchronize_session=False
+        )
         db.commit()
+    _notify_devices_simulation_normal()
 
 
 async def replay_scheduler_tick() -> None:
@@ -747,7 +767,14 @@ async def switch_mode(
     _admin: dict[str, Any] = Depends(require_national_operator),
     db: Session = Depends(get_db),
 ) -> DashboardPayload:
+    previous_mode = get_active_mode(db)
     set_active_mode(db, req.mode)
+    if req.mode == DataMode.LIVE and previous_mode == DataMode.SIMULATION:
+        # Keluar dari latihan: hentikan skenario (penjadwal replay tidak melihat mode), tutup alert
+        # latihan yang masih terbuka, dan kembalikan node sirene ke keadaan normal.
+        replay_source.playing = False
+        replay_source.reset()
+        await reset_simulation_state()
     payload = build_dashboard_payload(db, mode=req.mode)
     await broadcast_dashboard_update()
     return payload
@@ -1428,6 +1455,7 @@ def _serialize_alert(
         your_condition=mine.condition_status if mine is not None else None,
         mode=DataMode(row.mode) if row.mode in ("LIVE", "SIMULATION") else DataMode.LIVE,
         issued_at=row.issued_at,
+        closed_at=row.closed_at,
         ack_count=ack_count,
         ack_safe=ack_safe,
         ack_evacuating=ack_evacuating,
@@ -1517,8 +1545,22 @@ async def create_smart_alert(
     )
     db.add(row)
     db.commit()
+    siren_event = None
+    siren_delivered = False
+    if req.sound_sirens:
+        siren_event = rule_engine.create_manual_test_event(
+            db=db,
+            volcano_id=row.volcano_id,
+            mode=req.mode,
+            level=req.level,
+            event_type="SMART_ALERT_SIREN",
+            message=f"Sirene dusun dibunyikan bersama Smart Alert \"{row.title}\" (Level {req.level}).",
+        )
+        siren_delivered = mqtt_dispatcher.publish_notification(siren_event)
     await broadcast_dashboard_update()
-    return _serialize_alert(db, row, include_recent=True).model_dump()
+    out = _serialize_alert(db, row, include_recent=True).model_dump()
+    out["siren"] = {"requested": req.sound_sirens, "delivered": siren_delivered}
+    return out
 
 
 @app.post("/api/alerts/{alert_id}/ack")

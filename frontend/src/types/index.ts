@@ -292,6 +292,7 @@ export interface SmartAlert {
   your_condition?: "AMAN" | "SIAGA_EVAKUASI" | "BUTUH_BANTUAN" | null;
   mode: DataMode;
   issued_at: string;
+  closed_at?: string | null;
   ack_count: number;
   ack_safe?: number;
   ack_evacuating?: number;

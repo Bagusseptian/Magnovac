@@ -37,10 +37,14 @@
 const char* WIFI_SSID     = "Wokwi-GUEST";
 const char* WIFI_PASS     = "";
 
-const char* MQTT_HOST     = "host.wokwi.internal";
+// Demo Wokwi (browser): broker publik HiveMQ, tanpa sandi, dengan awalan topik khusus tim.
+// Harus sama dengan MQTT_HOST & MQTT_TOPIC_PREFIX di backend/.env.
+// Perangkat lapangan: ganti ke alamat Mosquitto sendiri + isi MQTT_USER/MQTT_PASS, dan kosongkan awalan.
+const char* MQTT_HOST     = "broker.hivemq.com";
 const uint16_t MQTT_PORT  = 1883;
-const char* MQTT_USER     = "magma_device";
-const char* MQTT_PASS     = "GantiDenganPasswordKuatDevice123";
+const char* MQTT_USER     = "";   // kosong = tanpa autentikasi (broker publik)
+const char* MQTT_PASS     = "";
+const char* TOPIC_PREFIX  = "tukangrongsok-magnovac";  // kosong = topik asli gunung/...
 
 const char* VOLCANO_ID    = "merapi";
 const char* DEVICE_ID     = "esp32-dusun-01";
@@ -187,7 +191,11 @@ void ensureMqtt() {
 
   String clientId = String("device-") + DEVICE_ID + "-" + String((uint32_t)ESP.getEfuseMac(), HEX);
   // Last Will and Testament (LWT) retained "OFFLINE"
-  if (mqtt.connect(clientId.c_str(), MQTT_USER, MQTT_PASS, topicStatus.c_str(), 1, true, "OFFLINE")) {
+  bool hasAuth = MQTT_USER[0] != '\0';
+  bool ok = hasAuth
+    ? mqtt.connect(clientId.c_str(), MQTT_USER, MQTT_PASS, topicStatus.c_str(), 1, true, "OFFLINE")
+    : mqtt.connect(clientId.c_str(), topicStatus.c_str(), 1, true, "OFFLINE");
+  if (ok) {
     digitalWrite(PIN_LED_NET, HIGH);
     mqtt.publish(topicStatus.c_str(), "ONLINE", true);
     mqtt.subscribe(topicNotif.c_str(), 1);
@@ -269,9 +277,10 @@ void setup() {
   pinMode(PIN_BTN_TEST, INPUT_PULLUP);
   silenceOutputs();
 
-  topicNotif  = String("gunung/") + VOLCANO_ID + "/notif";
-  topicStatus = String("gunung/") + VOLCANO_ID + "/device/" + DEVICE_ID + "/status";
-  topicAck    = String("gunung/") + VOLCANO_ID + "/device/" + DEVICE_ID + "/ack";
+  String root = (TOPIC_PREFIX[0] != '\0') ? String(TOPIC_PREFIX) + "/gunung/" : String("gunung/");
+  topicNotif  = root + VOLCANO_ID + "/notif";
+  topicStatus = root + VOLCANO_ID + "/device/" + DEVICE_ID + "/status";
+  topicAck    = root + VOLCANO_ID + "/device/" + DEVICE_ID + "/ack";
 
   WiFi.mode(WIFI_STA);
   WiFi.begin(WIFI_SSID, WIFI_PASS);

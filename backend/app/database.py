@@ -135,6 +135,8 @@ def init_db() -> None:
             conn.execute(text("ALTER TABLE smart_alerts ADD COLUMN target_lat FLOAT"))
         if "target_lon" not in alert_cols:
             conn.execute(text("ALTER TABLE smart_alerts ADD COLUMN target_lon FLOAT"))
+        if "closed_at" not in alert_cols:
+            conn.execute(text("ALTER TABLE smart_alerts ADD COLUMN closed_at DATETIME"))
         if "target_radius_km" not in alert_cols:
             conn.execute(text("ALTER TABLE smart_alerts ADD COLUMN target_radius_km FLOAT DEFAULT 15.0 NOT NULL"))
         conn.execute(

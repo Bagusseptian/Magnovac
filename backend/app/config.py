@@ -41,6 +41,10 @@ class Settings(BaseSettings):
     mqtt_port: int = 1883
     mqtt_server_user: str = "magma_server"
     mqtt_server_pass: str = "dev_server_pass_change_me"
+    # Awalan topik, mis. "tukangrongsok-magnovac" -> tukangrongsok-magnovac/gunung/merapi/notif.
+    # Wajib diisi saat memakai broker publik (mis. broker.hivemq.com untuk demo Wokwi) agar tidak
+    # bertabrakan dengan pengguna lain. Kosong = topik asli gunung/... (Mosquitto sendiri).
+    mqtt_topic_prefix: str = ""
 
     cors_origins: str = "http://localhost:5173,http://localhost:3000,http://127.0.0.1:5173"
 

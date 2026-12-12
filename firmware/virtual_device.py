@@ -22,9 +22,11 @@ load_dotenv()
 
 
 def build_client(args: argparse.Namespace) -> mqtt.Client:
-    topic_notif = f"gunung/{args.volcano_id}/notif"
-    topic_status = f"gunung/{args.volcano_id}/device/{args.device_id}/status"
-    topic_ack = f"gunung/{args.volcano_id}/device/{args.device_id}/ack"
+    root = f"{args.prefix.strip('/')}/gunung" if args.prefix.strip("/") else "gunung"
+    args.topic_root = root
+    topic_notif = f"{root}/{args.volcano_id}/notif"
+    topic_status = f"{root}/{args.volcano_id}/device/{args.device_id}/status"
+    topic_ack = f"{root}/{args.volcano_id}/device/{args.device_id}/ack"
 
     client = mqtt.Client(
         callback_api_version=mqtt.CallbackAPIVersion.VERSION2,
@@ -82,6 +84,7 @@ def main() -> int:
     parser.add_argument("--port", type=int, default=int(os.getenv("MQTT_PORT", "1883")))
     parser.add_argument("--user", default=os.getenv("MQTT_DEVICE_USER", "magma_device"))
     parser.add_argument("--password", default=os.getenv("MQTT_DEVICE_PASS", "dev_device_pass_change_me"))
+    parser.add_argument("--prefix", default=os.getenv("MQTT_TOPIC_PREFIX", ""), help="Awalan topik (wajib di broker publik)")
     parser.add_argument("--volcano-id", default="merapi")
     parser.add_argument("--device-id", default="esp32-dusun-01")
     parser.add_argument("--auto-ack", action="store_true", help="Kirim ACK otomatis setelah menerima notif")
@@ -94,7 +97,7 @@ def main() -> int:
         client.loop_forever()
     except KeyboardInterrupt:
         print("\n[VIRTUAL] Mengirim OFFLINE sebelum keluar...")
-        client.publish(f"gunung/{args.volcano_id}/device/{args.device_id}/status", "OFFLINE", qos=1, retain=True)
+        client.publish(f"{args.topic_root}/{args.volcano_id}/device/{args.device_id}/status", "OFFLINE", qos=1, retain=True)
         client.disconnect()
         return 0
     except Exception as exc:
