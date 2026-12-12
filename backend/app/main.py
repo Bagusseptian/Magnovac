@@ -230,7 +230,7 @@ def _get_officer_accounts() -> list[tuple[str, str, str]]:
     return accounts
 
 
-API_VERSION = "2.3"
+API_VERSION = "2.4"
 _PBKDF2_ROUNDS = 210_000
 
 

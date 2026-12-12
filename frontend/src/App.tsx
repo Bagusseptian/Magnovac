@@ -36,7 +36,7 @@ import {
 
 const API_BASE = "";
 // Versi API backend yang dibutuhkan frontend ini (lihat GET /api/health -> api_version)
-const REQUIRED_API_VERSION = "2.3";
+const REQUIRED_API_VERSION = "2.4";
 
 /** Ubah `detail` error FastAPI (string atau daftar error validasi 422) menjadi kalimat yang aman ditampilkan. */
 export function apiErrorText(detail: unknown, fallback: string): string {

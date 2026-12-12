@@ -1,35 +1,46 @@
-# Skrip Demo 5 Menit — Magnovac (Kenali Risikonya, Siapkan Responsnya) (`docs/DEMO.md`)
+# Skrip Demo 3 Menit — Magnovac v2.4 (Kenali Risikonya, Siapkan Responsnya) (`docs/DEMO.md`)
 
-**Persiapan sebelum demo dimulai:**
-1. Jalankan seluruh stack (`docker compose up`) atau backend + frontend lokal + simulator perangkat virtual:
-   `python firmware/virtual_device.py --device-id esp32-dusun-01 --auto-ack`
-2. Buka `http://localhost:5173` di peramban. Pastikan bilah atas menunjukkan **Mode Simulasi** dengan pita garis diagonal ungu tinta dan perangkat `esp32-dusun-01` berstatus **Terhubung**.
+Alur utama: **level naik → layar darurat di HP warga + sirene dusun → warga menjawab → petugas melihat rekap → latihan diakhiri**.
+
+## Persiapan (sebelum merekam)
+1. Jalankan backend + frontend (`jalankan-dev.bat` di Windows, atau `docker compose up`). Cek `http://localhost:8000/api/health` → `"mqtt_connected": true`.
+2. Jalankan sirene ESP32 di **Wokwi** (langkah di `firmware/wokwi/README.md`) sampai Serial Monitor menulis `[MQTT] Terhubung` dan LED biru "MQTT" menyala. Alternatif tanpa Wokwi: `python firmware/virtual_device.py --device-id esp32-dusun-01 --auto-ack`.
+3. (Opsional) Buka **HiveMQ WebSocket Client** (`https://www.hivemq.com/demos/websocket-client/`), *subscribe* `tukangrongsok-magnovac/#` untuk menampilkan pesan MQTT yang mengalir. Jangan memakai bagian *Publish*.
+4. Siapkan dua jendela: **Tampilan Warga** (ukuran HP 360px, lokasi *Pakem, Sleman*) dan **Dasbor Petugas** (login).
+5. Dasbor → **Sumber Data** → pastikan **Simulasi** aktif, lalu klik **Ulang dari awal** agar mulai dari Level I. Izinkan suara di jendela warga (klik sekali di halaman, 🔔 Bunyi aktif).
 
 ---
 
-## Menit 0:00 – 1:00 | Orientasi Warga & Pemisahan Mode
-- Tunjukkan pita status penuh lebar di bagian atas halaman dan jelaskan bahwa keterangan resmi tetap merujuk PVMBG, BNPB, dan BPBD setempat.
-- Tunjukkan bahwa saat **Mode Simulasi** aktif, pita ungu bergaris diagonal tetap menempel di tepi atas dan seluruh data terpisah dari mode Live.
-- Perlihatkan panel **Parameter set** dan **Kondisi terkini** pada Blok 1 (*Pantauan gunung*), termasuk arah angin serta ambang notifikasi IoT.
+## 0:00 – 0:25 | Kenali risikonya (warga)
+- Beranda warga: nama gunung, level, jarak lokasi ke puncak, batas KRB, dan **"Sumber: MAGMA Indonesia, PVMBG"** + waktu pembaruan.
+- Tekankan: Magnovac **bukan kanal peringatan resmi PVMBG**; data resmi ditampilkan apa adanya. Label **Simulasi** terlihat jelas.
 
-## Menit 1:00 – 2:30 | Eskalasi Bertahap (Level I → IV) & Perangkat IoT + ACK
-- Pada **Kendali skenario simulasi**, pilih *Eskalasi bertahap (Level I ke Level IV)*, kecepatan **10x**, lalu klik **Putar skenario**.
-- Amati validasi 2 siklus: pembacaan pertama naik level menahan status pada siklus ke-1, dan baru mengonfirmasi perubahan pada siklus ke-2.
-- Saat mencapai **Level III (Siaga)** dan **Level IV (Awas)**:
-  - Pita puncak halaman berubah warna (Oranye lalu Merah) dengan bentuk ikon berbeda (belah ketupat → oktagon).
-  - Pada terminal `virtual_device.py` (atau perangkat ESP32/Wokwi), notifikasi MQTT QoS 1 masuk dengan pola `SIM_BLINK_CHIRP_L3` dan `SIM_BLINK_RAPID_CHIRP_L4` (berkedip putus-putus tanpa sirine penuh).
-  - Setelah `virtual_device.py` mengirim ACK (atau tombol fisik ACK ditekan), kolom **ACK terakhir** pada tabel *Perangkat peringatan warga* di dashboard langsung memperbarui jam konfirmasi.
+## 0:25 – 0:45 | Petugas memutar skenario latihan
+- Dasbor Petugas → **Sumber Data** → skenario **"Skenario darurat cepat (Level III ke Level IV)"** → **Putar skenario**.
+- Jelaskan validasi **2 siklus**: level baru dikonfirmasi setelah dua pembacaan berturut-turut, tidak dari satu lonjakan.
 
-## Menit 2:30 – 3:30 | Satu Tampilan untuk Semua
-- Tunjukkan bahwa tidak ada pilihan profil: anak, dewasa, lansia, dan penyandang disabilitas memakai tampilan yang sama.
-- Klik **Putar suara** di halaman detail (Web Speech API `id-ID`) dan **Bacakan langkah** di halaman Edukasi/Evakuasi.
-- Tunjukkan langkah inklusif di materi (pendamping tetap, peluit, alat bantu & baterai cadangan) dan bahwa peringatan darurat ikut dibacakan setelah nada peringatan.
+## 0:45 – 1:30 | Siapkan responsnya: layar darurat + sirene dusun
+- Saat Level IV terkonfirmasi, jendela warga otomatis menampilkan layar darurat **"LATIHAN · SEGERA MENGUNGSI"**: nada peringatan, suara pembaca yang diulang, jarak ke pusat peringatan, dan **pos evakuasi terdekat** beserta arahnya.
+- Di Wokwi, **LED merah Level IV berkedip dan buzzer berbunyi** (pola latihan `SIM_BLINK_RAPID_CHIRP_L4`; relay sirene besar sengaja tidak menyala saat latihan). Bila HiveMQ dibuka, tunjukkan pesan `.../gunung/merapi/notif`.
+- Tekan **tombol ACK** di Wokwi → dasbor menampilkan konfirmasi dari `esp32-dusun-01`.
 
-## Menit 3:30 – 4:15 | Latihan Evakuasi
-- Masuk ke blok **Simulasi evakuasi**, pilih skenario *Latihan evakuasi cepat darurat di Level IV (Awas)*.
-- Klik **Mulai latihan** (toast `"Latihan dimulai"` muncul), centang butir tas siaga pada **Checklist kesiapan**, lalu klik **Simpan hasil latihan** untuk melihat ringkasan hasil latihan tanpa menyentuh data live.
+## 1:30 – 2:00 | Warga menjawab, petugas melihat rekap
+- Di layar darurat warga, tekan **Butuh Bantuan** (atau **Saya Aman**). Layar dan tombol 🔔 hilang, notifikasi "konfirmasi tercatat" muncul.
+- Dasbor (HP: tombol **Warga** di navigasi bawah, berlencana merah) → **Kondisi Warga**: rekap Aman / Menuju pos / Butuh bantuan, nama, wilayah, jarak, dan titik di peta. Lokasi warga dibulatkan ±100 m.
 
-## Menit 4:15 – 5:00 | Mode Fokus Agri & Uji Ketahanan
-- Nyalakan sakelar **Fokus Agri** di bilah kontrol global, lalu buka blok **Edukasi dan mitigasi**.
-- Tunjukkan bagian **Fokus pertanian dan peternakan** (dampak ke tanaman pangan/hortikultura, pakan dan air minum ternak, mesin/pompa irigasi, serta langkah pembersihan lahan pasca-abu).
-- Tutup demo dengan beralih ke **Live PVMBG** dan menekan **Uji notifikasi** untuk menunjukkan dialog konfirmasi pengaman sebelum sinyal live dikirim.
+## 2:00 – 2:30 | Smart Alert manual + sirene (satu tombol)
+- Dasbor → **Smart Alert** → **Latihan Level III**, radius 20 km, centang **"Bunyikan sirene dusun"** → **Kirim Smart Alert + Sirene**.
+- Tunjukkan bahwa di **Mode Live** pilihan sirene **tidak tercentang otomatis** dan ada peringatan "sirene di lapangan benar-benar berbunyi".
+
+## 2:30 – 2:50 | Peringatan tepat sasaran (geo-targeting)
+- Di jendela warga, ganti lokasi ke **Kota Magelang** (±26 km dari puncak Merapi): **tidak ada** perintah mengungsi karena di luar radius 20 km, dan Kota Magelang justru menjadi tempat tujuan mengungsi (GOR Samapta).
+
+## 2:50 – 3:00 | Latihan selesai
+- Dasbor → **Sumber Data** → **Ulang dari awal**: status kembali Level I, alert latihan ditutup, layar warga bersih, dan **LED Wokwi kembali ke Level I (hijau)**.
+- Penutup: "Magnovac — Kenali Risikonya, Siapkan Responsnya."
+
+---
+
+**Catatan jujur untuk juri**
+- Demo sirene memakai broker MQTT publik tanpa sandi (khusus simulasi). Perangkat lapangan memakai Mosquitto sendiri dengan sandi dan ACL (`docker-compose.yml`, `mosquitto/`).
+- Peringatan web tidak dapat menembus mode senyap HP (berbeda dengan *cell broadcast*); karena itu sirene dusun tetap penting.

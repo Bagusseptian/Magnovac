@@ -1,6 +1,9 @@
 import { expect, test, type Page } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
 
+// Uji berjalan di Node (Playwright); tipe minimal agar tsc frontend tidak butuh @types/node.
+declare const process: { env: Record<string, string | undefined> };
+
 const SCREENSHOT_DIR = "../docs/screenshots";
 
 /** Tutup peringatan darurat layar penuh (EWS) bila sedang tampil agar langkah uji berikutnya tidak tertutup. */
@@ -24,6 +27,13 @@ test.describe("Magnovac Mode Warga, Dasbor Admin, & Animasi Vulkanik", () => {
   }) => {
     test.setTimeout(90_000);
     await page.setViewportSize({ width: 1280, height: 800 });
+    // Alert yang sudah ada di database dev jangan memunculkan layar darurat di awal uji:
+    // tandai semuanya "ditutup" sebelum halaman dimuat. Alert baru tetap ditangani closeEws().
+    const existing = await page.request.get("/api/alerts").then((r) => (r.ok() ? r.json() : { alerts: [] }));
+    const existingIds = ((existing.alerts ?? []) as { id: string }[]).map((a) => a.id).slice(0, 50);
+    await page.addInitScript((ids) => {
+      localStorage.setItem("magnovac_ews_dismissed", JSON.stringify(ids));
+    }, existingIds);
     await page.goto("/");
 
     // 1. Skip-link keyboard navigation
@@ -55,8 +65,8 @@ test.describe("Magnovac Mode Warga, Dasbor Admin, & Animasi Vulkanik", () => {
     await page.getByRole("dialog").getByRole("button", { name: "Dasbor Admin", exact: true }).click();
     await expect(page.locator(".admin-badge-pill")).toContainText("Dasbor Admin Posko");
     await expect(page.locator(".admin-login-card")).toBeVisible();
-    await page.getByLabel("Username Petugas").fill("petugas");
-    await page.getByLabel("Kata Sandi").fill("magnovac-posko-2026");
+    await page.getByLabel("Username Petugas").fill(process.env.E2E_ADMIN_USER ?? "petugas");
+    await page.getByLabel("Kata Sandi", { exact: true }).fill(process.env.E2E_ADMIN_PASSWORD ?? "magnovac-posko-2026");
     await page.getByRole("button", { name: "Masuk Dasbor Admin" }).click();
     await expect(page.locator(".wp-nav")).toBeVisible();
     await expect(page.locator(".wp-glance-grid")).toBeVisible();
@@ -119,7 +129,8 @@ test.describe("Magnovac Mode Warga, Dasbor Admin, & Animasi Vulkanik", () => {
     const ews = page.locator(".ews-backdrop");
     await expect(ews).toBeVisible();
     await expect(ews).toContainText("LATIHAN");
-    await expect(ews).toContainText("Sumber: MAGMA Indonesia, PVMBG");
+    // Layar latihan tidak boleh tampil seolah rekomendasi resmi PVMBG (Zero Mutation)
+    await expect(ews).toContainText("bukan status atau rekomendasi resmi PVMBG");
     await page.screenshot({ path: `${SCREENSHOT_DIR}/desktop-ews-latihan.png` });
     await ews.getByRole("button", { name: "✓ Saya Aman" }).click();
     await closeEws(page);
@@ -349,8 +360,15 @@ test.describe("Magnovac Mode Warga, Dasbor Admin, & Animasi Vulkanik", () => {
     await expect(page.locator("body")).toContainText(/Data terakhir (diperbarui|disinkronkan) 7 menit lalu/);
     await page.unroute("**/api/live/poll");
 
-    // Kembalikan Mode Simulasi & tampilkan Beranda Warga pada Level IV Awas
+    // Kembalikan Mode Simulasi. Pindah ke Live tadi mengakhiri latihan (level kembali ke I),
+    // jadi skenario dimajukan lagi sampai langkah terakhir (Level IV Awas).
     await page.getByRole("button", { name: "Simulasi", exact: true }).click();
+    for (let i = 0; i < 12; i++) {
+      const m = ((await page.locator("body").textContent()) || "").match(/Langkah (\d+) \/ (\d+)/);
+      if (m && m[1] === m[2]) break;
+      await page.getByRole("button", { name: "Langkah berikutnya" }).click();
+      await page.waitForTimeout(300);
+    }
     await page.getByRole("button", { name: "Lihat Tampilan Warga" }).click();
     await closeEws(page);
 
@@ -411,11 +429,9 @@ test.describe("Magnovac Mode Warga, Dasbor Admin, & Animasi Vulkanik", () => {
     await expect(page.locator(".smart-alert-ack-card")).toContainText("Smart Alert");
     // Tombol aman di kartu (bisa sudah "Terkonfirmasi" bila warga menjawab lewat peringatan layar penuh)
     await page.locator(".smart-alert-ack-card .ack-tap-btn--safe").click();
-    await expect(page.locator(".smart-alert-ack-card")).toContainText("Terkonfirmasi Aman");
-    const firstRatioText = await page.locator(".smart-alert-ack-card .ack-ratio-pill").textContent();
-    await page.getByRole("button", { name: /Terkonfirmasi Aman/i }).click();
-    await page.waitForTimeout(250);
-    await expect(page.locator(".smart-alert-ack-card .ack-ratio-pill")).toHaveText(firstRatioText || "");
+    // Setelah dijawab, kartu hilang dan notifikasi konfirmasi muncul (idempotensi diuji di tes backend)
+    await expect(page.locator(".toast-bar")).toContainText(/Konfirmasi penerimaan|Status kondisi Anda diperbarui/);
+    await expect(page.locator(".smart-alert-ack-card")).toHaveCount(0);
     await expect(page.locator(".detail-orbit-decor")).toHaveCount(0);
     await expect(page.locator(".detail-dot")).toHaveCount(0);
     await page.screenshot({ path: `${SCREENSHOT_DIR}/desktop-level4.png` });

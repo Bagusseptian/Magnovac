@@ -44,11 +44,12 @@ Dikembangkan oleh **Tim Tukang Rongsok** (Muhammad Bagus Septian, Gilang, Angely
 - **Langkah pertama kali:**
   ```bash
   git checkout main
-  git merge fitur/magnovac-v2.3
+  git merge fitur/magnovac-v2.4
   git remote add origin https://github.com/<akun-anda>/magnovac.git
   git push -u origin main
   ```
-- **Uji E2E tanpa internet:** `E2E_OFFLINE=1 npx playwright test` (backend & frontend harus sudah berjalan).
+- **Uji E2E tanpa internet:** `E2E_OFFLINE=1 npx playwright test` (backend & frontend harus sudah berjalan) Bila sandi admin di `.env` bukan bawaan, isi `E2E_ADMIN_PASSWORD` saat menjalankan uji.
+- **Sirene ESP32 di Wokwi (demo MQTT):** lihat `firmware/wokwi/README.md`; skrip demo ada di `docs/DEMO.md`.
 
 ---
 
