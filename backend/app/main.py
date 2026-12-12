@@ -24,6 +24,7 @@ from sqlalchemy.orm import Session
 from app.config import get_settings
 from app.content_loader import ContentLoader
 from app.database import SessionLocal, default_parameter_set, get_db, init_db
+from app.danger_zones import parse_danger_zones
 from app.models import (
     AdminLoginRequest,
     AdminSessionSchema,
@@ -1140,6 +1141,7 @@ async def get_volcano_live_report(volcano_id: str) -> dict[str, Any]:
             "wind_direction_deg": obs.parameter_set.wind_direction_deg,
             "wind_direction_label": obs.parameter_set.wind_direction_label,
             "official_recommendation": official_rec,
+            "danger_zones": dz.model_dump() if (dz := parse_danger_zones(official_rec)) else None,
             "source_attribution": "Sumber: MAGMA Indonesia, PVMBG",
             "seismograph": obs.seismograph.model_dump() if obs.seismograph else None,
         }

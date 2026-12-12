@@ -6,6 +6,7 @@ import type {
   AlertMetrics,
   ContentBundle,
   CurrentState,
+  DangerZones,
   DashboardPayload,
   DataMode,
   EarthquakeItem,
@@ -26,6 +27,7 @@ import type {
 import { LevelShapeIcon } from "./LevelShapeIcon";
 import { LowPolyVolcanoCanvas } from "./LowPolyVolcanoCanvas";
 import { SeismographPanel } from "./SeismographPanel";
+import { DangerZoneCard } from "./DangerZoneCard";
 import { EmergencyAlertOverlay, alertSourceText, ewsActionText, type EwsNearestPost } from "./EmergencyAlertOverlay";
 import { KrbEvacuationMap } from "./KrbEvacuationMap";
 import { OsmImpactRadarMap } from "./OsmImpactRadarMap";
@@ -850,6 +852,7 @@ export function ObservatoryPages({
         period_label?: string;
         report_timezone?: string;
         official_recommendation?: string;
+        danger_zones?: DangerZones | null;
         wind_direction_deg?: number;
         wind_direction_label?: string;
         seismograph?: CurrentState["seismograph"];
@@ -1054,10 +1057,25 @@ export function ObservatoryPages({
     a.target_recipients > 0
       ? `${a.ack_count}/${a.target_recipients} warga (${a.ack_ratio_pct}%)`
       : `${a.ack_count} warga sudah konfirmasi`;
-  const officialRecommendationText =
-    ((liveReport as { official_recommendation?: string } | undefined)?.official_recommendation) ||
-    data.current_state.official_recommendation ||
-    activeMeta.guidance;
+  // Sumber teks rekomendasi: laporan VAR gunung terpilih, teks level aktif dasbor (Merapi; skenario saat Simulasi),
+  // atau panduan umum buatan Magnovac bila laporan belum termuat (tidak boleh disebut rekomendasi PVMBG).
+  const recFromReport = liveReport?.official_recommendation || "";
+  const recFromDashboard = isMerapiFocus ? data.official_recommendation || "" : "";
+  const recKind: "OFFICIAL" | "SCENARIO" | "GUIDANCE" = recFromReport
+    ? "OFFICIAL"
+    : recFromDashboard
+      ? isSim
+        ? "SCENARIO"
+        : "OFFICIAL"
+      : "GUIDANCE";
+  const officialRecommendationText = recFromReport || recFromDashboard || activeMeta.guidance;
+  const recTitle =
+    recKind === "OFFICIAL"
+      ? `Rekomendasi Resmi PVMBG (Level ${activeMeta.roman})`
+      : recKind === "SCENARIO"
+        ? `Rekomendasi Skenario Latihan (Level ${activeMeta.roman})`
+        : `Panduan Umum Level ${activeMeta.roman} (laporan PVMBG belum termuat)`;
+  const viewDangerZones = isMerapiFocus ? data.danger_zones : liveReport?.danger_zones;
 
   const handleLoginSubmit = async (e: FormEvent) => {
     e.preventDefault();
@@ -1126,7 +1144,9 @@ export function ObservatoryPages({
         LEVEL_META[alertTargetLevel]?.guidance || ""
       }`
     : alertTargetVolcano.id === selectedEval.volcano.id
-      ? officialRecommendationText
+      ? recKind === "GUIDANCE"
+        ? ""
+        : officialRecommendationText
       : liveVolcanoReports[alertTargetVolcano.id]?.official_recommendation || "";
 
   const handleCreateAlertSubmit = async (e: FormEvent) => {
@@ -2335,13 +2355,27 @@ export function ObservatoryPages({
                     </span>
                   </div>
                   <div className="detail-action-chip">
-                    <span className="detail-action-title">Rekomendasi Resmi PVMBG (Level {activeMeta.roman})</span>
+                    <span className="detail-action-title">{recTitle}</span>
                     <span className="detail-action-text">{officialRecommendationText}</span>
                     <span className="magma-attrib-note">
-                      Sumber: MAGMA Indonesia, PVMBG • {lastUpdatedText}
+                      {recKind === "OFFICIAL"
+                        ? `Sumber: MAGMA Indonesia, PVMBG • ${lastUpdatedText}`
+                        : recKind === "SCENARIO"
+                          ? "Skenario latihan Magnovac, bukan rekomendasi PVMBG"
+                          : "Ditulis Magnovac sebagai panduan umum, bukan rekomendasi PVMBG"}
                     </span>
                   </div>
                 </div>
+
+                {viewDangerZones && recKind !== "GUIDANCE" && (
+                  <DangerZoneCard
+                    zones={viewDangerZones}
+                    distanceKm={selectedEval.distanceKm}
+                    bearingDeg={selectedEval.bearingDeg}
+                    volcanoName={viewVolcanoName}
+                    isSimulation={recKind === "SCENARIO"}
+                  />
+                )}
 
                 {activeAlert && (
                   <section className="smart-alert-ack-card" aria-label="Peringatan Pintar dan Konfirmasi Warga">

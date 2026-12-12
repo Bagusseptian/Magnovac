@@ -8,6 +8,7 @@ from pydantic import BaseModel, Field, model_validator
 from sqlalchemy import Boolean, DateTime, Float, Integer, String, Text, UniqueConstraint
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
+from app.danger_zones import DangerZones, parse_danger_zones
 from app.quake_trend import QuakeTrend, analyze_quake_trend
 
 
@@ -272,6 +273,22 @@ class DashboardPayload(BaseModel):
     events: list[EventSchema]
     replay: ReplayStatusSchema
     mqtt_connected: bool
+    # Radius & sektor bahaya dari rekomendasi level aktif (teks PVMBG di mode Live, skenario di Simulasi).
+    official_recommendation: str = ""
+    danger_zones: Optional[DangerZones] = None
+
+    @model_validator(mode="after")
+    def _derive_danger_zones(self) -> "DashboardPayload":
+        rec = next(
+            (z.recommendation for z in self.parameter_set.hazard_zones if z.level == self.current_state.confirmed_level),
+            "",
+        )
+        # Live: hanya teks yang sama dengan laporan VAR yang diambil (activity_summary), bukan data contoh bawaan.
+        if self.active_mode == DataMode.LIVE and rec.strip() != self.current_state.activity_summary.strip():
+            rec = ""
+        self.official_recommendation = rec
+        self.danger_zones = parse_danger_zones(rec)
+        return self
 
 
 # --- Magnovac Hackathon Domain Schemas (Smart Alert, Ack, Mitigation Tracker, Geohazard, Auth) ---

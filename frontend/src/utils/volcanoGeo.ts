@@ -360,7 +360,7 @@ export function evaluateImpactVolcanoes(
     } else if (zoneStatus === "LERENG_WASPADA") {
       impactSummary += `Waspadai aliran sungai berhulu puncak saat hujan serta ikuti pembaruan PVMBG.`;
     } else {
-      impactSummary += `Di luar batas radius KRB ${volcano.krbRadiusKm} km; kondisi lokasi aman dari lontaran langsung.`;
+      impactSummary += `Di luar radius KRB ${volcano.krbRadiusKm} km pada peta acuan; zona bahaya terbaru tetap mengikuti rekomendasi PVMBG.`;
     }
 
     return {

@@ -291,6 +291,16 @@ test.describe("Magnovac Mode Warga, Dasbor Admin, & Animasi Vulkanik", () => {
     await page.getByRole("button", { name: "Lihat Tampilan Warga" }).click();
     await closeEws(page);
     await page.locator(".slide-cta-btn").click();
+    // Zona bahaya dibaca dari teks rekomendasi skenario: diberi label latihan, bukan rekomendasi PVMBG
+    const dangerBox = page.locator(".danger-zone-box");
+    await expect(dangerBox).toBeVisible();
+    await expect(dangerBox).toContainText("Posisi Anda terhadap Zona Bahaya (latihan)");
+    await expect(dangerBox).toContainText("bukan rekomendasi PVMBG");
+    await expect(dangerBox).toContainText("Sektor selatan–barat daya");
+    await expect(dangerBox).toContainText("Sungai Boyong");
+    await expect(page.locator("body")).toContainText("Rekomendasi Skenario Latihan (Level III)");
+    await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+    await dangerBox.screenshot({ path: `${SCREENSHOT_DIR}/desktop-zona-bahaya.png`, style: SHOT_STYLE });
     await page.getByRole("tab", { name: "Laporan" }).click();
     await page.waitForTimeout(480);
     await expect(page.locator(".magma-seal-badge")).toHaveCount(0);
@@ -442,6 +452,9 @@ test.describe("Magnovac Mode Warga, Dasbor Admin, & Animasi Vulkanik", () => {
     await page.waitForTimeout(540);
     await expect(page.locator(".detail-title")).toContainText("Awas");
     await closeEws(page);
+    // Tegalmulyo di kaki Merapi (±4 km): di dalam radius 7 km skenario Level IV
+    await expect(page.locator(".danger-zone-box")).toHaveAttribute("data-kind", "RADIUS");
+    await expect(page.locator(".danger-zone-box")).toContainText("di dalam radius 7 km");
     await expect(page.locator(".smart-alert-ack-card")).toContainText("Smart Alert");
     // Tombol aman di kartu (bisa sudah "Terkonfirmasi" bila warga menjawab lewat peringatan layar penuh)
     await page.locator(".smart-alert-ack-card .ack-tap-btn--safe").click();
@@ -509,6 +522,10 @@ test.describe("Magnovac Mode Warga, Dasbor Admin, & Animasi Vulkanik", () => {
       expect(result.clipped, `${label} clipped elements`).toEqual([]);
     };
 
+    if ((await page.locator(".danger-zone-box").count()) > 0) {
+      await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+      await page.locator(".danger-zone-box").screenshot({ path: `${SCREENSHOT_DIR}/mobile-360-zona-bahaya.png`, style: SHOT_STYLE });
+    }
     await page.getByRole("tab", { name: "Laporan" }).click();
     await page.waitForTimeout(350);
     await assertNoMobileClipping("Detail-Laporan");

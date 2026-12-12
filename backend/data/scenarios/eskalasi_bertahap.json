@@ -204,7 +204,7 @@
             "level": 3,
             "radius_km": 5.0,
             "sectors": "Sektor selatan dan barat daya 5 km (contoh data)",
-            "recommendation": "Siapkan evakuasi kelompok rentan dan ternak."
+            "recommendation": "Potensi bahaya guguran lava dan awan panas pada sektor selatan-barat daya meliputi Sungai Boyong sejauh maksimal 5 km. Lontaran material dapat menjangkau radius 3 km dari puncak. Siapkan evakuasi kelompok rentan dan ternak."
           }
         ],
         "evacuation_posts": [
@@ -258,7 +258,7 @@
             "level": 3,
             "radius_km": 5.0,
             "sectors": "Sektor selatan dan barat daya 5 km (contoh data)",
-            "recommendation": "Kosongkan zona 5 km, evakuasi lansia, anak, dan penyandang disabilitas terlebih dahulu."
+            "recommendation": "Potensi bahaya pada sektor selatan-barat daya meliputi Sungai Boyong dan Sungai Krasak sejauh maksimal 7 km, serta sektor tenggara meliputi Sungai Gendol sejauh 5 km. Kosongkan radius 3 km dari puncak, evakuasi lansia, anak, dan penyandang disabilitas terlebih dahulu."
           }
         ],
         "evacuation_posts": [
@@ -372,7 +372,7 @@
             "level": 4,
             "radius_km": 7.0,
             "sectors": "Sektor selatan, barat daya, dan tenggara 7 km (contoh data)",
-            "recommendation": "Segera menuju titik kumpul aman. Jangan kembali ke zona bahaya sebelum dinyatakan aman oleh BPBD."
+            "recommendation": "Kosongkan radius 7 km dari puncak. Segera menuju titik kumpul aman. Jangan kembali ke zona bahaya sebelum dinyatakan aman oleh BPBD."
           }
         ],
         "evacuation_posts": [

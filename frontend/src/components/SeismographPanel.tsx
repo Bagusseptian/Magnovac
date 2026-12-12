@@ -211,6 +211,14 @@ export function SeismographPanel({
             <figcaption>
               {heliLoaded ? "Rekaman asli" : "Memuat gambar dari"} stasiun {helicorder.station} ({helicorder.channel}) •{" "}
               {helicorder.source_attribution || "Sumber: MAGMA Indonesia, PVMBG"}
+              {heliLoaded && (
+                <span className="seismogram-howto">
+                  Cara membaca: tiap baris = 30 menit; tanggal dan jam di kiri dalam UTC (WIB = UTC+7). Garis tipis rata
+                  berarti getaran kecil; coretan panjang dan tebal berarti ada gempa atau guguran. MAGMA tidak menyertakan
+                  waktu pembaruan gambar: bila tanggal di pojok kiri atas bukan hari ini atau hanya beberapa baris yang
+                  terisi, rekaman terbaru stasiun ini belum dikirim MAGMA.
+                </span>
+              )}
             </figcaption>
           </figure>
         ) : (

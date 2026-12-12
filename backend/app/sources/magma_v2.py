@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 import logging
 import re
@@ -145,6 +146,17 @@ def _classify_quake_line_into_bucket(qtype: str) -> str:
     return "lainnya"
 
 
+# shortcut: mengenali satu gambar pengganti MAGMA ("Data helicorder tidak tersedia", 1200x720) lewat hash;
+# bila MAGMA mengganti gambar penggantinya, tambahkan hash barunya di sini.
+MAGMA_HELICORDER_PLACEHOLDER_SHA256 = frozenset(
+    {"246a3fa742df2b4ea1578398775ac9670d76865f22b91e69afe081fb48059241"}
+)
+
+
+def is_magma_placeholder_image(raw: bytes) -> bool:
+    return hashlib.sha256(raw).hexdigest() in MAGMA_HELICORDER_PLACEHOLDER_SHA256
+
+
 def _to_proxy_url(raw_url: str) -> str:
     clean = (raw_url or "").strip()
     if not clean:
@@ -268,7 +280,7 @@ class MagmaOpenApiV2Client:
         now_m = time.monotonic()
         cached = self._image_bytes_cache.get(clean)
         if cached and (now_m - cached[0]) < 600.0:
-            return cached[1], cached[2]
+            return (cached[1], cached[2]) if cached[2] else None
         headers = {"User-Agent": "Magnovac/2.0 (Hackathon PVMBG Coordination)"}
         if parsed.hostname.lower() == "vsi.esdm.go.id":
             tok = await self._ensure_bearer_token(force_refresh=False)
@@ -281,6 +293,10 @@ class MagmaOpenApiV2Client:
                 if resp.status_code == 200 and ctype.startswith("image/") and resp.content:
                     if len(self._image_bytes_cache) > 64:
                         self._image_bytes_cache.clear()
+                    if is_magma_placeholder_image(resp.content):
+                        # Gambar "tidak tersedia" bukan rekaman: jawab 404 agar frontend pindah stasiun.
+                        self._image_bytes_cache[clean] = (now_m, ctype, b"")
+                        return None
                     self._image_bytes_cache[clean] = (now_m, ctype, resp.content)
                     return ctype, resp.content
         except Exception:
@@ -840,6 +856,8 @@ class MagmaOpenApiV2Client:
             raw_url = str(prev.get("url") or "")
             if not raw_url:
                 continue
+            # Thumbnail MAGMA hanya 400x240 (garis tak terbaca); gambar penuh 1200x720.
+            raw_url = raw_url.replace("?size=thumb", "").replace("&size=thumb", "")
             items.append(
                 HelicorderItemSchema(
                     id=int(row.get("id") or 0),

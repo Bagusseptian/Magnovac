@@ -213,6 +213,27 @@ export interface DashboardPayload {
   events: EventItem[];
   replay: ReplayStatus;
   mqtt_connected: boolean;
+  /** Teks rekomendasi level aktif: PVMBG (Live, sama dengan laporan VAR) atau skenario (Simulasi). Kosong bila tidak terverifikasi. */
+  official_recommendation?: string;
+  danger_zones?: DangerZones | null;
+}
+
+/** Zona bahaya yang dibaca dari teks rekomendasi PVMBG (backend/app/danger_zones.py). */
+export interface DangerSector {
+  label: string;
+  /** Busur searah jarum jam [mulai, akhir], derajat dari utara. */
+  arcs: [number, number][];
+  km: number;
+  rivers: string[];
+  sentence: string;
+}
+
+export interface DangerZones {
+  radius_km: number | null;
+  radius_sentence: string;
+  sectors: DangerSector[];
+  crater_only: boolean;
+  max_km: number | null;
 }
 
 export interface ScenarioSummary {
