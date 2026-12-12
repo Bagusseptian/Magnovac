@@ -143,6 +143,9 @@ def build_quake_history_series(
         d = today - timedelta(days=offset)
         wave = ((offset * 7 + level * 3) % 11) - 5
         factor = 1.0 if offset == 0 else max(0.45, 0.85 + wave * 0.06)
+        if offset < 3:
+            # Data latihan: 3 hari terakhir ikut naik bersama level skenario agar tren kegempaan ikut berubah
+            factor *= 1.0 + 0.6 * (level - 1)
         series.append(
             DailyQuakePoint(
                 date=d.isoformat(),

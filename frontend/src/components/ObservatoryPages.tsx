@@ -3322,6 +3322,20 @@ export function ObservatoryPages({
                   Lihat semua →
                 </button>
               </div>
+              {data.current_state.seismograph.quake_trend?.status === "MENINGKAT" && (
+                <div className="admin-device-item quake-trend-admin-item">
+                  <div>
+                    <strong>
+                      <span aria-hidden="true">▲</span> Tren gempa {data.current_state.volcano_name} meningkat
+                      {data.active_mode === "SIMULATION" ? " (data latihan)" : ""}
+                    </strong>
+                    <div className="admin-meta-note">
+                      {data.current_state.seismograph.quake_trend.headline} Tinjau kesiapan pos evakuasi, sirene, dan
+                      daftar warga rentan. Olahan dari laporan PVMBG, bukan perubahan status resmi.
+                    </div>
+                  </div>
+                </div>
+              )}
               {(adminOverview?.need_help.length ?? 0) === 0 ? (
                 <p className="admin-meta-note">Tidak ada warga yang meminta bantuan saat ini.</p>
               ) : (

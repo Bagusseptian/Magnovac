@@ -6022,3 +6022,63 @@ input:focus-visible,
   font-weight: 500;
   opacity: 0.8;
 }
+
+/* Tren kegempaan (olahan VAR PVMBG) — status selalu ditulis dengan ikon + kata, bukan warna saja */
+.quake-trend-box {
+  margin-top: 12px;
+  padding: 14px;
+  border-radius: 14px;
+  background: var(--prim-white);
+  border: 1px solid var(--color-border);
+  border-left: 6px solid var(--prim-slate-600);
+}
+.quake-trend-box[data-status="MENINGKAT"] { border-left-color: var(--prim-level-3); background: #fff7ef; }
+.quake-trend-box[data-status="STABIL"] { border-left-color: var(--prim-level-1); }
+.quake-trend-box[data-status="MENURUN"] { border-left-color: var(--prim-observatory-500); }
+.quake-trend-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.quake-trend-title { margin: 0; font-size: 1rem; color: var(--prim-navy-900); }
+.quake-trend-sub { margin: 2px 0 0; font-size: 0.8rem; color: var(--prim-slate-600); }
+.quake-trend-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-weight: 800;
+  font-size: 0.82rem;
+  color: var(--prim-white);
+  background: var(--prim-slate-600);
+  white-space: nowrap;
+}
+.quake-trend-badge[data-status="MENINGKAT"] { background: #a64a00; }
+.quake-trend-badge[data-status="STABIL"] { background: var(--prim-level-1); }
+.quake-trend-badge[data-status="MENURUN"] { background: var(--prim-observatory-700); }
+.quake-trend-headline { margin: 10px 0 6px; font-weight: 700; color: var(--prim-navy-900); line-height: 1.45; }
+.quake-trend-period { margin: 0 0 8px; font-size: 0.8rem; color: var(--prim-slate-600); line-height: 1.45; }
+.quake-trend-table-wrap { overflow-x: auto; }
+.quake-trend-table { width: 100%; }
+.quake-trend-table th, .quake-trend-table td { padding: 8px 6px; vertical-align: top; }
+.quake-trend-table th[scope="row"] { font-weight: 700; min-width: 120px; }
+.quake-trend-table td, .quake-trend-table thead th:not(:first-child) { white-space: nowrap; }
+.quake-trend-meaning { display: block; font-weight: 400; font-size: 0.76rem; color: var(--prim-slate-600); }
+.quake-trend-table tr[data-direction="NAIK"] .quake-trend-dir { color: #a64a00; font-weight: 800; }
+.quake-trend-table tr[data-direction="TURUN"] .quake-trend-dir { color: var(--prim-observatory-700); font-weight: 700; }
+.quake-trend-actions { margin-top: 10px; }
+.quake-trend-actions ul { margin: 6px 0 10px; padding-left: 20px; line-height: 1.5; }
+@media (max-width: 420px) {
+  .quake-trend-table th[scope="row"] { min-width: 104px; }
+  .quake-trend-table th, .quake-trend-table td { padding: 6px 4px; font-size: 0.8rem; }
+}
+.quake-trend-admin-item { border-left: 4px solid var(--prim-level-3); background: #fff7ef; }
+@media (max-width: 767px) {
+  /* Tabel bertumpuk di HP: tiap angka diberi label kolomnya */
+  .quake-trend-table thead { display: none; }
+  .quake-trend-table td { display: flex; justify-content: space-between; gap: 8px; padding: 2px 0; }
+  .quake-trend-table td::before { content: attr(data-label); color: var(--prim-slate-600); font-weight: 600; }
+}

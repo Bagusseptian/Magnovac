@@ -31,6 +31,7 @@ from app.models import (
 MAGMA_MIN_INTERVAL_SEC = 3.2  # jeda minimum antar request ke MAGMA (aturan polling: >= 3 detik)
 # Batas antre permintaan data: lebih dari ini, pakai cache terakhir agar sambungan browser tidak tertahan.
 MAGMA_MAX_QUEUE_WAIT_SEC = 8.0
+VAR_HISTORY_MAX_PAGES = 5
 
 
 class MagmaQueueBusy(Exception):
@@ -1087,7 +1088,8 @@ class MagmaOpenApiV2Client:
         end_d = (utc_today - timedelta(days=1)).isoformat()
 
         rows: list[dict[str, Any]] = []
-        for pg in (1, 2, 3):
+        # Merapi melapor per 6 jam (±15 laporan per halaman ≈ 4 hari), jadi 14 hari butuh sampai 5 halaman.
+        for pg in range(1, VAR_HISTORY_MAX_PAGES + 1):
             res = await self.fetch_cached_json(
                 f"v2:var:hist:{clean}:p{pg}",
                 "/api/v2/volcano/var/filter",
@@ -1104,8 +1106,9 @@ class MagmaOpenApiV2Client:
                     batch = inner.get("data") or []
                     last_pg = int(inner.get("last_page") or 1)
                 elif isinstance(inner, list):
+                    # Format paginasi Laravel: daftar di "data", info halaman di tingkat yang sama
                     batch = inner
-                    last_pg = 1
+                    last_pg = int(raw.get("last_page") or 1)
                 else:
                     batch = []
                     last_pg = 1
@@ -1133,10 +1136,18 @@ class MagmaOpenApiV2Client:
             if tgl:
                 grouped.setdefault(tgl, []).append(lap)
 
+        # Hari tanpa laporan 24 jam hanya dipakai bila semua laporan per periodenya lengkap. Hari ini (belum
+        # selesai) atau hari di batas halaman terakhir akan tampak lebih sepi dari kenyataan, jadi dilewati.
+        periods_per_day = max(
+            (len({str(l.get("noticenumber") or "")[-4:] for l in laps}) for laps in grouped.values()),
+            default=0,
+        )
         series: list[DailyQuakePoint] = []
-        for tgl in sorted(grouped.keys())[-days:]:
+        for tgl in sorted(grouped.keys()):
             day_laps = grouped[tgl]
             daily_24 = [l for l in day_laps if str(l.get("noticenumber") or "").endswith("2400")]
+            if not daily_24 and len({str(l.get("noticenumber") or "")[-4:] for l in day_laps}) < periods_per_day:
+                continue
             chosen_laps = daily_24[:1] if daily_24 else day_laps
             counts = {
                 "tektonik_jauh": 0,
@@ -1164,7 +1175,7 @@ class MagmaOpenApiV2Client:
                         bucket = _classify_quake_line_into_bucket(m_q.group(2))
                         counts[bucket] += int(m_q.group(1))
             series.append(DailyQuakePoint(date=tgl, **counts))
-        return series
+        return series[-days:]
 
     async def fetch_volcano_observation(self, volcano_id: str):
         """Bangun SourceObservation resmi dari endpoint JSON /api/v2/volcano/var/{code} tanpa mengubah status PVMBG."""

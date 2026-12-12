@@ -281,6 +281,10 @@ test.describe("Magnovac Mode Warga, Dasbor Admin, & Animasi Vulkanik", () => {
     await adminGo(page, "Sumber Data");
     await page.getByRole("button", { name: "Langkah berikutnya" }).click();
     await page.getByRole("button", { name: "Langkah berikutnya" }).click(); // Level III
+    // Tren kegempaan (data latihan) naik bersama level: muncul di "Perlu Tindakan Sekarang" petugas
+    await adminGo(page, "Ringkasan");
+    await expect(page.locator(".quake-trend-admin-item")).toContainText("meningkat (data latihan)");
+    await expect(page.locator(".quake-trend-admin-item")).toContainText("bukan perubahan status resmi");
     await page.getByRole("button", { name: "Lihat Tampilan Warga" }).click();
     await closeEws(page);
     await page.locator(".slide-cta-btn").click();
@@ -303,6 +307,12 @@ test.describe("Magnovac Mode Warga, Dasbor Admin, & Animasi Vulkanik", () => {
     await expect(page.locator("body")).toContainText("Seismogram —");
     await expect(page.locator("body")).toContainText("Grafik Kegempaan");
     await expect(page.locator(".stacked-svg-wrap")).toBeVisible();
+    const trendBox = page.locator(".quake-trend-box");
+    await expect(trendBox).toHaveAttribute("data-status", "MENINGKAT");
+    await expect(trendBox).toContainText("Tren Kegempaan (data latihan)");
+    await expect(trendBox).toContainText("Status resmi tetap Level III (Siaga)");
+    await expect(trendBox).toContainText("Yang bisa Anda lakukan");
+    await trendBox.screenshot({ path: `${SCREENSHOT_DIR}/desktop-tren-kegempaan.png` });
     await expect(page.locator("body")).toContainText("Tektonik Jauh");
     await expect(page.locator("body")).toContainText("VONA ORANGE");
     await expect(page.locator("body")).toContainText("Klimatologi & Laju Angin");
@@ -500,6 +510,9 @@ test.describe("Magnovac Mode Warga, Dasbor Admin, & Animasi Vulkanik", () => {
     await page.getByRole("tab", { name: "Seismogram" }).click();
     await page.waitForTimeout(350);
     await assertNoMobileClipping("Detail-Seismogram");
+    if ((await page.locator(".quake-trend-box").count()) > 0) {
+      await page.locator(".quake-trend-box").screenshot({ path: `${SCREENSHOT_DIR}/mobile-360-tren-kegempaan.png` });
+    }
 
     await page.getByRole("tab", { name: "Peta KRB" }).click();
     await page.waitForTimeout(350);

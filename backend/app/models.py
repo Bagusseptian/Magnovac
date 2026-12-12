@@ -4,9 +4,11 @@ from datetime import datetime, timezone
 from enum import Enum
 from typing import Any, Literal, Optional
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 from sqlalchemy import Boolean, DateTime, Float, Integer, String, Text, UniqueConstraint
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
+
+from app.quake_trend import QuakeTrend, analyze_quake_trend
 
 
 def utc_now() -> datetime:
@@ -150,6 +152,13 @@ class SeismographReading(BaseModel):
     climatology: ClimatologyInfo = Field(default_factory=ClimatologyInfo)
     vona: VonaInfo = Field(default_factory=VonaInfo)
     eruption: EruptionMetrics = Field(default_factory=EruptionMetrics)
+    # Selalu dihitung ulang dari quake_history_series, jadi tidak bisa berbeda dari data yang ditampilkan.
+    quake_trend: Optional[QuakeTrend] = None
+
+    @model_validator(mode="after")
+    def _derive_quake_trend(self) -> "SeismographReading":
+        self.quake_trend = analyze_quake_trend(self.quake_history_series) if self.quake_history_series else None
+        return self
 
 
 class ParameterSet(BaseModel):

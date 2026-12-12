@@ -44,6 +44,30 @@ export interface DailyQuakePoint {
   lainnya?: number;
 }
 
+export interface QuakeTrendCategory {
+  key: string;
+  label: string;
+  meaning: string;
+  recent_avg: number;
+  baseline_avg: number;
+  ratio: number | null;
+  direction: "NAIK" | "TURUN" | "STABIL";
+}
+
+/** Olahan Magnovac dari laporan VAR PVMBG (backend app/quake_trend.py). Bukan status resmi. */
+export interface QuakeTrend {
+  status: "MENINGKAT" | "STABIL" | "MENURUN" | "DATA_KURANG";
+  headline: string;
+  report_days: number;
+  recent_dates: string[];
+  baseline_from: string;
+  baseline_to: string;
+  baseline_days: number;
+  categories: QuakeTrendCategory[];
+  actions: string[];
+  disclaimer: string;
+}
+
 export interface ClimatologyInfo {
   weather: string;
   wind_speed_label: string;
@@ -91,6 +115,7 @@ export interface SeismographReading {
   climatology?: ClimatologyInfo;
   vona?: VonaInfo;
   eruption?: EruptionMetrics;
+  quake_trend?: QuakeTrend | null;
 }
 
 export interface ShelterSuggestion {

@@ -15,6 +15,8 @@ const WORDS: Array<[RegExp, string]> = [
   [/(\d)\s?°/g, "$1 derajat"],
   [/(\d)\s?%/g, "$1 persen"],
   [/(\d)\s?x\b/g, "$1 kali"],
+  [/(\d)\s?×/g, "$1 kali"],
+  [/\/hari\b/g, " per hari"],
   [/\bWIB\b/g, "waktu Indonesia barat"],
   [/\bWITA\b/g, "waktu Indonesia tengah"],
   [/\bWIT\b/g, "waktu Indonesia timur"],

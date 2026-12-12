@@ -1,5 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import type { CurrentState, HelicorderItem } from "../types";
+import { QuakeTrendCard } from "./QuakeTrendCard";
+
+const OFFICIAL_LEVEL_TEXT = ["", "Level I (Normal)", "Level II (Waspada)", "Level III (Siaga)", "Level IV (Awas)"];
 
 interface Props {
   state: CurrentState;
@@ -386,6 +389,14 @@ export function SeismographPanel({
               </div>
             );
           })()}
+
+          {seis.quake_trend && (
+            <QuakeTrendCard
+              trend={seis.quake_trend}
+              isSimulation={isSimulation}
+              officialLevelText={OFFICIAL_LEVEL_TEXT[state.confirmed_level] || `Level ${state.confirmed_level}`}
+            />
+          )}
 
           <table className="data-table" style={{ marginTop: "10px" }}>
             <tbody>
