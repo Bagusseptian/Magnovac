@@ -41,12 +41,18 @@ export function DangerZoneCard({ zones, distanceKm, bearingDeg, volcanoName, isS
       break;
     case "SECTOR": {
       const s = verdict.sector;
-      const rivers = s.rivers.length ? s.rivers.join(", ") : "sungai yang berhulu di puncak";
-      headline = `Lokasi Anda searah sektor ${s.label} sejauh ${km(s.km)} yang disebut ${who}.`;
-      detail =
-        `Lokasi Anda ${where}. Daerah bahaya di sektor ini mengikuti alur ${rivers}. ` +
-        "Magnovac tidak tahu jarak rumah Anda ke sungai itu: bila Anda dekat alur sungai tersebut, Anda berada di daerah bahaya.";
-      action = "Jauhi alur sungai tersebut, terutama saat hujan, dan ikuti arahan BPBD.";
+      if (s.rivers.length) {
+        headline = `Lokasi Anda searah sektor ${s.label} sejauh ${km(s.km)} yang disebut ${who}.`;
+        detail =
+          `Lokasi Anda ${where}. Daerah bahaya di sektor ini mengikuti alur ${s.rivers.join(", ")}. ` +
+          "Magnovac tidak tahu jarak rumah Anda ke sungai itu: bila Anda dekat alur sungai tersebut, Anda berada di daerah bahaya.";
+        action = "Jauhi alur sungai tersebut, terutama saat hujan, dan ikuti arahan BPBD.";
+      } else {
+        // Sektor tanpa nama sungai = larangan untuk seluruh area sektor itu.
+        headline = `Lokasi Anda di dalam sektor ${s.label} sejauh ${km(s.km)} yang disebut ${who}.`;
+        detail = `Lokasi Anda ${where}. Di area sektor ini tidak boleh ada aktivitas.`;
+        action = "Jangan beraktivitas di area ini; tinggalkan dan ikuti arahan BPBD.";
+      }
       break;
     }
     case "NEAR":

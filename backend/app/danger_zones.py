@@ -135,7 +135,8 @@ def parse_danger_zones(text: str) -> Optional[DangerZones]:
             )
 
     if zones.radius_km is None and not zones.sectors:
-        if re.search(r"\bkawah\b", clean, re.I):
+        # Harus berupa larangan ("tidak ... kawah"), bukan deskripsi visual seperti "Asap kawah nihil".
+        if any(re.search(r"\b(tidak|jangan|dilarang)\b.*\bkawah\b", x, re.I) for x in _sentences(clean)):
             zones.crater_only = True
             return zones
         return None

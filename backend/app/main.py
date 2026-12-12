@@ -1120,6 +1120,9 @@ async def get_volcano_live_report(volcano_id: str) -> dict[str, Any]:
             if hz.level == obs.level and hz.recommendation:
                 official_rec = hz.recommendation
                 break
+        # Sama dengan dasbor: hanya teks dari laporan yang diambil (activity_summary), bukan data contoh bawaan.
+        if official_rec.strip() != (obs.activity_summary or "").strip():
+            official_rec = ""
         from app.sources.magma import MAGMA_VOLCANO_CODES
         from app.sources.magma_v2 import _tz_from_lon
 

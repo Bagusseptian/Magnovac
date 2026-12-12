@@ -67,6 +67,8 @@ def test_compound_directions_and_thousands():
 def test_empty_or_unrelated_text():
     assert parse_danger_zones("") is None
     assert parse_danger_zones("Ikuti arahan BPBD setempat.") is None
+    # Deskripsi visual (teks pengganti saat rekomendasi kosong) bukan larangan kawah.
+    assert parse_danger_zones("Gunung api terlihat jelas. Asap kawah nihil.") is None
 
 
 def test_dashboard_live_only_trusts_text_from_fetched_var():
@@ -107,3 +109,38 @@ def test_two_sectors_in_one_sentence_stay_separate():
         "selatan–barat daya": (7.0, ["Sungai Boyong", "Sungai Krasak"]),
         "tenggara": (5.0, ["Sungai Gendol"]),
     }
+
+
+def test_report_endpoint_ignores_seed_text_when_var_has_no_recommendation(monkeypatch):
+    import asyncio
+    from datetime import datetime, timezone
+    from types import SimpleNamespace
+
+    import app.main as main_mod
+
+    seed = "Warga menjauhi radius 3 km dari puncak."  # data contoh bawaan, bukan teks PVMBG
+    obs = SimpleNamespace(
+        level=2,
+        report_id="TEST-1",
+        observed_at=datetime(2026, 12, 13, tzinfo=timezone.utc),
+        activity_summary="Gunung api terlihat jelas. Asap kawah nihil.",  # rekomendasi VAR kosong -> teks visual
+        seismograph=None,
+        parameter_set=SimpleNamespace(
+            volcano_name="Gunung Uji",
+            level_label="Waspada",
+            wind_direction_deg=90,
+            wind_direction_label="Timur",
+            hazard_zones=[SimpleNamespace(level=2, recommendation=seed)],
+        ),
+    )
+
+    async def fake_fetch(_name):
+        return SimpleNamespace(ok=True, observation=obs, error_message=None)
+
+    monkeypatch.setattr(main_mod.magma_v2_client, "has_credentials", lambda: True)
+    monkeypatch.setattr(main_mod.magma_v2_client, "fetch_volcano_observation", fake_fetch)
+    main_mod._volcano_report_cache.pop("gunung-uji", None)
+    payload = asyncio.run(main_mod.get_volcano_live_report("gunung-uji"))
+    main_mod._volcano_report_cache.pop("gunung-uji", None)
+    assert payload["official_recommendation"] == ""
+    assert payload["danger_zones"] is None
