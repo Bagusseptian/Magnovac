@@ -4250,9 +4250,13 @@ input:focus-visible,
     gap: 12px;
   }
 
+  /* HP: model 3D diperkecil agar status gunung sudah terlihat di layar pertama */
   .detail-stage-card {
-    min-height: 310px;
+    min-height: 0;
     padding: 14px;
+  }
+  .detail-planet-stage canvas {
+    max-width: 200px;
   }
 
   .hero-planet-stage.detail-planet-stage {
@@ -4628,7 +4632,8 @@ input:focus-visible,
 }
 
 .eq-mag--shallow { background: var(--eq-shallow-color, #DC2626); }
-.eq-mag--mid { background: var(--eq-mid-color, #EA580C); }
+/* #EA580C dengan teks putih hanya 3,6:1; #C2410C lolos AA */
+.eq-mag--mid { background: #C2410C; }
 .eq-mag--deep { background: var(--eq-deep-color, #1D4ED8); }
 
 .eq-item-meta {
@@ -6110,7 +6115,17 @@ input:focus-visible,
   .quake-trend-table th[scope="row"] { min-width: 104px; }
   .quake-trend-table th, .quake-trend-table td { padding: 6px 4px; font-size: 0.8rem; }
 }
-.quake-trend-admin-item { border-left: 4px solid var(--prim-level-3); background: #fff7ef; }
+/* Dasbor petugas bertema gelap: latar krem membuat teks putih tak terbaca */
+.quake-trend-admin-item { border-left: 4px solid var(--prim-level-3) !important; background: rgba(232, 114, 12, 0.16) !important; }
+.quake-trend-admin-item strong { color: #ffd2a8; }
+.zone-cards-stack { display: grid; gap: 16px; margin-bottom: 16px; }
+.zone-cards-stack:empty { display: none; }
+.zone-shortcut {
+  display: block; width: 100%; margin-top: 12px; min-height: 48px; padding: 10px 16px;
+  border: 2px solid var(--prim-observatory-700); border-radius: 12px; background: #fff;
+  color: var(--prim-observatory-700); font-weight: 700; font-size: 1rem; text-align: left; cursor: pointer;
+}
+.zone-shortcut:hover, .zone-shortcut:focus-visible { background: var(--prim-mist-100, #eef2f8); }
 @media (max-width: 767px) {
   /* Tabel bertumpuk di HP: tiap angka diberi label kolomnya */
   .quake-trend-table thead { display: none; }
@@ -6241,8 +6256,6 @@ input:focus-visible,
 .quake-plain-visual { margin: 10px 0; line-height: 1.5; }
 .quake-plain-foot { margin: 10px 0; font-size: 0.88rem; color: var(--prim-slate-600); line-height: 1.45; }
 .seismogram-empty-line { margin: 0 0 12px; padding: 10px 12px; border-radius: 10px; background: var(--prim-cloud-100); color: var(--prim-slate-600); font-size: 0.92rem; }
-.seismo-tech { margin-top: 12px; border-top: 1px solid var(--prim-mist-200); padding-top: 8px; }
-.seismo-tech summary { cursor: pointer; min-height: 44px; display: flex; align-items: center; font-weight: 700; color: var(--prim-observatory-700); }
 
 /* Rencana Siaga Keluarga */
 .family-plan { margin-top: 16px; }

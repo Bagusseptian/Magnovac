@@ -365,6 +365,10 @@ export default function App() {
   // Bila izin GPS browser sudah diberikan sebelumnya, otomatis posisikan aplikasi pada lokasi pengguna
   useEffect(() => {
     if (typeof navigator === "undefined" || !("geolocation" in navigator)) return;
+    // Di APK Android, membaca GPS saat aplikasi dibuka memunculkan dialog izin tanpa diminta warga.
+    // Di sana GPS hanya dibaca saat tombol "Gunakan GPS" ditekan.
+    const cap = (window as Window & { Capacitor?: { isNativePlatform?: () => boolean } }).Capacitor;
+    if (cap?.isNativePlatform?.()) return;
     const permApi = (navigator as Navigator & { permissions?: Permissions }).permissions;
     if (!permApi || typeof permApi.query !== "function") return;
 

@@ -405,38 +405,6 @@ export function SeismographPanel({
             />
           )}
 
-          <details className="seismo-tech">
-            <summary>Rincian teknis (untuk petugas)</summary>
-            <div className="seismogram-stats">
-              <div className="seismogram-stat">
-                <span>Amplitudo maks (semua jenis)</span>
-                <strong>{seis.amplitude_mm} mm</strong>
-              </div>
-              <div className="seismogram-stat">
-                <span>Total gempa satu periode laporan</span>
-                <strong>{seis.quake_count_6h}x</strong>
-              </div>
-              <div className="seismogram-stat">
-                <span>Jenis terbanyak</span>
-                <strong>{seis.quake_count_6h > 0 ? seis.dominant_event : "—"}</strong>
-              </div>
-            </div>
-          <table className="data-table" style={{ marginTop: "10px" }}>
-            <tbody>
-              {state.volcano_id === "merapi" && (
-                // Penahan lonjakan tunggal hanya berjalan untuk gunung pantauan utama.
-                <tr>
-                  <th scope="row">Status lonjakan tunggal</th>
-                  <td>
-                    {state.anomaly_flag
-                      ? "Terdeteksi lonjakan sesaat (ditandai titik merah, tidak memicu alarm)"
-                      : "Stabil mengikuti tren siklus tervalidasi"}
-                  </td>
-                </tr>
-              )}
-            </tbody>
-          </table>
-          </details>
           <p className="panel-footnote">
             {isSimulation
               ? "Mode latihan: semua angka & grafik di panel ini adalah skenario latihan, bukan data PVMBG."

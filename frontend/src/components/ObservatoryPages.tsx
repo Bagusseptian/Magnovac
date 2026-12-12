@@ -1506,10 +1506,11 @@ export function ObservatoryPages({
                     </div>
                   )}
 
-                  <div className="geohazard-feed-tabs" role="tablist" aria-label="Pilih jenis kabar terbaru">
+                  <div className="geohazard-feed-tabs" role="group" aria-label="Pilih jenis kabar terbaru">
                     <button
                       type="button"
                       className={`btn ${geohazardFeedTab === "notices" ? "btn--active" : ""}`}
+                      aria-pressed={geohazardFeedTab === "notices"}
                       onClick={() => setGeohazardFeedTab("notices")}
                     >
                       Kabar letusan ({notices.length})
@@ -1517,6 +1518,7 @@ export function ObservatoryPages({
                     <button
                       type="button"
                       className={`btn ${geohazardFeedTab === "gm" ? "btn--active" : ""}`}
+                      aria-pressed={geohazardFeedTab === "gm"}
                       onClick={() => setGeohazardFeedTab("gm")}
                     >
                       Tanah longsor ({groundMovements.length})
@@ -1524,13 +1526,14 @@ export function ObservatoryPages({
                     <button
                       type="button"
                       className={`btn ${geohazardFeedTab === "press" ? "btn--active" : ""}`}
+                      aria-pressed={geohazardFeedTab === "press"}
                       onClick={() => setGeohazardFeedTab("press")}
                     >
                       Siaran pers ({geohazardOverview?.press_releases?.length || 0})
                     </button>
                   </div>
 
-                  <div className="eq-items-scroll" style={{ marginTop: "10px" }}>
+                  <div className="eq-items-scroll" style={{ marginTop: "10px" }} tabIndex={0} role="region" aria-label="Daftar kabar terbaru">
                     {geohazardFeedTab === "notices" &&
                       (notices.length === 0 ? (
                         <p className="panel-subtitle">Belum ada kabar letusan terbaru.</p>
@@ -2233,7 +2236,7 @@ export function ObservatoryPages({
                   { id: "ringkasan", label: "Ringkasan" },
                   { id: "laporan", label: "Laporan" },
                   { id: "seismograf", label: "Seismogram" },
-                  { id: "peta", label: "Peta KRB" },
+                  { id: "peta", label: "Zona & Peta" },
                 ] as Array<{ id: DetailTab; label: string }>
               ).map((tab) => (
                 <button
@@ -2424,26 +2427,10 @@ export function ObservatoryPages({
                 <div className="citizen-speak-row">
                   <SpeakButton text={citizenSummary} label="Dengarkan ringkasan untuk saya" size="besar" />
                 </div>
-
-                {trustedZones && (
-                  <DangerZoneCard
-                    zones={trustedZones}
-                    distanceKm={selectedEval.distanceKm}
-                    bearingDeg={selectedEval.bearingDeg}
-                    volcanoName={viewVolcanoName}
-                    isSimulation={recKind === "SCENARIO"}
-                  />
-                )}
-
-                {viewRain && (
-                  <LaharRainCard
-                    rain={viewRain}
-                    volcanoName={viewVolcanoName}
-                    level={confirmedLevel}
-                    rivers={zoneRivers}
-                    recommendation={recKind !== "GUIDANCE" ? officialRecommendationText : ""}
-                    tz={viewReportTz as LocalTz}
-                  />
+                {(trustedZones || viewRain) && (
+                  <button type="button" className="btn btn--secondary zone-shortcut" onClick={() => onDetailTabChange("peta")}>
+                    Cek zona bahaya, hujan &amp; lahar untuk rumah Anda →
+                  </button>
                 )}
 
                 {activeAlert && (
@@ -2538,9 +2525,6 @@ export function ObservatoryPages({
                   </button>
                 </div>
 
-                <div className="btn-row" style={{ marginTop: "10px" }}>
-                  <SpeakButton text={citizenSummary} label="Dengarkan status" />
-                </div>
               </div>
             </div>
 
@@ -2941,7 +2925,7 @@ export function ObservatoryPages({
                         )}
                       </div>
                     </form>
-                    <div className="eq-items-scroll">
+                    <div className="eq-items-scroll" tabIndex={0} role="region" aria-label="Daftar gempa terkini">
                       {earthquakes.length === 0 ? (
                         <div className="eq-empty-box">
                           <p className="panel-subtitle">Tidak ada titik gempa cocok dengan filter saat ini.</p>
@@ -3038,6 +3022,29 @@ export function ObservatoryPages({
               data-pos={detailTab === "peta" ? "center" : "right"}
               aria-hidden={detailTab !== "peta"}
             >
+              <div className="zone-cards-stack">
+                {trustedZones && (
+                  <DangerZoneCard
+                    zones={trustedZones}
+                    distanceKm={selectedEval.distanceKm}
+                    bearingDeg={selectedEval.bearingDeg}
+                    volcanoName={viewVolcanoName}
+                    isSimulation={recKind === "SCENARIO"}
+                  />
+                )}
+
+                {viewRain && (
+                  <LaharRainCard
+                    rain={viewRain}
+                    volcanoName={viewVolcanoName}
+                    level={confirmedLevel}
+                    rivers={zoneRivers}
+                    recommendation={recKind !== "GUIDANCE" ? officialRecommendationText : ""}
+                    tz={viewReportTz as LocalTz}
+                  />
+                )}
+
+              </div>
               <div className="two-col-grid">
                 <KrbEvacuationMap
                   parameterSet={data.parameter_set}

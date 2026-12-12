@@ -7,12 +7,14 @@ import hmac
 import json
 import logging
 import math
+import os
 import re
 import threading
 import time
 import uuid
 from contextlib import asynccontextmanager
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 from typing import Any, Optional
 
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
@@ -2150,3 +2152,12 @@ async def websocket_stream(websocket: WebSocket) -> None:
         _ws_clients.discard(websocket)
     except Exception:
         _ws_clients.discard(websocket)
+
+
+# Deploy satu layanan (Render): backend juga menyajikan hasil build frontend dari FRONTEND_DIST.
+# Dipasang paling akhir agar semua rute /api tetap didahulukan. Saat pengembangan lokal folder ini tidak ada.
+_frontend_dist = Path(os.getenv("FRONTEND_DIST", "")) if os.getenv("FRONTEND_DIST") else None
+if _frontend_dist and _frontend_dist.is_dir():
+    from fastapi.staticfiles import StaticFiles
+
+    app.mount("/", StaticFiles(directory=_frontend_dist, html=True), name="frontend")

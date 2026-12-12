@@ -232,7 +232,7 @@ test.describe("Magnovac Mode Warga, Dasbor Admin, & Animasi Vulkanik", () => {
     await expect(page.locator("body")).toContainText("Erupsi, Guguran Lava & VONA — Gunung Tangkuban Parahu");
     await page.screenshot({ path: `${SCREENSHOT_DIR}/desktop-wide-tangkuban-seismogram.png` });
 
-    await page.getByRole("tab", { name: "Peta KRB" }).click();
+    await page.getByRole("tab", { name: "Zona & Peta" }).click();
     await page.waitForTimeout(420);
     await expect(page.locator("body")).toContainText("Alun-Alun Lembang");
     await page.screenshot({ path: `${SCREENSHOT_DIR}/desktop-wide-tangkuban-krb.png` });
@@ -291,6 +291,10 @@ test.describe("Magnovac Mode Warga, Dasbor Admin, & Animasi Vulkanik", () => {
     await page.getByRole("button", { name: "Lihat Tampilan Warga" }).click();
     await closeEws(page);
     await page.locator(".slide-cta-btn").click();
+    // Ringkasan dibuat ringkas: tombol suara besar untuk lansia di sini, zona & hujan di tab Zona & Peta
+    await expect(page.getByRole("button", { name: "Dengarkan ringkasan untuk saya" })).toBeVisible();
+    await page.getByRole("button", { name: /Cek zona bahaya/ }).click();
+    await expect(page.getByRole("tab", { name: "Zona & Peta" })).toHaveAttribute("aria-selected", "true");
     // Zona bahaya dibaca dari teks rekomendasi skenario: diberi label latihan, bukan rekomendasi PVMBG
     const dangerBox = page.locator(".danger-zone-box");
     await expect(dangerBox).toBeVisible();
@@ -301,9 +305,7 @@ test.describe("Magnovac Mode Warga, Dasbor Admin, & Animasi Vulkanik", () => {
     await expect(page.locator("body")).toContainText("Rekomendasi Skenario Latihan (Level III)");
     await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
     await dangerBox.screenshot({ path: `${SCREENSHOT_DIR}/desktop-zona-bahaya.png`, style: SHOT_STYLE });
-    // Tombol suara besar untuk warga lansia, dan kartu hujan-lahar (data model, bukan peringatan resmi)
-    await expect(page.getByRole("button", { name: "Dengarkan ringkasan untuk saya" })).toBeVisible();
-    await expect(page.locator(".speak-btn").first()).toBeVisible();
+    // Kartu hujan-lahar (data model, bukan peringatan resmi) ada di tab Zona & Peta
     const laharBox = page.locator(".lahar-box");
     if ((await laharBox.count()) > 0) {
       await expect(laharBox).toContainText("bukan peringatan resmi");
@@ -355,7 +357,7 @@ test.describe("Magnovac Mode Warga, Dasbor Admin, & Animasi Vulkanik", () => {
     await page.waitForTimeout(420);
     await page.screenshot({ path: `${SCREENSHOT_DIR}/desktop-level3.png` });
 
-    await page.getByRole("tab", { name: "Peta KRB" }).click();
+    await page.getByRole("tab", { name: "Zona & Peta" }).click();
     await expect(page.locator("body")).toContainText("Zona KRB dan rute evakuasi");
     await expect(page.locator(".screen-detail .osm-radar-shell .osm-map-canvas.leaflet-container")).toBeVisible();
     await expect(page.locator(".screen-detail .shelter-advice-box")).toContainText("Saran Zona Berlindung");
@@ -442,7 +444,7 @@ test.describe("Magnovac Mode Warga, Dasbor Admin, & Animasi Vulkanik", () => {
     await page.waitForTimeout(420);
     await expect(page.locator("body")).toContainText("Erupsi, Guguran Lava & VONA — Gunung Sumbing");
 
-    await page.getByRole("tab", { name: "Peta KRB" }).click();
+    await page.getByRole("tab", { name: "Zona & Peta" }).click();
     await page.waitForTimeout(420);
     await expect(page.locator("body")).toContainText("GOR Samapta Kota Magelang");
     await expect(page.locator("body")).toContainText("Wilayah Magelang Aman dari KRB Langsung");
@@ -545,6 +547,9 @@ test.describe("Magnovac Mode Warga, Dasbor Admin, & Animasi Vulkanik", () => {
     };
 
     if ((await page.locator(".danger-zone-box").count()) > 0) {
+      await page.getByRole("tab", { name: "Zona & Peta" }).click();
+      await page.waitForTimeout(450);
+      await assertNoMobileClipping("Detail-Zona");
       await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
       await page.locator(".danger-zone-box").screenshot({ path: `${SCREENSHOT_DIR}/mobile-360-zona-bahaya.png`, style: SHOT_STYLE });
     }
@@ -560,7 +565,7 @@ test.describe("Magnovac Mode Warga, Dasbor Admin, & Animasi Vulkanik", () => {
       await page.locator(".quake-trend-box").screenshot({ path: `${SCREENSHOT_DIR}/mobile-360-tren-kegempaan.png`, style: SHOT_STYLE });
     }
 
-    await page.getByRole("tab", { name: "Peta KRB" }).click();
+    await page.getByRole("tab", { name: "Zona & Peta" }).click();
     await page.waitForTimeout(350);
     await assertNoMobileClipping("Detail-PetaKRB");
 

@@ -1,0 +1,30 @@
+# Blueprint Render: satu web service Docker (backend + frontend). Lihat README bagian "Deploy ke Render".
+services:
+  - type: web
+    name: magnovac
+    runtime: docker
+    plan: free
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /api/health
+    envVars:
+      - key: APP_ENV
+        value: production
+      - key: ADMIN_PASSWORD
+        sync: false            # diisi sendiri di Render, jangan ditulis di repo
+      - key: SESSION_SECRET
+        generateValue: true
+      - key: MAGMA_APP_ID
+        sync: false
+      - key: MAGMA_SECRET_KEY
+        sync: false
+      # Broker MQTT publik agar ESP32 di Wokwi bisa tersambung ke server deploy.
+      - key: MQTT_HOST
+        value: broker.hivemq.com
+      - key: MQTT_PORT
+        value: "1883"
+      - key: MQTT_SERVER_USER
+        value: ""
+      - key: MQTT_SERVER_PASS
+        value: ""
+      - key: MQTT_TOPIC_PREFIX
+        value: tukangrongsok-magnovac

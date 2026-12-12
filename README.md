@@ -1,159 +1,231 @@
-# Magnovac — Platform Mitigasi, Koordinasi Respons & Peringatan Dini Gunung Api
+# Magnovac — Kenali Risikonya, Siapkan Responsnya
 
-Aplikasi web dan middleware IoT untuk membantu warga sekitar gunung api memahami status terkini, melakukan latihan evakuasi, mempelajari mitigasi kesehatan dan pertanian/peternakan, serta menerima peringatan melalui perangkat ESP32 berbasis MQTT.
+Magnovac mengubah data resmi gunung api dari **MAGMA Indonesia (PVMBG)** menjadi informasi yang bisa langsung dipahami dan dipakai oleh warga di sekitar gunung api, petugas posko, dan sirene dusun.
 
-Dikembangkan oleh **Tim Tukang Rongsok** (Muhammad Bagus Septian, Gilang, Angelyn) untuk MAGMA API Hack 2026.
+Dibuat oleh **Tim Tukang Rongsok** (Muhammad Bagus Septian, Gilang, Angelyn) untuk MAGMA API Hack 2026.
 
-> **Kejujuran data:** semua angka gunung api (level, gempa, VONA, angin) hanya ditampilkan bila berasal dari MAGMA Indonesia/PVMBG, BMKG, atau model Open-Meteo, lengkap dengan sumber & waktunya. Bila belum termuat, aplikasi menulis "belum tersedia", tidak mengisi angka perkiraan. Mode Simulasi selalu diberi label latihan.
-
-> **Keterangan resmi:** Aplikasi ini adalah alat edukasi dan simulasi. Keputusan evakuasi resmi selalu mengikuti **PVMBG**, **BNPB**, dan **BPBD** setempat.
+> Magnovac adalah alat edukasi dan koordinasi, **bukan kanal peringatan resmi**. Keputusan evakuasi selalu mengikuti PVMBG, BNPB, dan BPBD setempat.
 
 ---
 
-## Arsitektur & Fitur Utama
-- **Sumber Data & Ketahanan (`VolcanoDataSource`):**
-  - `MagmaSource`: mengambil laporan publik terbaru dari portal resmi MAGMA Indonesia (`https://magma.esdm.go.id/v1/gunung-api/laporan`). Jika gagal atau timeout, state terakhir dipertahankan dengan label `"Data terakhir diperbarui X menit lalu"` tanpa memicu alarm palsu.
-  - `ReplaySource`: memutar skenario `normal.json`, `eskalasi_bertahap.json`, dan `darurat.json` dengan kontrol putar/jeda/langkah dan kecepatan `1x`, `10x`, `60x`.
-  - **Anti-alarm palsu:** kenaikan level wajib terbaca konsisten pada 2 siklus berturut-turut; penurunan level memakai histeresis; lonjakan tunggal dicatat sebagai anomali.
-  - **Pemisahan data `LIVE` vs `SIMULATION`:** terpisah pada tingkat basis data dan setiap payload MQTT.
-- **Notifikasi IoT (MQTT + Mosquitto Auth/ACL):**
-  - Topik: `gunung/{id}/notif`, `gunung/{id}/device/{device_id}/status` (retained + LWT `OFFLINE`), `gunung/{id}/device/{device_id}/ack`.
-  - Autentikasi user/password dan pembatasan ACL per topik di `mosquitto/acl`.
-- **Satu Tampilan untuk Semua (Inklusif):**
-  - Tidak ada pilihan profil: satu tampilan untuk semua warga — anak, dewasa, lansia, dan penyandang disabilitas — tanpa perlu memilih profil.
-  - Aksesibilitas aktif untuk semua orang: target sentuh minimum `44 px`, ikon geometris per level, ARIA live region, navigasi keyboard penuh, tombol **Putar suara** / **Bacakan** (Web Speech API `id-ID`), peringatan darurat yang ikut dibacakan, getar (`Vibration API`) saat level berubah, dan takarir ringkas video.
-  - Materi edukasi, evakuasi, dan kuis memuat langkah inklusif (pendamping tetap, peluit, alat bantu & baterai cadangan, jalur bebas hambatan).
-- **Fokus Agri, Simulasi Evakuasi, dan Gamifikasi Opsional:**
-  - Sakelar khusus untuk dampak pertanian/ternak/pompa irigasi, latihan evakuasi berurutan, dan kuis lokal tanpa papan peringkat publik.
+## Daftar isi
+1. [Untuk siapa aplikasi ini](#1-untuk-siapa-aplikasi-ini)
+2. [Coba langsung tanpa instalasi](#2-coba-langsung-tanpa-instalasi)
+3. [Tur singkat: tampilan warga](#3-tur-singkat-tampilan-warga)
+4. [Tur singkat: dasbor petugas](#4-tur-singkat-dasbor-petugas)
+5. [Simulasi sirene dusun dengan Wokwi](#5-simulasi-sirene-dusun-dengan-wokwi-tanpa-perangkat-fisik)
+6. [Aplikasi Android (APK)](#6-aplikasi-android-apk)
+7. [Menjalankan di komputer sendiri](#7-menjalankan-di-komputer-sendiri)
+8. [Deploy ke Render](#8-deploy-ke-render)
+9. [Sumber data dan kejujuran data](#9-sumber-data-dan-kejujuran-data)
+10. [Pengujian](#10-pengujian)
+11. [Struktur folder](#11-struktur-folder)
+12. [Batasan yang diketahui](#12-batasan-yang-diketahui)
+13. [Lisensi](#13-lisensi)
 
 ---
 
-## Akun Petugas, Cakupan Wilayah & Sumber Data (v2.2)
-- **Admin Pusat Nasional:** `ADMIN_USERNAME` / `ADMIN_PASSWORD` di `backend/.env`. Melihat seluruh Indonesia dan satu-satunya yang dapat memverifikasi laporan korban.
-- **Petugas Posko Wilayah:** tambahkan dari **Dasbor Petugas → Akun Petugas** (sandi disimpan sebagai hash PBKDF2), atau lewat `.env` dengan `OFFICER_ACCOUNTS=user:sandi:KODE;user2:sandi2:KODE2` (KODE = kode gunung MAGMA, mis. `MER` Merapi, `SMR` Semeru). Petugas wilayah hanya melihat dan mengelola alert, konfirmasi warga, dan laporan untuk gunungnya.
-- **Peringatan darurat layar penuh:** warga di dalam radius alert langsung melihat layar peringatan (bunyi, getar, notifikasi HP bila diizinkan lewat Menu → "Aktifkan notifikasi peringatan darurat"). Alert mode Simulasi selalu bertanda **LATIHAN**.
-- **Smart Alert berbasis lokasi:** setiap alert punya titik pusat (koordinat puncak dari MAGMA) dan radius km. Warga hanya menerima alert yang radiusnya mencakup lokasinya.
-- **Sumber setiap angka di layar** dirinci di `docs/PRD.md` bagian 6b dan `docs/OPEN_SOURCE_LICENSES.md` (MAGMA Indonesia PVMBG, BMKG TEWS, Open-Meteo CC BY 4.0, serta input petugas/warga).
+## 1. Untuk siapa aplikasi ini
+
+| Pengguna | Kebutuhan | Yang disediakan Magnovac |
+|---|---|---|
+| **Warga di sekitar gunung api**, terutama **lansia** dan keluarga dengan anggota yang perlu dibantu | Tahu apakah rumahnya berbahaya dan apa yang harus dilakukan, tanpa harus paham istilah vulkanologi | Status resmi dalam bahasa sehari-hari, posisi rumah terhadap zona bahaya resmi, tombol **Bacakan** (suara bahasa Indonesia) di setiap kartu, peringatan darurat layar penuh, Rencana Siaga Keluarga |
+| **Petugas posko / BPBD / relawan** | Mengirim peringatan tepat sasaran dan tahu warga mana yang butuh bantuan | Dasbor petugas: Smart Alert berbasis radius, rekap jawaban warga ("Aman / Menuju pos / Butuh bantuan"), laporan korban dan pengungsi, tugas mitigasi, sirene IoT |
+| **Perangkat dusun** (sirene) | Membunyikan sirene saat ada peringatan, juga untuk warga yang tidak memegang HP | Firmware ESP32 lewat MQTT: lampu per level, sirene, tombol konfirmasi |
+
+Banyak warga di lereng gunung adalah orang tua. Karena itu tampilannya satu untuk semua orang: huruf besar, tombol besar (minimal 44 px), setiap level ditandai warna **dan** ikon **dan** angka Romawi **dan** nama level, serta semua kartu penting bisa dibacakan.
 
 ---
 
-## Mengunggah ke GitHub & Kerja Tim
-- **Yang tidak ikut terunggah** (diatur `.gitignore`): `backend/.env` (kredensial MAGMA & sandi), basis data `*.db`, `.venv/`, `node_modules/`, `dist/`, dan hasil uji. Kredensial hanya ada di `.env` lokal; contoh isiannya di `.env.example`.
-- **Sandi bawaan hanya untuk lokal:** `ADMIN_PASSWORD` dan `SESSION_SECRET` bawaan ada di kode publik. Backend menolak menyala bila nilai bawaan ini dipakai dengan `APP_ENV=production`.
-- **CI otomatis** (`.github/workflows/ci.yml`): setiap *push*/*pull request* menjalankan `pytest` backend, `npm run build` (type-check + build) frontend, dan `npm audit`.
-- **Langkah pertama kali:**
-  ```bash
-  git checkout main
-  git merge fitur/magnovac-v2.4
-  git remote add origin https://github.com/<akun-anda>/magnovac.git
-  git push -u origin main
-  ```
-- **Uji E2E tanpa internet:** `E2E_OFFLINE=1 npx playwright test` (backend & frontend harus sudah berjalan) Bila sandi admin di `.env` bukan bawaan, isi `E2E_ADMIN_PASSWORD` saat menjalankan uji.
-- **Sirene ESP32 di Wokwi (demo MQTT):** lihat `firmware/wokwi/README.md`; skrip demo ada di `docs/DEMO.md`.
+## 2. Coba langsung tanpa instalasi
+
+| | |
+|---|---|
+| **Alamat aplikasi** | *(diisi setelah deploy, lihat bagian 8)* |
+| **Akun petugas** | nama pengguna dan kata sandi ada di formulir pengumpulan |
+| **APK Android** | halaman [Releases](../../releases) repositori ini |
+
+Catatan untuk juri:
+- Server gratis Render "tidur" bila sepi. Pembukaan pertama bisa makan waktu sekitar 1 menit; setelah itu normal.
+- Aplikasi memakai **data Live MAGMA** bila tersedia. Untuk melihat semua fitur peringatan tanpa menunggu gunung naik status, masuk sebagai petugas lalu pilih **Sumber Data → Simulasi**. Semua yang tampil dalam mode ini diberi label **LATIHAN**.
 
 ---
 
-## Cara Menjalankan
+## 3. Tur singkat: tampilan warga
 
-### 0. Paling Cepat di Windows (`jalankan-dev.bat`)
-Klik ganda `jalankan-dev.bat` di folder proyek. Skrip membuka dua jendela: backend FastAPI (dengan `--reload`, jadi perubahan kode langsung terpakai) dan frontend Vite. Bila muncul spanduk oranye "Server backend masih versi lama", tutup jendela backend lama lalu jalankan skrip ini lagi.
+1. **Pilih lokasi.** Tekan **Gunakan GPS**, atau buka **Menu** lalu pilih salah satu wilayah contoh (mis. *Desa Tegalmulyo, Kemalang, Klaten*). Aplikasi mencari gunung api dalam radius dampak dari lokasi itu.
+2. **Beranda.** Kartu gunung menampilkan level resmi, jarak rumah dari puncak, dan arah angin. Tekan tombol panah kuning untuk membuka detail.
+3. **Tab Ringkasan.** Status dalam satu kalimat, tombol besar **Dengarkan ringkasan untuk saya**, dan peringatan pintar bila ada.
+4. **Tab Laporan.** Laporan pengamatan resmi PVMBG (teks rekomendasi tampil utuh, tidak diubah).
+5. **Tab Seismogram.** Kartu **Kabar Getaran**: jumlah gempa dari laporan PVMBG diterjemahkan ke bahasa sehari-hari ("gempa dari gunung" vs "gempa dari patahan bumi"), ditambah tren 14 hari dan gambar seismogram stasiun dengan panduan cara membacanya.
+6. **Tab Zona & Peta.** Posisi rumah terhadap **zona bahaya resmi** (dibaca dari rekomendasi PVMBG), prakiraan **hujan & lahar** 24 jam, dan peta KRB.
+7. **Simulasi evakuasi** (tombol di beranda): latihan langkah demi langkah dan kartu **Rencana Siaga Keluarga**. Isi siapa saja di rumah, kendaraan, dan pendamping; aplikasi menyusun rencana yang bisa dibacakan dan dibagikan ke keluarga lewat WhatsApp. Isian hanya disimpan di HP warga.
+8. **Peringatan darurat.** Bila petugas mengirim Smart Alert dan rumah warga berada di dalam radiusnya, muncul layar penuh dengan bunyi, getar, dan suara. Warga menjawab **Saya aman / Menuju pos / Butuh bantuan**.
 
-### 1. Dengan Satu Perintah (`docker compose up`)
-1. Salin berkas lingkungan dan isi kredensial MQTT Anda:
+---
+
+## 4. Tur singkat: dasbor petugas
+
+Buka **Menu → Dasbor Admin**, lalu masuk dengan akun petugas.
+
+1. **Ringkasan:** hal yang perlu ditindaklanjuti sekarang (warga yang minta bantuan, tren gempa yang naik).
+2. **Sumber Data:** pilih **Live MAGMA** atau **Simulasi**. Di Simulasi pilih skenario *Eskalasi bertahap* dan tekan **Langkah berikutnya** untuk menaikkan level I → IV.
+3. **Smart Alert:** pilih level, radius (km), pesan, dan centang **Bunyikan sirene dusun**. Hanya warga di dalam radius yang menerima.
+4. **Kondisi Warga:** rekap jawaban warga dan siapa yang butuh dijemput.
+5. **Korban & Pengungsi, Tugas Mitigasi, Pos & Zona Aman:** pencatatan lapangan. Laporan korban baru dianggap resmi setelah diverifikasi Admin Pusat.
+6. **Sirene IoT:** status perangkat ESP32 (ONLINE/OFFLINE) dan konfirmasi dari tombol di perangkat.
+7. **Akun Petugas:** tambah petugas wilayah (hanya bisa melihat gunungnya sendiri), nonaktifkan, atau ganti sandi.
+
+Di HP, menu dasbor ada di navigasi bawah; menu lain di tombol **Lainnya**.
+
+---
+
+## 5. Simulasi sirene dusun dengan Wokwi (tanpa perangkat fisik)
+
+Wokwi adalah simulator ESP32 di browser. ESP32 virtual dan server Magnovac bertemu di broker MQTT publik `broker.hivemq.com` dengan awalan topik `tukangrongsok-magnovac/`. Server deploy di Render sudah memakai broker ini, jadi langkah di bawah langsung tersambung ke aplikasi online.
+
+1. Buka https://wokwi.com/projects/new/esp32 (boleh tanpa login).
+2. Tab **sketch.ino**: hapus isinya, lalu tempel seluruh isi [`firmware/src/main.cpp`](firmware/src/main.cpp).
+3. Tab **diagram.json**: ganti isinya dengan [`firmware/wokwi/diagram.json`](firmware/wokwi/diagram.json).
+4. Tambah library: klik tab **Library Manager** → tombol **+** → cari dan pilih **PubSubClient** dan **ArduinoJson**. (Atau buat file `libraries.txt` berisi isi [`firmware/wokwi/libraries.txt`](firmware/wokwi/libraries.txt).)
+5. Tekan **▶ Start**. Tunggu sampai Serial Monitor menulis `[MQTT] Terhubung` dan LED biru menyala.
+6. Di dasbor petugas → **Sirene IoT**, perangkat `esp32-dusun-01` berubah menjadi **ONLINE**.
+7. Kirim **Smart Alert** dengan centang **Bunyikan sirene dusun** (atau naikkan level di Simulasi). LED di Wokwi mengikuti level: hijau (I), kuning (II), oranye (III), merah (IV). Di mode Simulasi lampu selalu berkedip, buzzer hanya berbunyi pendek di Level III–IV, dan sirene (LED merah besar lewat relay) tetap mati. Di mode Live sirene menyala putus-putus di Level III dan terus-menerus di Level IV.
+8. Tekan tombol **biru (ACK)** di Wokwi dan tahan sebentar. Buzzer diam, dan dasbor mencatat "Konfirmasi diterima dari Pos Dusun Kaliadem".
+
+| Komponen | Pin ESP32 | Fungsi |
+|---|---|---|
+| LED hijau, kuning, oranye, merah | GPIO 16, 17, 18, 19 | Level I–IV |
+| LED biru | GPIO 2 | Tersambung ke MQTT |
+| Buzzer | GPIO 26 | Nada peringatan |
+| Tombol biru (ACK) / abu (TEST) | GPIO 27 / 14 | Diamkan sirene dan kirim konfirmasi / uji lokal |
+| Modul relay (NPN) | GPIO 25 | Saklar sirene 12V (disimulasikan LED merah) |
+
+Catatan:
+- Simulasi Wokwi gratis berjalan lebih lambat dari waktu nyata, sehingga koneksi MQTT kadang tersambung ulang. Firmware langsung menyambung lagi dan pesan tetap diterima.
+- Broker publik tanpa sandi hanya untuk demo. Backend hanya menerima status dari perangkat yang terdaftar di **Sirene IoT**. Untuk perangkat lapangan pakai Mosquitto sendiri dengan sandi dan ACL (`docker-compose.yml`, folder `mosquitto/`).
+- Perangkat nyata: jangan sambungkan sirene 12V/220V ke pin ESP32. Pakai relay atau MOSFET dengan catu daya terpisah.
+
+Panduan lebih teknis ada di [`firmware/wokwi/README.md`](firmware/wokwi/README.md).
+
+---
+
+## 6. Aplikasi Android (APK)
+
+- Unduh APK dari halaman [Releases](../../releases), buka di HP Android 6 atau lebih baru, dan izinkan *Instal dari sumber tidak dikenal*.
+- APK membuka server Magnovac (tidak ada data atau kredensial di dalam APK). APK di Releases selalu menyebut server mana yang dipakainya.
+- Alternatif tanpa APK: buka alamat aplikasi di Chrome HP, lalu **⋮ → Tambahkan ke layar utama**.
+- GPS hanya diminta saat warga menekan **Gunakan GPS**, dan hanya bekerja bila server memakai HTTPS.
+
+Membangun APK sendiri (butuh JDK 21 dan Android SDK platform 35):
+```bash
+cd frontend
+npm run build
+CAP_SERVER_URL=https://alamat-aplikasi-anda npx cap sync android
+cd android
+./gradlew assembleDebug        # hasil: app/build/outputs/apk/debug/app-debug.apk
+```
+
+---
+
+## 7. Menjalankan di komputer sendiri
+
+Butuh **Python 3.11+** dan **Node.js 20+**.
+
+1. Salin `.env.example` menjadi `backend/.env`. Isi `MAGMA_APP_ID` dan `MAGMA_SECRET_KEY` bila punya kredensial MAGMA Open API (tanpa kredensial aplikasi tetap jalan dalam mode Simulasi).
+2. **Windows, cara cepat:** setelah dependensi terpasang (langkah 3, sekali saja), klik ganda `jalankan-dev.bat`. Skrip menghentikan server lama lalu membuka backend dan frontend.
+3. **Manual (semua OS):**
    ```bash
-   cp .env.example .env
-   ```
-2. Jalankan Mosquitto, Backend FastAPI, dan Frontend React/Nginx:
-   ```bash
-   docker compose up --build
-   ```
-3. Buka browser ke `http://localhost:5173`.
-
-### 2. Menjalankan Secara Lokal Tanpa Docker (Mode Pengembangan)
-1. **Backend:**
-   ```bash
+   # Terminal 1: backend
    cd backend
    python -m venv .venv
-   # Windows: .venv\Scripts\activate | Linux/macOS: source .venv/bin/activate
+   .venv\Scripts\activate          # Linux/macOS: source .venv/bin/activate
    pip install -r requirements.txt
-   uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
-   ```
-2. **Frontend:**
-   ```bash
+   uvicorn app.main:app --port 8000 --reload
+
+   # Terminal 2: frontend
    cd frontend
    npm install
    npm run dev
    ```
-3. Buka `http://localhost:5173`.
+4. Buka http://localhost:5173. Akun petugas lokal: `petugas` / `magnovac-posko-2026` (hanya untuk lokal; backend menolak sandi ini saat `APP_ENV=production`).
+
+Dengan Docker: `docker compose up --build` menjalankan Mosquitto (dengan sandi dan ACL), backend, dan frontend.
 
 ---
 
-## Cara Mengganti ke Data Live MAGMA PVMBG
-1. Pastikan variabel `MAGMA_BASE_URL=https://magma.esdm.go.id` aktif di `.env`.
-2. Pada bilah kontrol global di dashboard, klik **Live PVMBG**.
-3. Scheduler backend akan memeriksa `https://magma.esdm.go.id/v1/gunung-api/laporan` setiap `LIVE_POLL_SECONDS` detik (default `60`), atau klik **Periksa laporan terbaru sekarang** pada Blok 1.
-4. Untuk mengganti ke API JSON resmi PVMBG di masa depan, cukup ubah implementasi `MagmaSource` di `backend/app/sources/magma.py` tanpa mengubah `RuleEngine` maupun frontend.
+## 8. Deploy ke Render
+
+Repositori ini punya `Dockerfile` dan `render.yaml`: satu layanan web berisi backend dan frontend sekaligus, dengan HTTPS otomatis.
+
+1. Buat akun di https://render.com dan sambungkan akun GitHub yang memiliki repositori ini.
+2. **New → Blueprint**, pilih repositori `Magnovac`, cabang `main`. Render membaca `render.yaml`.
+3. Isi variabel yang diminta:
+   - `ADMIN_PASSWORD`: sandi akun `petugas` (buat yang panjang dan baru; jangan pakai sandi bawaan).
+   - `MAGMA_APP_ID` dan `MAGMA_SECRET_KEY`: kredensial MAGMA Open API.
+   - `SESSION_SECRET` dibuat otomatis oleh Render.
+4. **Apply**. Build pertama sekitar 5–10 menit. Setelah status **Live**, buka `https://<nama-layanan>.onrender.com/api/health`; harus muncul `"status":"ok"` dan `"mqtt_connected":true`.
+5. Bangun ulang APK dengan alamat tersebut (bagian 6) dan unggah ke Releases.
+
+Catatan versi gratis: layanan tidur setelah 15 menit tanpa pengunjung, dan basis data SQLite kembali ke data awal setiap layanan dijalankan ulang (akun dari variabel lingkungan tetap ada).
 
 ---
 
-## Cara Merakit Perangkat ESP32 & Simulasi Tanpa Hardware
+## 9. Sumber data dan kejujuran data
 
-### Opsi A: Simulator Perangkat Virtual (Python)
-Jika broker Mosquitto berjalan, jalankan perangkat virtual di terminal baru:
-```bash
-python firmware/virtual_device.py --device-id esp32-dusun-01 --auto-ack
+| Data | Sumber |
+|---|---|
+| Level gunung, laporan pengamatan (VAR), rekomendasi, jumlah gempa, gambar seismogram, VONA, notifikasi erupsi, CCTV | **MAGMA Indonesia Open API v2 (PVMBG)**, lewat backend (kredensial hanya di server) |
+| Gempa bumi terkini | **BMKG** |
+| Angin puncak dan prakiraan hujan | **Open-Meteo** (model, CC BY 4.0) |
+| Pos evakuasi, perangkat, laporan korban | Input petugas dan warga |
+
+Prinsip yang dipegang:
+- Angka hanya ditampilkan bila berasal dari sumber di atas, lengkap dengan sumber dan waktunya. Bila belum termuat, aplikasi menulis **"belum tersedia"**, bukan angka perkiraan.
+- Teks rekomendasi PVMBG ditampilkan utuh. Olahan aplikasi (tren gempa, posisi terhadap zona, rencana keluarga) selalu ditulis sebagai olahan, bukan status resmi.
+- Mode Simulasi selalu bertanda **LATIHAN** dan tidak pernah tercampur dengan data Live.
+- Login ke MAGMA paling banyak sekali per jam, data di-cache, dan ada jeda antarpanggilan.
+- Lokasi warga dibulatkan (±100 m) sebelum dikirim ke server.
+
+Rincian sumber setiap angka: [`docs/PRD.md`](docs/PRD.md) bagian 6b. Lisensi pihak ketiga: [`docs/OPEN_SOURCE_LICENSES.md`](docs/OPEN_SOURCE_LICENSES.md).
+
+---
+
+## 10. Pengujian
+
+| Perintah | Yang diuji |
+|---|---|
+| `cd backend && .venv\Scripts\python -m pytest` | Backend: aturan anti-alarm palsu, akses petugas per wilayah, zona bahaya, tren gempa, cuaca |
+| `cd frontend && npm run build` | Pemeriksaan tipe TypeScript dan build |
+| `cd frontend && npm run test:logic` | Pengucapan suara, zona bahaya, hujan-lahar, kabar getaran, rencana keluarga |
+| `cd frontend && npx playwright test` | Alur lengkap warga dan petugas, audit aksesibilitas axe-core (desktop dan HP 360 px), semua menu dasbor petugas |
+
+Uji E2E butuh backend dan frontend sudah berjalan. Bila sandi petugas lokal bukan bawaan, isi `E2E_ADMIN_PASSWORD`. CI GitHub Actions menjalankan pytest, build, cek logika, dan `npm audit` di setiap push.
+
+---
+
+## 11. Struktur folder
+
+```
+backend/      FastAPI + SQLite: klien MAGMA, aturan level, Smart Alert, MQTT
+frontend/     React + Vite: tampilan warga dan dasbor petugas; android/ = proyek APK (Capacitor)
+firmware/     ESP32 (PlatformIO) dan berkas Wokwi
+mosquitto/    Konfigurasi broker MQTT untuk perangkat lapangan
+docs/         PRD, desain, skrip demo, lisensi, tangkapan layar
+Dockerfile, render.yaml   Deploy satu layanan ke Render
 ```
 
-### Opsi B: Simulasi Wokwi / Hardware ESP32
-- Proyek PlatformIO tersedia di `firmware/platformio.ini` dan `firmware/src/main.cpp`.
-- Proyek Wokwi tersedia di `firmware/wokwi/diagram.json` dan `firmware/wokwi/wokwi.toml`.
-- **Pinout:**
-  - `GPIO 16, 17, 18, 19`: LED Level I (Hijau), II (Kuning), III (Oranye), IV (Merah)
-  - `GPIO 2`: LED indikator koneksi MQTT
-  - `GPIO 25`: Driver MOSFET / Relay sirine eksternal
-  - `GPIO 26`: Buzzer PWM lokal
-  - `GPIO 27`: Tombol `ACK` (ke GND, `INPUT_PULLUP`)
-  - `GPIO 14`: Tombol `TEST` lokal (ke GND, `INPUT_PULLUP`)
-- **Peringatan Keselamatan Catu Daya:** Jangan menghubungkan sirine 12V/220V langsung ke pin GPIO 3.3V ESP32. Gunakan modul MOSFET N-channel atau relay berisolasi optocoupler dengan catu daya eksternal terpisah.
+---
+
+## 12. Batasan yang diketahui
+
+- Nama pos pengungsian, rute dusun, dan perangkat sirene di basis data awal adalah **contoh data** (berlabel "contoh data") dan harus diganti sesuai dokumen BPBD sebelum dipakai di lapangan.
+- Gambar seismogram tergantung ketersediaan dari MAGMA per stasiun. Merapi tidak punya helicorder di MAGMA (dipantau BPPTKG).
+- Kualitas suara tergantung suara bahasa Indonesia yang terpasang di HP atau komputer.
+- APK belum diuji di semua merek HP; sudah diuji di emulator Android 15.
 
 ---
 
-## Pengujian Otomatis
-- **Backend (`pytest`):**
-  ```bash
-  backend\.venv\Scripts\pytest.exe backend\tests -v
-  ```
-- **Frontend E2E & Aksesibilitas (`Playwright` + `axe-core`):**
-  ```bash
-  cd frontend
-  npx playwright test
-  ```
-- **Pelafalan suara bahasa Indonesia:** `cd frontend && npm run test:speech`
+## 13. Lisensi
 
----
-
-## Memasang di Handphone (PWA)
-Setelah aplikasi di-deploy dengan HTTPS, buka alamatnya di Chrome (Android) lalu pilih **Tambahkan ke layar utama**; di iPhone pakai Safari → **Bagikan → Tambahkan ke Layar Utama**. Aplikasi terbuka layar penuh dengan ikon Magnovac. Aplikasi HP tetap memanggil backend Magnovac, bukan MAGMA langsung, jadi kredensial MAGMA tidak pernah masuk ke perangkat.
-
-### APK Android (Capacitor)
-APK membuka server Magnovac yang ditentukan saat build (API dan WebSocket tetap di server), jadi tidak ada data atau kredensial di dalam APK. Butuh JDK 21 dan Android SDK (platform 35).
-```bash
-cd frontend
-npm run build
-CAP_SERVER_URL=https://domain-anda npx cap sync android    # uji di Wi-Fi yang sama: http://IP-laptop:5173 (vite --host 0.0.0.0)
-cd android && ./gradlew assembleDebug                        # hasil: app/build/outputs/apk/debug/app-debug.apk
-```
-Setiap alamat server berubah, jalankan ulang `cap sync` lalu build. APK debug hanya untuk uji dan demo; untuk Play Store perlu build rilis yang ditandatangani.
-
----
-
-## Batasan yang Diketahui
-- Gambar seismogram helicorder diambil dari MAGMA per stasiun. Bila server MAGMA belum menyediakan gambar (respons "image source unavailable"), panel menulis "belum tersedia", bukan menggambar gelombang. Merapi tidak memiliki stasiun helicorder di MAGMA (dipantau BPPTKG).
-- MAGMA Indonesia (`magma.esdm.go.id`) tidak mengekspos REST JSON publik pada `/api/v1/home/vona` (mengembalikan `404`); adapter `MagmaSource` mem-parsing halaman HTML `/v1/gunung-api/laporan` dan dapat terpengaruh bila struktur HTML portal berubah.
-- Angka radius zona bahaya khusus, nama pos pengungsian, rute dusun, dan nomor darurat adalah **contoh data** yang wajib diganti sesuai dokumen BPBD setempat sebelum dipakai di lapangan.
-- Web Speech API memilih suara Indonesia terbaik yang terpasang (suara *Natural*/online di Edge, lalu Google Bahasa Indonesia); kualitas tetap bergantung pada suara bahasa Indonesia di sistem operasi dan peramban pengguna. Vibration API juga bergantung pada peramban.
-
----
-
-## Lisensi
-Kode sumber Magnovac dirilis dengan **Lisensi MIT** — lihat [`LICENSE`](LICENSE). Data MAGMA Indonesia (PVMBG), BMKG, Open-Meteo (CC BY 4.0), dan peta OpenStreetMap (ODbL) tetap mengikuti ketentuan pemiliknya; rincian di [`docs/OPEN_SOURCE_LICENSES.md`](docs/OPEN_SOURCE_LICENSES.md).
+Kode Magnovac berlisensi **MIT** ([`LICENSE`](LICENSE)). Data MAGMA Indonesia (PVMBG), BMKG, Open-Meteo (CC BY 4.0), dan OpenStreetMap (ODbL) mengikuti ketentuan pemiliknya.
