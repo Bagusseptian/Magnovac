@@ -135,6 +135,16 @@ python firmware/virtual_device.py --device-id esp32-dusun-01 --auto-ack
 ## Memasang di Handphone (PWA)
 Setelah aplikasi di-deploy dengan HTTPS, buka alamatnya di Chrome (Android) lalu pilih **Tambahkan ke layar utama**; di iPhone pakai Safari → **Bagikan → Tambahkan ke Layar Utama**. Aplikasi terbuka layar penuh dengan ikon Magnovac. Aplikasi HP tetap memanggil backend Magnovac, bukan MAGMA langsung, jadi kredensial MAGMA tidak pernah masuk ke perangkat.
 
+### APK Android (Capacitor)
+APK membuka server Magnovac yang ditentukan saat build (API dan WebSocket tetap di server), jadi tidak ada data atau kredensial di dalam APK. Butuh JDK 21 dan Android SDK (platform 35).
+```bash
+cd frontend
+npm run build
+CAP_SERVER_URL=https://domain-anda npx cap sync android    # uji di Wi-Fi yang sama: http://IP-laptop:5173 (vite --host 0.0.0.0)
+cd android && ./gradlew assembleDebug                        # hasil: app/build/outputs/apk/debug/app-debug.apk
+```
+Setiap alamat server berubah, jalankan ulang `cap sync` lalu build. APK debug hanya untuk uji dan demo; untuk Play Store perlu build rilis yang ditandatangani.
+
 ---
 
 ## Batasan yang Diketahui

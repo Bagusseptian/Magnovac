@@ -30,7 +30,7 @@ Jalankan ulang `jalankan-dev.bat`, lalu cek `http://localhost:8000/api/health` �
 | LED biru + resistor 220 Ω | GPIO 2 | Tersambung ke MQTT |
 | Buzzer | GPIO 26 | Nada peringatan |
 | Tombol ACK (biru) / TEST (abu) | GPIO 27 / 14 | Diamkan sirene + konfirmasi / uji lokal |
-| Modul relay (transistor `pnp`: IN HIGH = NO tersambung) | GPIO 25 | Saklar sirene |
+| Modul relay (transistor `npn`: IN HIGH = NO tersambung; `pnp` justru aktif saat IN LOW) | GPIO 25 | Saklar sirene |
 | LED merah "SIRENE 12V (simulasi)" + resistor 220 Ω | lewat relay NO dari 5V | Pengganti sirene 12V |
 
 Di perangkat nyata: relay/MOSFET menggerakkan sirene 12V dengan catu daya terpisah (jangan dari pin ESP32).

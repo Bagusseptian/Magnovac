@@ -30,6 +30,7 @@ import { SeismographPanel } from "./SeismographPanel";
 import { DangerZoneCard, describeDanger } from "./DangerZoneCard";
 import { LaharRainCard, describeRain } from "./LaharRainCard";
 import { SpeakButton } from "./SpeakButton";
+import { FamilyPlanCard } from "./FamilyPlanCard";
 import { HelicorderGuide } from "./HelicorderGuide";
 import type { LocalTz, RainOutlook } from "../utils/rainLahar";
 import { EmergencyAlertOverlay, alertSourceText, ewsActionText, type EwsNearestPost } from "./EmergencyAlertOverlay";
@@ -4525,6 +4526,21 @@ export function ObservatoryPages({
                     parameterSet={data.parameter_set}
                     volcanoName={viewVolcanoName}
                     localizedPosts={localizedPlan.posts}
+                    onNotify={onNotify}
+                  />
+                )}
+                {activePage === "evakuasi" && (
+                  <FamilyPlanCard
+                    volcanoName={viewVolcanoName}
+                    level={confirmedLevel}
+                    levelText={`${activeMeta.name} (Level ${activeMeta.roman})`}
+                    riskHeadline={
+                      dangerText
+                        ? dangerText.headline
+                        : `Rumah Anda sekitar ${selectedEval.distanceKm.toFixed(1)} km dari puncak. Zona bahaya resmi belum tersedia untuk gunung ini.`
+                    }
+                    isSimulation={isSim}
+                    nearestPost={localizedPlan.posts[0]?.name}
                     onNotify={onNotify}
                   />
                 )}

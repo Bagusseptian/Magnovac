@@ -17,7 +17,7 @@
     { "type": "wokwi-buzzer", "id": "bz1", "top": 90, "left": 220, "attrs": { "volume": "0.6" } },
     { "type": "wokwi-pushbutton", "id": "btnAck", "top": 180, "left": 140, "attrs": { "color": "blue", "label": "ACK" } },
     { "type": "wokwi-pushbutton", "id": "btnTest", "top": 180, "left": 230, "attrs": { "color": "grey", "label": "TEST" } },
-    { "type": "wokwi-relay-module", "id": "relay1", "top": 280, "left": 120, "attrs": { "transistor": "pnp" } },
+    { "type": "wokwi-relay-module", "id": "relay1", "top": 280, "left": 120, "attrs": { "transistor": "npn" } },
     { "type": "wokwi-resistor", "id": "rSiren", "top": 300, "left": 300, "attrs": { "value": "220" } },
     { "type": "wokwi-led", "id": "ledSiren", "top": 250, "left": 390, "attrs": { "color": "red", "label": "SIRENE 12V (simulasi)" } }
   ],

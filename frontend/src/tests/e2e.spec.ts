@@ -486,6 +486,14 @@ test.describe("Magnovac Mode Warga, Dasbor Admin, & Animasi Vulkanik", () => {
     await page.getByRole("button", { name: "Mulai latihan" }).click();
     await expect(page.locator(".toast-bar")).toContainText("Latihan dimulai");
 
+    // Rencana Siaga Keluarga: pilihan anggota mengubah langkah, dan tersimpan di HP
+    const plan = page.locator(".family-plan");
+    await expect(plan).toContainText("Rencana Siaga Keluarga (latihan)");
+    await plan.getByText("Ada lansia").click();
+    await expect(plan.locator(".family-plan-result")).toContainText("Untuk keluarga kami");
+    await expect(plan.getByRole("button", { name: "Bacakan rencana" })).toBeVisible();
+    await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem("magnovac_rencana_keluarga") || "{}").lansia)).toBe(true);
+
     await page.getByRole("button", { name: "Edukasi & mitigasi" }).click();
     await expect(page.locator("body")).toContainText("Fokus pertanian dan peternakan");
 

@@ -68,3 +68,21 @@ const empty = describeQuakes([], "", undefined);
 assert.ok(!empty.hasData);
 assert.match(empty.headline, /bukan berarti gunung tenang/);
 console.log("quakePlain OK");
+
+// Rencana Siaga Keluarga
+import { buildFamilyPlan, EMPTY_PLAN, planToText } from "../src/utils/familyPlan.ts";
+const ctx = { volcanoName: "Gunung Merapi", level: 3, levelText: "Siaga (Level III)", riskHeadline: "Anda di dalam radius 3 km.", isSimulation: true };
+const fp = buildFamilyPlan({ ...EMPTY_PLAN, lansia: true, ternak: true, transport: "JEMPUTAN", pendamping: "Pak Darmo", pendampingTelp: "0812", titikKumpul: "Balai Desa" }, ctx);
+assert.match(fp.risk[0], /\(latihan\)/);
+assert.match(fp.now[1], /rentan berangkat lebih dulu/);
+assert.ok(fp.family.some((l) => l.startsWith("Pak Darmo menemani")));
+assert.ok(fp.family.some((l) => /Jangan kembali menjemput ternak/.test(l)));
+assert.ok(fp.family.some((l) => /butuh jemputan/.test(l)));
+assert.ok(fp.contacts.includes("Pendamping: Pak Darmo, 0812."));
+assert.ok(fp.contacts[0].includes("112"));
+const empty2 = buildFamilyPlan(EMPTY_PLAN, { ...ctx, level: 9, isSimulation: false });
+assert.match(empty2.now[0], /Segera menuju titik kumpul/); // level dijepit ke IV
+assert.ok(empty2.family.some((l) => /Titik kumpul belum dipilih/.test(l)));
+assert.ok(!empty2.family.some((l) => /menemani/.test(l)));
+assert.match(planToText(fp, "Gunung Merapi"), /^RENCANA SIAGA KELUARGA \(Gunung Merapi\)/);
+console.log("familyPlan OK");

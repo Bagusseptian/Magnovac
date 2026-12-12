@@ -189,7 +189,10 @@ void ensureMqtt() {
   if (now - lastMqttAttemptMs < 4000) return;
   lastMqttAttemptMs = now;
 
-  String clientId = String("device-") + DEVICE_ID + "-" + String((uint32_t)ESP.getEfuseMac(), HEX);
+  // Akhiran acak: semua ESP32 di Wokwi memakai MAC yang sama, jadi ID klien bisa kembar di broker publik
+  // dan broker memutus salah satunya berulang-ulang.
+  String clientId = String("device-") + DEVICE_ID + "-" + String((uint32_t)ESP.getEfuseMac(), HEX) + "-" +
+                    String(esp_random() & 0xFFFF, HEX);
   // Last Will and Testament (LWT) retained "OFFLINE"
   bool hasAuth = MQTT_USER[0] != '\0';
   bool ok = hasAuth

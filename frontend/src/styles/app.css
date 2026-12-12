@@ -6243,3 +6243,21 @@ input:focus-visible,
 .seismogram-empty-line { margin: 0 0 12px; padding: 10px 12px; border-radius: 10px; background: var(--prim-cloud-100); color: var(--prim-slate-600); font-size: 0.92rem; }
 .seismo-tech { margin-top: 12px; border-top: 1px solid var(--prim-mist-200); padding-top: 8px; }
 .seismo-tech summary { cursor: pointer; min-height: 44px; display: flex; align-items: center; font-weight: 700; color: var(--prim-observatory-700); }
+
+/* Rencana Siaga Keluarga */
+.family-plan { margin-top: 16px; }
+.family-plan-tagline { margin: 0 0 12px; font-size: 1rem; color: var(--prim-slate-600); }
+.family-plan-field { border: 0; padding: 0; margin: 0 0 14px; display: grid; gap: 6px; }
+.family-plan-field legend { font-weight: 800; font-size: 1rem; margin-bottom: 6px; color: var(--ink-strong); }
+.family-plan-choices { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 8px; }
+.family-plan-choice { display: flex; align-items: center; gap: 8px; min-height: 48px; padding: 8px 12px; border: 2px solid var(--prim-mist-300); border-radius: 12px; cursor: pointer; font-weight: 700; }
+.family-plan-choice[data-on="true"] { border-color: var(--prim-navy-900); background: var(--prim-cloud-100); }
+.family-plan-choice input { width: 20px; height: 20px; accent-color: var(--prim-navy-900); }
+.family-plan-inputs { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px; margin-bottom: 14px; }
+.family-plan-inputs label { display: grid; gap: 4px; font-size: 0.92rem; font-weight: 700; color: var(--ink-strong); }
+.family-plan-inputs input { min-height: 48px; padding: 8px 12px; font-size: 1rem; border: 1.5px solid var(--color-border-strong); border-radius: var(--radius-control); background: #fff; color: var(--ink-strong); }
+.family-plan-result { padding: 14px 16px; border: 2px solid var(--prim-navy-900); border-radius: 14px; background: #fff; }
+.family-plan-result h4 { margin: 10px 0 4px; font-size: 1rem; color: var(--prim-observatory-700); }
+.family-plan-result h4:first-child { margin-top: 0; }
+.family-plan-result ul { margin: 0; padding-left: 20px; display: grid; gap: 4px; line-height: 1.5; }
+.family-plan-actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 12px; align-items: center; }
