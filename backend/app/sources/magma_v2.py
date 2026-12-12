@@ -29,6 +29,11 @@ from app.models import (
 )
 
 MAGMA_MIN_INTERVAL_SEC = 3.2  # jeda minimum antar request ke MAGMA (aturan polling: >= 3 detik)
+# Setelah login gagal, jangan coba login lagi selama ini. Tanpa jeda, setiap permintaan data mencoba login
+# ulang dan menunggu timeout, sehingga endpoint /api/v2/* butuh > 60 dtk dan menghabiskan 6 koneksi browser
+# (login petugas & ganti mode ikut macet). Aturan panitia: endpoint login dipanggil maksimal 1x per jam,
+# termasuk percobaan yang gagal, jadi jedanya satu jam penuh.
+MAGMA_LOGIN_FAIL_BACKOFF_SEC = 3600.0
 
 ALLOWED_IMAGE_HOSTS = {
     "magma.vsi.esdm.go.id",
@@ -209,6 +214,7 @@ class MagmaOpenApiV2Client:
         self._lock: Optional[asyncio.Lock] = None
         self._lock_loop: Optional[asyncio.AbstractEventLoop] = None
         self._last_upstream_call_mono: float = 0.0
+        self._login_blocked_until_mono: float = 0.0
         self._key_locks: dict[str, asyncio.Lock] = {}
         self._key_locks_loop: Optional[asyncio.AbstractEventLoop] = None
         self._photo_ok_cache: dict[str, tuple[float, bool]] = {}
@@ -310,6 +316,9 @@ class MagmaOpenApiV2Client:
                     if force_refresh and seconds_since_login < 30:
                         return row.token
 
+                if time.monotonic() < self._login_blocked_until_mono:
+                    return row.token if row else None
+
                 login_url = f"{s.magma_api_base_url.rstrip('/')}/api/login/stakeholder"
                 try:
                     await self._respect_rate_limit()
@@ -325,11 +334,24 @@ class MagmaOpenApiV2Client:
                         resp.raise_for_status()
                         body = resp.json()
                 except Exception as exc:
-                    logger.warning("MAGMA v2 login gagal (%s); memakai token cache bila masih ada.", type(exc).__name__)
+                    self._login_blocked_until_mono = time.monotonic() + MAGMA_LOGIN_FAIL_BACKOFF_SEC
+                    status = getattr(getattr(exc, "response", None), "status_code", None)
+                    logger.warning(
+                        "MAGMA v2 login gagal (%s%s); tidak mencoba login lagi selama %d menit.",
+                        type(exc).__name__,
+                        f" HTTP {status}" if status else "",
+                        int(MAGMA_LOGIN_FAIL_BACKOFF_SEC // 60),
+                    )
                     return row.token if row else None
 
-                token = str(body.get("token") or "").strip()
+                token = str(body.get("token") or "").strip() if isinstance(body, dict) else ""
                 if not token:
+                    self._login_blocked_until_mono = time.monotonic() + MAGMA_LOGIN_FAIL_BACKOFF_SEC
+                    logger.warning(
+                        "MAGMA v2 login tidak mengembalikan token (kunci respons: %s); tidak mencoba lagi selama %d menit.",
+                        sorted(body.keys()) if isinstance(body, dict) else type(body).__name__,
+                        int(MAGMA_LOGIN_FAIL_BACKOFF_SEC // 60),
+                    )
                     return row.token if row else None
 
                 exp_dt = _parse_iso_or_local(body.get("expired_at")) or (now + timedelta(hours=24))

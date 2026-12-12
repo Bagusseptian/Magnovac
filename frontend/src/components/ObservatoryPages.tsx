@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
+import { createPortal } from "react-dom";
 import type {
   AdminOverview,
   AdminSession,
@@ -25,14 +26,16 @@ import type {
 import { LevelShapeIcon } from "./LevelShapeIcon";
 import { LowPolyVolcanoCanvas } from "./LowPolyVolcanoCanvas";
 import { SeismographPanel } from "./SeismographPanel";
-import { EmergencyAlertOverlay } from "./EmergencyAlertOverlay";
+import { EmergencyAlertOverlay, ewsActionText, type EwsNearestPost } from "./EmergencyAlertOverlay";
 import { KrbEvacuationMap } from "./KrbEvacuationMap";
 import { OsmImpactRadarMap } from "./OsmImpactRadarMap";
 import { BlockEvakuasi } from "./BlockEvakuasi";
 import { BlockEdukasi } from "./BlockEdukasi";
 import { BlockGamifikasi } from "./BlockGamifikasi";
 import {
+  bearingDegFromVolcano,
   buildLocationAwareEvacuationPlan,
+  compassDirectionFromDeg,
   getHazardZonesForVolcano,
   normalizeVolcanoKey,
   PRESET_USER_LOCATIONS,
@@ -777,6 +780,8 @@ export function ObservatoryPages({
   const [creatingAlert, setCreatingAlert] = useState(false);
   const [newAlertVolcanoId, setNewAlertVolcanoId] = useState("");
   const [newAlertRadius, setNewAlertRadius] = useState("");
+  // Level latihan hanya bisa dipilih di Mode Simulasi; di Live level selalu mengikuti status resmi PVMBG.
+  const [drillAlertLevel, setDrillAlertLevel] = useState<number | null>(null);
   const [incVolcanoCode, setIncVolcanoCode] = useState("");
   const [incArea, setIncArea] = useState("");
   const [incDeaths, setIncDeaths] = useState("0");
@@ -1024,9 +1029,30 @@ export function ObservatoryPages({
 
   // Warga hanya melihat alert yang radius targetnya mencakup lokasi mereka
   const targetedAlerts = alerts.filter((a) => a.is_targeted_to_you);
-  const activeAlert: SmartAlert | undefined =
-    targetedAlerts.find((a) => a.volcano_id === selectedEval?.volcano.id) || targetedAlerts[0];
   const isAcked = (a: SmartAlert) => Boolean(a.you_acknowledged) || ackDoneIds.includes(a.id);
+  // Alert yang masih perlu dijawab warga: terbit < 24 jam, belum dijawab, dan tidak tergantikan alert
+  // lebih baru untuk gunung yang sama yang sudah dijawab. Aturan sama dengan layar darurat.
+  const isRecentAlert = (a: SmartAlert) => Date.now() - parseApiDate(a.issued_at).getTime() < 24 * 3600 * 1000;
+  const pendingAlerts = targetedAlerts.filter(
+    (a) =>
+      isRecentAlert(a) &&
+      !isAcked(a) &&
+      !targetedAlerts.some(
+        (o) =>
+          o.id !== a.id &&
+          o.volcano_id === a.volcano_id &&
+          isAcked(o) &&
+          parseApiDate(o.issued_at).getTime() >= parseApiDate(a.issued_at).getTime()
+      )
+  );
+  // Kartu konfirmasi: utamakan alert yang belum dijawab; bila semua sudah dijawab, tampilkan alert
+  // terbaru < 24 jam agar warga tetap melihat status "Terkonfirmasi". Alert lama tidak ditampilkan lagi.
+  const recentTargeted = targetedAlerts.filter(isRecentAlert);
+  const activeAlert: SmartAlert | undefined =
+    pendingAlerts.find((a) => a.volcano_id === selectedEval?.volcano.id) ||
+    pendingAlerts[0] ||
+    recentTargeted.find((a) => a.volcano_id === selectedEval?.volcano.id) ||
+    recentTargeted[0];
   const ackPillText = (a: SmartAlert) =>
     a.target_recipients > 0
       ? `${a.ack_count}/${a.target_recipients} warga (${a.ack_ratio_pct}%)`
@@ -1086,10 +1112,17 @@ export function ObservatoryPages({
       selectedEval.volcano.id;
   const alertTargetVolcano =
     VOLCANO_CATALOG.find((v) => v.id === effectiveAlertVolcanoId) || selectedEval.volcano;
-  const alertTargetLevel = getLiveLevel(alertTargetVolcano);
+  const alertOfficialLevel = getLiveLevel(alertTargetVolcano);
+  const alertTargetLevel = isSim && drillAlertLevel ? drillAlertLevel : alertOfficialLevel;
   const alertDefaultRadius = ({ 1: 5, 2: 8, 3: 15, 4: 20 } as Record<number, number>)[alertTargetLevel] || 15;
-  const alertTargetOfficialRec =
-    alertTargetVolcano.id === selectedEval.volcano.id
+  // Latihan dengan level berbeda dari status saat ini: rekomendasi bawaan mengikuti level latihan, bukan
+  // rekomendasi Level I yang sedang berlaku (mis. Level IV tidak boleh berisi "beraktivitas seperti biasa").
+  const isDrillLevelOverride = isSim && drillAlertLevel !== null && drillAlertLevel !== alertOfficialLevel;
+  const alertTargetOfficialRec = isDrillLevelOverride
+    ? `Latihan Level ${LEVEL_META[alertTargetLevel]?.roman || alertTargetLevel} (${LEVEL_META[alertTargetLevel]?.name || ""}): ${
+        LEVEL_META[alertTargetLevel]?.guidance || ""
+      }`
+    : alertTargetVolcano.id === selectedEval.volcano.id
       ? officialRecommendationText
       : liveVolcanoReports[alertTargetVolcano.id]?.official_recommendation || "";
 
@@ -1486,19 +1519,7 @@ export function ObservatoryPages({
     }));
 
   // Peringatan darurat layar penuh: alert untuk lokasi warga, belum dikonfirmasi/ditutup, terbit < 24 jam
-  const ewsAlert = targetedAlerts.find(
-    (a) =>
-      !isAcked(a) &&
-      !targetedAlerts.some(
-        (o) =>
-          o.id !== a.id &&
-          o.volcano_id === a.volcano_id &&
-          isAcked(o) &&
-          parseApiDate(o.issued_at).getTime() >= parseApiDate(a.issued_at).getTime()
-      ) &&
-      !ewsDismissed.includes(a.id) &&
-      Date.now() - parseApiDate(a.issued_at).getTime() < 24 * 3600 * 1000
-  );
+  const ewsAlert = pendingAlerts.find((a) => !ewsDismissed.includes(a.id));
   const ewsMeta = ewsAlert ? LEVEL_META[ewsAlert.level] || LEVEL_META[1] : null;
   const ewsHeadline = !ewsAlert
     ? ""
@@ -1523,21 +1544,58 @@ export function ObservatoryPages({
       return next;
     });
   };
+  // Pos evakuasi terdekat untuk layar darurat. Hanya pos berkoordinat nyata (input posko atau katalog pos
+  // regional); pos hasil proyeksi otomatis (isCustom tidak diisi) tidak ditampilkan agar tidak menyesatkan.
+  const ewsNearestPost: EwsNearestPost | null = (() => {
+    if (!ewsAlert || selectedEval?.volcano.id !== ewsAlert.volcano_id) return null;
+    const real = localizedPlan.posts.filter((p) => typeof p.isCustom === "boolean");
+    if (!real.length) return null;
+    const p = [...real].sort((a, b) => a.distanceKm - b.distanceKm)[0];
+    return {
+      name: p.name,
+      distanceKm: p.distanceKm,
+      direction: compassDirectionFromDeg(bearingDegFromVolcano(userCoords.lat, userCoords.lon, p.lat, p.lon)).toLowerCase(),
+      route: p.route,
+    };
+  })();
+  const ewsSpokenText = !ewsAlert
+    ? ""
+    : [
+        ewsAlert.mode === "SIMULATION" ? "Latihan. Ini bukan kejadian nyata." : "",
+        `${ewsActionText(ewsAlert.level).toLowerCase()}.`,
+        `Peringatan ${ewsAlert.volcano_name}. ${ewsHeadline}`,
+        ewsNearestPost
+          ? `Pos evakuasi terdekat: ${ewsNearestPost.name}, sekitar ${ewsNearestPost.distanceKm} kilometer ke arah ${ewsNearestPost.direction}.`
+          : "",
+      ]
+        .filter(Boolean)
+        .join(" ");
+  const ewsSpokenRef = useRef("");
+  ewsSpokenRef.current = ewsSpokenText;
+  // Layar darurat tidak tampil di Dasbor Admin, jadi suaranya juga tidak diulang di sana
+  const ewsOnAdminRef = useRef(false);
+  ewsOnAdminRef.current = activePage === "admin";
   useEffect(() => {
     if (!ewsAlert || !speech.supported) return;
-    let soundOff = false;
-    try {
-      soundOff = localStorage.getItem("magnovac_ews_sound") === "off";
-    } catch {
-      // ignore
-    }
-    if (soundOff) return;
-    // Dibacakan setelah nada peringatan (±2 dtk) agar suara tidak bertumpuk
-    const timer = window.setTimeout(
-      () => speech.speak(`Peringatan ${ewsAlert.volcano_name}. ${ewsAlert.title}. ${ewsHeadline}`),
-      2000
-    );
-    return () => window.clearTimeout(timer);
+    const soundOff = () => {
+      try {
+        return localStorage.getItem("magnovac_ews_sound") === "off";
+      } catch {
+        return false;
+      }
+    };
+    // Seperti siaran peringatan di Jepang, perintah diulang sampai warga menjawab atau menutup layar.
+    // Pertama dibacakan setelah nada peringatan (±2 dtk) agar suara tidak bertumpuk; mengikuti tombol Bunyi.
+    const say = () => {
+      if (!soundOff() && !ewsOnAdminRef.current) speech.speak(ewsSpokenRef.current);
+    };
+    const first = window.setTimeout(say, 2000);
+    const repeat = window.setInterval(say, 20000);
+    return () => {
+      window.clearTimeout(first);
+      window.clearInterval(repeat);
+      speech.stop();
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ewsAlert?.id]);
 
@@ -1576,6 +1634,21 @@ export function ObservatoryPages({
       : []),
   ];
   const currentAdminNav = adminNavItems.find((n) => n.id === adminSection) || adminNavItems[0];
+  // HP: navigasi bawah 4 tombol tetap (1 ketukan untuk aksi darurat); menu lain lewat "Lainnya".
+  const ADMIN_PRIMARY_IDS: AdminSectionId[] = ["ringkasan", "alert", "warga"];
+  const adminPrimaryNav = adminNavItems.filter((n) => ADMIN_PRIMARY_IDS.includes(n.id));
+  const adminMoreNav = adminNavItems.filter((n) => !ADMIN_PRIMARY_IDS.includes(n.id));
+  const adminMoreBadge = adminMoreNav.reduce((sum, n) => sum + (n.badge || 0), 0);
+  const adminMoreActive = adminMoreNav.some((n) => n.id === adminSection);
+  const [adminMoreOpen, setAdminMoreOpen] = useState(false);
+  useEffect(() => {
+    if (!adminMoreOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setAdminMoreOpen(false);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [adminMoreOpen]);
   useEffect(() => {
     if (activePage !== "admin") return;
     const el = document.querySelector(".wp-nav-item.is-active");
@@ -1585,6 +1658,7 @@ export function ObservatoryPages({
   }, [adminSection, activePage]);
   const goAdmin = (id: AdminSectionId) => {
     setAdminSection(id);
+    setAdminMoreOpen(false);
     window.scrollTo({ top: 0, behavior: "smooth" });
   };
 
@@ -1998,7 +2072,7 @@ export function ObservatoryPages({
                       {p.label}
                     </button>
                   ))}
-                {activeAlert && (
+                {activeAlert && pendingAlerts.length > 0 && (
                   <button
                     type="button"
                     className="explorer-nav-pill explorer-nav-pill--alert"
@@ -3105,6 +3179,79 @@ export function ObservatoryPages({
               </nav>
             </aside>
 
+            {/* Portal ke <body>: induk layar memakai transform, sehingga position:fixed tidak menempel ke layar. */}
+            {activePage === "admin" &&
+              createPortal(
+                <>
+            <nav className="wp-bottom-nav" aria-label="Menu utama dasbor petugas (HP)">
+              {adminPrimaryNav.map((item) => (
+                <button
+                  key={item.id}
+                  type="button"
+                  className={`wp-bottom-item ${adminSection === item.id ? "is-active" : ""}`}
+                  aria-current={adminSection === item.id ? "page" : undefined}
+                  onClick={() => goAdmin(item.id)}
+                >
+                  <span className="wp-bottom-icon">
+                    <AdminNavIcon id={item.id} />
+                    {item.badge ? <span className={`wp-badge wp-badge--${item.tone || "warn"} wp-bottom-badge`}>{item.badge}</span> : null}
+                  </span>
+                  <span className="wp-bottom-label">{item.id === "warga" ? "Warga" : item.label}</span>
+                </button>
+              ))}
+              <button
+                type="button"
+                className={`wp-bottom-item ${adminMoreActive || adminMoreOpen ? "is-active" : ""}`}
+                aria-expanded={adminMoreOpen}
+                aria-controls="wp-more-sheet"
+                onClick={() => setAdminMoreOpen((v) => !v)}
+              >
+                <span className="wp-bottom-icon">
+                  <svg className="wp-nav-icon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                    <circle cx="5" cy="12" r="2" />
+                    <circle cx="12" cy="12" r="2" />
+                    <circle cx="19" cy="12" r="2" />
+                  </svg>
+                  {adminMoreBadge ? <span className="wp-badge wp-badge--warn wp-bottom-badge">{adminMoreBadge}</span> : null}
+                </span>
+                <span className="wp-bottom-label">{adminMoreActive ? currentAdminNav.label : "Lainnya"}</span>
+              </button>
+            </nav>
+            {adminMoreOpen && (
+              <div className="wp-more-backdrop" onClick={() => setAdminMoreOpen(false)}>
+                <div
+                  id="wp-more-sheet"
+                  className="wp-more-sheet"
+                  role="dialog"
+                  aria-label="Menu lainnya"
+                  onClick={(e) => e.stopPropagation()}
+                >
+                  <div className="wp-more-head">
+                    <strong>Menu lainnya</strong>
+                    <button type="button" className="wp-more-close" aria-label="Tutup menu" onClick={() => setAdminMoreOpen(false)}>
+                      ✕
+                    </button>
+                  </div>
+                  {adminMoreNav.map((item) => (
+                    <button
+                      key={item.id}
+                      type="button"
+                      className={`wp-nav-item ${adminSection === item.id ? "is-active" : ""}`}
+                      aria-current={adminSection === item.id ? "page" : undefined}
+                      onClick={() => goAdmin(item.id)}
+                    >
+                      <AdminNavIcon id={item.id} />
+                      <span className="wp-nav-label">{item.label}</span>
+                      {item.badge ? <span className={`wp-badge wp-badge--${item.tone || "warn"}`}>{item.badge}</span> : null}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+                </>,
+                document.body
+              )}
+
             <div className="wp-main">
               <div className="wp-page-head">
                 <div>
@@ -3284,6 +3431,26 @@ export function ObservatoryPages({
                     );
                   })}
                 </select>
+                {isSim ? (
+                  <select
+                    aria-label="Level latihan Smart Alert"
+                    className="admin-select"
+                    value={alertTargetLevel}
+                    onChange={(e) => setDrillAlertLevel(Number(e.target.value))}
+                  >
+                    {[1, 2, 3, 4].map((lv) => (
+                      <option key={lv} value={lv}>
+                        Latihan Level {LEVEL_META[lv]?.roman || lv} — {LEVEL_META[lv]?.name || ""}
+                        {lv === alertOfficialLevel ? " (level simulasi saat ini)" : ""}
+                      </option>
+                    ))}
+                  </select>
+                ) : (
+                  <p className="admin-meta-note" style={{ margin: 0 }}>
+                    Level mengikuti status resmi PVMBG: Level {LEVEL_META[alertTargetLevel]?.roman || alertTargetLevel} —{" "}
+                    {LEVEL_META[alertTargetLevel]?.name || ""}. Pindah ke Mode Simulasi untuk latihan level lain.
+                  </p>
+                )}
                 <input
                   type="number"
                   min={1}
@@ -3316,7 +3483,13 @@ export function ObservatoryPages({
                   rows={3}
                   value={newAlertRec}
                   onChange={(e) => setNewAlertRec(e.target.value)}
-                  placeholder={alertTargetOfficialRec ? "Rekomendasi resmi PVMBG (otomatis terisi dari laporan terbaru)" : "Tempel rekomendasi resmi PVMBG (belum termuat otomatis)"}
+                  placeholder={
+                    isDrillLevelOverride
+                      ? `Kosongkan untuk memakai panduan latihan: ${alertTargetOfficialRec}`
+                      : alertTargetOfficialRec
+                        ? "Rekomendasi resmi PVMBG (otomatis terisi dari laporan terbaru)"
+                        : "Tempel rekomendasi resmi PVMBG (belum termuat otomatis)"
+                  }
                 />
                 <input
                   type="number"
@@ -4626,6 +4799,7 @@ export function ObservatoryPages({
           levelName={ewsMeta.name}
           accentHex={ewsMeta.accentHex}
           headline={ewsHeadline}
+          nearestPost={ewsNearestPost}
           submitting={ackSubmitting}
           onAck={(cond) => void handleQuickAckSubmit(ewsAlert, cond)}
           onDismiss={() => dismissEws(ewsAlert.id)}

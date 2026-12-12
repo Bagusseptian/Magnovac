@@ -399,17 +399,38 @@ export default function App() {
   }, [loadContent]);
 
   useEffect(() => {
-    const es = new EventSource(`${API_BASE}/api/stream`);
-    es.onmessage = (event) => {
-      try {
-        const next = JSON.parse(event.data) as DashboardPayload;
-        setDashboard(next);
-        void loadAlertsAndTasks();
-      } catch {
-        // Keepalive
-      }
+    // EventSource berhenti permanen bila sambungan ulang mendapat respons error (mis. backend sedang
+    // restart di balik proxy Vite), sehingga layar membeku. Sambungkan ulang sendiri dengan jeda bertahap.
+    let es: EventSource | null = null;
+    let retryTimer: ReturnType<typeof setTimeout> | undefined;
+    let retryDelay = 1000;
+    let stopped = false;
+    const connect = () => {
+      if (stopped) return;
+      es = new EventSource(`${API_BASE}/api/stream`);
+      es.onmessage = (event) => {
+        retryDelay = 1000;
+        try {
+          const next = JSON.parse(event.data) as DashboardPayload;
+          setDashboard(next);
+          void loadAlertsAndTasks();
+        } catch {
+          // Keepalive
+        }
+      };
+      es.onerror = () => {
+        if (es?.readyState !== EventSource.CLOSED) return; // browser masih mencoba sendiri
+        es.close();
+        retryTimer = setTimeout(connect, retryDelay);
+        retryDelay = Math.min(retryDelay * 2, 15000);
+      };
     };
-    return () => es.close();
+    connect();
+    return () => {
+      stopped = true;
+      if (retryTimer) clearTimeout(retryTimer);
+      es?.close();
+    };
   }, [loadAlertsAndTasks]);
 
   useEffect(() => {

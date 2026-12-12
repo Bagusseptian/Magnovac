@@ -67,6 +67,10 @@ from app.sources.magma_v2 import magma_v2_client
 from app.sources.replay import ReplaySource
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(name)s: %(message)s")
+# httpx mencatat URL lengkap setiap request pada level INFO, termasuk app_id & secret_key MAGMA di query
+# login. Kredensial wajib server-only dan tidak boleh muncul di log/konsol (mis. saat rekam layar demo).
+logging.getLogger("httpx").setLevel(logging.WARNING)
+logging.getLogger("httpcore").setLevel(logging.WARNING)
 logger = logging.getLogger("magnovac.api")
 
 settings = get_settings()
@@ -406,9 +410,54 @@ async def apply_current_replay_step() -> DashboardPayload:
         )
         if result.notify_iot and result.emitted_event:
             mqtt_dispatcher.publish_notification(result.emitted_event)
+            _create_drill_alert_on_awas(db, result, fetch_res)
         payload = build_dashboard_payload(db, mode=DataMode.SIMULATION)
     await broadcast_dashboard_update()
     return payload
+
+
+DRILL_AWAS_RADIUS_KM = 20.0
+_DRILL_VOLCANO_CENTER = {"merapi": (-7.542, 110.442)}
+
+
+def _create_drill_alert_on_awas(db: Session, result: Any, fetch_res: Any) -> Optional[AlertRow]:
+    """Skenario simulasi yang naik ke Level IV (Awas) otomatis mengirim alert latihan ke HP warga.
+
+    Hanya saat kenaikan ke Level IV sudah terkonfirmasi rule engine (2 siklus), jadi satu kali per eskalasi.
+    Level di bawah IV tidak memicu alert otomatis; petugas tetap bisa mengirim Smart Alert manual.
+    """
+    ev = result.emitted_event
+    if ev is None or ev.event_type != "LEVEL_CONFIRMED" or ev.level != 4 or result.state.level_delta <= 0:
+        return None
+    obs = getattr(fetch_res, "observation", None)
+    volcano_id = (obs.volcano_id if obs else settings.default_volcano_id).lower()
+    volcano_name = obs.volcano_name if obs else "Gunung Merapi"
+    rek = ""
+    if obs is not None:
+        rek = next((hz.recommendation for hz in obs.parameter_set.hazard_zones if hz.level == 4), "")
+    rek = rek or "Segera menuju titik kumpul aman resmi BPBD dengan masker dan kacamata pelindung."
+    lat, lon = _DRILL_VOLCANO_CENTER.get(volcano_id, (None, None))
+    row = AlertRow(
+        id=f"ALERT-{uuid.uuid4().hex[:8].upper()}",
+        volcano_id=volcano_id,
+        volcano_code="MER" if volcano_id == "merapi" else None,
+        volcano_name=volcano_name,
+        level=4,
+        source_type="STATUS_CHANGE",
+        title=f"[LATIHAN] {volcano_name} naik ke Level IV (Awas)",
+        summary=f"Skenario latihan: {volcano_name} mencapai Level IV (Awas) setelah tervalidasi 2 siklus.",
+        official_recommendation=f"Latihan Level IV (Awas): {rek}",
+        target_area=f"Radius {int(DRILL_AWAS_RADIUS_KM)} km sekitar {volcano_name} (latihan)",
+        target_recipients=0,
+        target_lat=lat,
+        target_lon=lon,
+        target_radius_km=DRILL_AWAS_RADIUS_KM,
+        mode=DataMode.SIMULATION.value,
+        issued_at=utc_now(),
+    )
+    db.add(row)
+    db.commit()
+    return row
 
 
 async def reset_simulation_state() -> None:
@@ -741,6 +790,10 @@ async def control_replay(
     if req.action == "play":
         if req.scenario and req.scenario != replay_source.scenario_id:
             replay_source.load_scenario(req.scenario)
+            await reset_simulation_state()
+        elif replay_source.steps and replay_source.step_index >= len(replay_source.steps) - 1:
+            # Skenario sudah selesai: "Putar" lagi berarti mulai ulang dari langkah 1, bukan diam di langkah terakhir.
+            replay_source.reset()
             await reset_simulation_state()
         replay_source.playing = True
         _last_replay_tick = time.monotonic()

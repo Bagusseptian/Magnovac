@@ -11,12 +11,36 @@ import type { SmartAlert } from "../types";
 
 type Condition = "AMAN" | "SIAGA_EVAKUASI" | "BUTUH_BANTUAN";
 
+/**
+ * Perintah inti 2–3 kata seperti peringatan dini di Jepang ("Segera mengungsi!"): dibaca dalam sekejap,
+ * lalu rincian dan rekomendasi resmi PVMBG menyusul di bawahnya.
+ */
+export const EWS_ACTION_BY_LEVEL: Record<number, string> = {
+  4: "SEGERA MENGUNGSI",
+  3: "BERSIAP MENGUNGSI",
+  2: "TINGKATKAN KEWASPADAAN",
+  1: "PANTAU INFORMASI RESMI",
+};
+
+export function ewsActionText(level: number): string {
+  return EWS_ACTION_BY_LEVEL[level] || EWS_ACTION_BY_LEVEL[1];
+}
+
+/** Pos evakuasi terdekat dari lokasi warga (hanya pos dengan koordinat nyata, bukan proyeksi). */
+export interface EwsNearestPost {
+  name: string;
+  distanceKm: number;
+  direction: string;
+  route: string;
+}
+
 interface Props {
   alert: SmartAlert;
   levelRoman: string;
   levelName: string;
   accentHex: string;
   headline: string;
+  nearestPost?: EwsNearestPost | null;
   submitting: boolean;
   onAck: (condition: Condition) => void;
   onDismiss: () => void;
@@ -99,6 +123,7 @@ export function EmergencyAlertOverlay({
   levelName,
   accentHex,
   headline,
+  nearestPost,
   submitting,
   onAck,
   onDismiss,
@@ -180,6 +205,11 @@ export function EmergencyAlertOverlay({
           <span className="ews-time">{issued}</span>
         </header>
 
+        <p className="ews-action" style={{ background: accentHex }}>
+          {isDrill && <span className="ews-action-drill">LATIHAN</span>}
+          {ewsActionText(alert.level)}
+        </p>
+
         <div className="ews-body">
           <VolcanoPictogram />
           <div className="ews-main">
@@ -199,6 +229,22 @@ export function EmergencyAlertOverlay({
             </p>
           </div>
         </div>
+
+        {nearestPost && (
+          <div className="ews-post" aria-label="Pos evakuasi terdekat">
+            <span className="ews-post-icon" aria-hidden="true">
+              ➜
+            </span>
+            <div>
+              <span className="ews-post-label">Pos evakuasi terdekat</span>
+              <strong className="ews-post-name">{nearestPost.name}</strong>
+              <span className="ews-post-meta">
+                ±{nearestPost.distanceKm.toLocaleString("id-ID")} km ke arah {nearestPost.direction}
+                {nearestPost.route ? ` • ${nearestPost.route}` : ""}
+              </span>
+            </div>
+          </div>
+        )}
 
         <div className="ews-official">
           <span className="ews-official-label">{alert.title}</span>
@@ -235,8 +281,10 @@ export function EmergencyAlertOverlay({
         </div>
 
         <p className="ews-footnote">
-          Sumber: MAGMA Indonesia, PVMBG • disebarkan posko melalui Magnovac. Magnovac bukan kanal peringatan resmi PVMBG —
-          selalu ikuti arahan BPBD dan petugas setempat.
+          {isDrill
+            ? "Latihan simulasi oleh posko melalui Magnovac — level dan teks panduan di layar ini adalah skenario latihan, bukan status atau rekomendasi resmi PVMBG."
+            : "Sumber: MAGMA Indonesia, PVMBG • disebarkan posko melalui Magnovac."}{" "}
+          Magnovac bukan kanal peringatan resmi PVMBG — selalu ikuti arahan BPBD dan petugas setempat.
         </p>
       </div>
     </div>
