@@ -26,7 +26,7 @@ import type {
 import { LevelShapeIcon } from "./LevelShapeIcon";
 import { LowPolyVolcanoCanvas } from "./LowPolyVolcanoCanvas";
 import { SeismographPanel } from "./SeismographPanel";
-import { EmergencyAlertOverlay, ewsActionText, type EwsNearestPost } from "./EmergencyAlertOverlay";
+import { EmergencyAlertOverlay, alertSourceText, ewsActionText, type EwsNearestPost } from "./EmergencyAlertOverlay";
 import { KrbEvacuationMap } from "./KrbEvacuationMap";
 import { OsmImpactRadarMap } from "./OsmImpactRadarMap";
 import { BlockEvakuasi } from "./BlockEvakuasi";
@@ -368,11 +368,7 @@ interface Props {
   ) => Promise<void>;
   onManualLivePoll: () => Promise<void>;
   onSendIotTest: (mode: DataMode, level: number, confirmedLive: boolean) => Promise<void>;
-  onAddDevice: (
-    deviceId: string,
-    locationLabel: string,
-    status: "ONLINE" | "OFFLINE"
-  ) => Promise<boolean>;
+  onAddDevice: (deviceId: string, locationLabel: string) => Promise<boolean>;
   onDeleteDevice: (deviceId: string) => Promise<void>;
   onAddEvacuationPost: (post: {
     name: string;
@@ -1303,7 +1299,7 @@ export function ObservatoryPages({
       return;
     }
     setAddingDevice(true);
-    const ok = await onAddDevice(idTrim, locTrim, "OFFLINE");
+    const ok = await onAddDevice(idTrim, locTrim);
     setAddingDevice(false);
     if (ok) {
       setNewDeviceId("");
@@ -4867,7 +4863,7 @@ export function ObservatoryPages({
                 {ackPillText(activeAlert)}
               </span>
               <span className="magma-attrib-note">
-                Sumber: MAGMA Indonesia, PVMBG • Target: {activeAlert.target_area}
+                {alertSourceText(activeAlert)} • Target: {activeAlert.target_area}
               </span>
             </div>
 

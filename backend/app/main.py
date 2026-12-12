@@ -8,6 +8,7 @@ import json
 import logging
 import math
 import re
+import threading
 import time
 import uuid
 from contextlib import asynccontextmanager
@@ -266,12 +267,27 @@ def _scope_allows(user: dict[str, Any], volcano_code: Optional[str]) -> bool:
     return scope == volcano_code.strip().upper()
 
 
+def _password_version(username: str) -> str:
+    """Penanda sandi saat ini. Berubah saat sandi diganti, sehingga token lama otomatis tidak berlaku."""
+    for uname, upass, _scope in _get_officer_accounts():
+        if uname == username:
+            return hashlib.sha256(f"{uname}:{upass}".encode("utf-8")).hexdigest()[:12]
+    row = _find_db_officer(username)
+    return row.password_salt[:12] if row is not None else ""
+
+
 def _sign_admin_token(username: str, scope: str = "NASIONAL") -> tuple[str, datetime]:
     exp_dt = utc_now() + timedelta(hours=12)
     db_officer = _find_db_officer(username) if username not in _env_usernames() else None
     role_label = _role_label(scope, db_officer.display_name if db_officer else "")
     payload_bytes = json.dumps(
-        {"sub": username, "role": role_label, "scope": scope, "exp": int(exp_dt.timestamp())},
+        {
+            "sub": username,
+            "role": role_label,
+            "scope": scope,
+            "pv": _password_version(username),
+            "exp": int(exp_dt.timestamp()),
+        },
         separators=(",", ":"),
     ).encode("utf-8")
     b64_payload = base64.urlsafe_b64encode(payload_bytes).decode("ascii").rstrip("=")
@@ -318,6 +334,8 @@ def require_admin(request: Request) -> dict[str, Any]:
         row = _find_db_officer(uname)
         if row is None or not row.active or row.scope.upper() != str(user.get("scope") or "").upper():
             raise HTTPException(status_code=401, detail="Akun petugas sudah dinonaktifkan. Silakan masuk kembali.")
+    if not hmac.compare_digest(str(user.get("pv") or ""), _password_version(uname)):
+        raise HTTPException(status_code=401, detail="Sesi berakhir karena kata sandi diganti. Silakan masuk kembali.")
     return user
 
 
@@ -335,6 +353,17 @@ def require_national_operator(request: Request) -> dict[str, Any]:
         raise HTTPException(
             status_code=403,
             detail="Mode data dan skenario simulasi berlaku untuk seluruh aplikasi; hanya Admin Pusat Nasional yang dapat mengubahnya.",
+        )
+    return user
+
+
+def require_national_shared_data(request: Request) -> dict[str, Any]:
+    """Pos evakuasi dan saran zona aman disimpan dalam satu daftar untuk semua gunung."""
+    user = require_admin(request)
+    if str(user.get("scope") or "NASIONAL").upper() != "NASIONAL":
+        raise HTTPException(
+            status_code=403,
+            detail="Pos evakuasi dan zona aman dipakai semua wilayah; hanya Admin Pusat Nasional yang dapat mengubahnya.",
         )
     return user
 
@@ -532,18 +561,12 @@ async def handle_mqtt_status(volcano_id: str, device_id: str, status_val: str) -
         mode = get_active_mode(db)
         dev = db.query(DeviceRow).filter(DeviceRow.device_id == device_id).first()
         if dev is None:
-            dev = DeviceRow(
-                device_id=device_id,
-                volcano_id=volcano_id,
-                location_label=f"Perangkat {device_id}",
-                status=status_val,
-                last_seen_at=now if status_val == "ONLINE" else None,
-            )
-            db.add(dev)
-        else:
-            dev.status = status_val
-            if status_val == "ONLINE":
-                dev.last_seen_at = now
+            # Broker bisa publik (demo Wokwi): perangkat wajib didaftarkan admin dulu, pesan lain diabaikan.
+            logger.info("Status MQTT dari perangkat tak terdaftar '%s' diabaikan.", device_id[:64])
+            return
+        dev.status = status_val
+        if status_val == "ONLINE":
+            dev.last_seen_at = now
 
         db.add(
             EventRow(
@@ -574,13 +597,8 @@ async def handle_mqtt_ack(volcano_id: str, device_id: str, data: dict[str, Any])
         mode = DataMode(raw_mode) if raw_mode in ("LIVE", "SIMULATION") else get_active_mode(db)
         dev = db.query(DeviceRow).filter(DeviceRow.device_id == device_id).first()
         if dev is None:
-            dev = DeviceRow(
-                device_id=device_id,
-                volcano_id=volcano_id,
-                location_label=f"Perangkat {device_id}",
-                status="ONLINE",
-            )
-            db.add(dev)
+            logger.info("ACK MQTT dari perangkat tak terdaftar '%s' diabaikan.", device_id[:64])
+            return
 
         dev.status = "ONLINE"
         dev.last_ack_at = now
@@ -711,8 +729,38 @@ async def get_dashboard(
     return build_dashboard_payload(db, mode=mode)
 
 
+LOGIN_MAX_FAILS = 5
+LOGIN_WINDOW_SEC = 60.0
+_login_fails: dict[str, list[float]] = {}
+_login_fails_lock = threading.Lock()
+
+
+def _login_blocked(key: str) -> bool:
+    now_m = time.monotonic()
+    with _login_fails_lock:
+        recent = [t for t in _login_fails.get(key, []) if now_m - t < LOGIN_WINDOW_SEC]
+        if recent:
+            _login_fails[key] = recent
+        else:
+            _login_fails.pop(key, None)
+        return len(recent) >= LOGIN_MAX_FAILS
+
+
+def _record_login_fail(key: str) -> None:
+    with _login_fails_lock:
+        _login_fails.setdefault(key, []).append(time.monotonic())
+
+
+# `def` (bukan async): PBKDF2 210 ribu putaran dijalankan FastAPI di thread lain, tidak menahan server.
 @app.post("/api/auth/login")
-async def admin_login(req: AdminLoginRequest) -> dict[str, Any]:
+def admin_login(req: AdminLoginRequest) -> dict[str, Any]:
+    # Dihitung per nama pengguna, bukan per IP: di balik nginx semua warga tampak dari satu IP.
+    fail_key = req.username.strip().lower()
+    if _login_blocked(fail_key):
+        raise HTTPException(
+            status_code=429,
+            detail="Terlalu banyak percobaan masuk untuk akun ini. Tunggu 1 menit lalu coba lagi.",
+        )
     matched_user: Optional[tuple[str, str]] = None
     for uname, upass, uscope in _get_officer_accounts():
         u_ok = hmac.compare_digest(req.username.strip(), uname)
@@ -727,7 +775,10 @@ async def admin_login(req: AdminLoginRequest) -> dict[str, Any]:
             if hmac.compare_digest(digest, row.password_hash):
                 matched_user = (row.username, row.scope.upper())
     if not matched_user:
+        _record_login_fail(fail_key)
         raise HTTPException(status_code=401, detail="Nama pengguna atau kata sandi petugas tidak sesuai.")
+    with _login_fails_lock:
+        _login_fails.pop(fail_key, None)
     uname, uscope = matched_user
     token, exp_dt = _sign_admin_token(uname, uscope)
     db_row = _find_db_officer(uname) if uname not in _env_usernames() else None
@@ -940,7 +991,7 @@ def _save_posts_list(db: Session, posts: list[EvacuationPost]) -> None:
 @app.post("/api/evacuation-posts")
 async def add_evacuation_post(
     req: CreateEvacuationPostRequest,
-    _admin: dict[str, Any] = Depends(require_admin),
+    _admin: dict[str, Any] = Depends(require_national_shared_data),
     db: Session = Depends(get_db),
 ) -> DashboardPayload:
     posts = _get_current_posts_list(db)
@@ -966,7 +1017,7 @@ async def add_evacuation_post(
 @app.delete("/api/evacuation-posts")
 async def delete_evacuation_post(
     name: str = Query(..., min_length=1),
-    _admin: dict[str, Any] = Depends(require_admin),
+    _admin: dict[str, Any] = Depends(require_national_shared_data),
     db: Session = Depends(get_db),
 ) -> DashboardPayload:
     posts = _get_current_posts_list(db)
@@ -1001,7 +1052,7 @@ def _save_shelters_list(db: Session, shelters: list[ShelterSuggestion]) -> None:
 @app.post("/api/shelter-zones")
 async def add_shelter_zone(
     req: CreateShelterZoneRequest,
-    _admin: dict[str, Any] = Depends(require_admin),
+    _admin: dict[str, Any] = Depends(require_national_shared_data),
     db: Session = Depends(get_db),
 ) -> DashboardPayload:
     shelters = _get_current_shelters_list(db)
@@ -1025,7 +1076,7 @@ async def add_shelter_zone(
 @app.delete("/api/shelter-zones")
 async def delete_shelter_zone(
     name: str = Query(..., min_length=1),
-    _admin: dict[str, Any] = Depends(require_admin),
+    _admin: dict[str, Any] = Depends(require_national_shared_data),
     db: Session = Depends(get_db),
 ) -> DashboardPayload:
     shelters = _get_current_shelters_list(db)

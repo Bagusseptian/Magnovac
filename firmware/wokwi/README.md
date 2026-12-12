@@ -45,7 +45,8 @@ Di perangkat nyata: relay/MOSFET menggerakkan sirene 12V dengan catu daya terpis
 
 ## Catatan keamanan
 Broker publik tanpa sandi: siapa pun yang tahu nama topik bisa membaca/mengirim pesan. Hanya untuk demo
-simulasi. Untuk perangkat lapangan pakai Mosquitto sendiri (`docker-compose.yml`, autentikasi + ACL),
+simulasi. Backend hanya menerima status/ACK dari perangkat yang sudah terdaftar di Dasbor Admin → Sirene IoT
+(`esp32-dusun-01` sudah terdaftar); ID perangkat lain wajib didaftarkan dulu. Untuk perangkat lapangan pakai Mosquitto sendiri (`docker-compose.yml`, autentikasi + ACL),
 isi `MQTT_USER`/`MQTT_PASS` di firmware dan kosongkan `TOPIC_PREFIX`/`MQTT_TOPIC_PREFIX`.
 
 Alternatif: ekstensi **Wokwi for VS Code** memakai `firmware/wokwi/wokwi.toml` dan firmware hasil

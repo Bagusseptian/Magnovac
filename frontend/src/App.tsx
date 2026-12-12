@@ -860,18 +860,13 @@ export default function App() {
     }
   };
 
-  const handleAddDevice = async (
-    deviceId: string,
-    locationLabel: string,
-    status: "ONLINE" | "OFFLINE"
-  ): Promise<boolean> => {
+  const handleAddDevice = async (deviceId: string, locationLabel: string): Promise<boolean> => {
     const res = await adminFetch(`${API_BASE}/api/devices`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         device_id: deviceId,
         location_label: locationLabel,
-        status,
         volcano_id: dashboard?.current_state.volcano_id || "merapi",
       }),
     });

@@ -83,12 +83,22 @@ export function playEwsChime(): void {
   }
 }
 
+/** Sumber yang jujur: teks Smart Alert ditulis posko, jadi PVMBG/BMKG hanya disebut sebagai dasar datanya. */
+export function alertSourceText(alert: Pick<SmartAlert, "mode" | "source_type">): string {
+  if (alert.mode === "SIMULATION") return "Latihan posko melalui Magnovac, bukan status resmi PVMBG";
+  if (alert.source_type === "EARTHQUAKE") return "Berdasarkan data BMKG • ditulis posko melalui Magnovac";
+  if (["STATUS_CHANGE", "VEN", "VONA"].includes(alert.source_type)) {
+    return "Berdasarkan data MAGMA Indonesia, PVMBG • ditulis posko melalui Magnovac";
+  }
+  return "Pesan posko melalui Magnovac, bukan rilis resmi PVMBG";
+}
+
 export function showSystemNotification(alert: SmartAlert): void {
   try {
     if (typeof Notification === "undefined" || Notification.permission !== "granted") return;
     const prefix = alert.mode === "SIMULATION" ? "[LATIHAN] " : "";
     const n = new Notification(`${prefix}Peringatan ${alert.volcano_name}`, {
-      body: `${alert.title}\nSumber: MAGMA Indonesia, PVMBG • via Magnovac`,
+      body: `${alert.title}\n${alertSourceText(alert)}`,
       tag: alert.id,
       requireInteraction: true,
     });
@@ -283,7 +293,7 @@ export function EmergencyAlertOverlay({
         <p className="ews-footnote">
           {isDrill
             ? "Latihan simulasi oleh posko melalui Magnovac — level dan teks panduan di layar ini adalah skenario latihan, bukan status atau rekomendasi resmi PVMBG."
-            : "Sumber: MAGMA Indonesia, PVMBG • disebarkan posko melalui Magnovac."}{" "}
+            : `${alertSourceText(alert)}.`}{" "}
           Magnovac bukan kanal peringatan resmi PVMBG — selalu ikuti arahan BPBD dan petugas setempat.
         </p>
       </div>

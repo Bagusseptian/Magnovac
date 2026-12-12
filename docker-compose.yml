@@ -27,6 +27,10 @@ services:
       - mosquitto
     ports:
       - "8000:8000"
+    # Kredensial MAGMA, ADMIN_PASSWORD, SESSION_SECRET, CORS_ORIGINS (domain HTTPS) diambil dari backend/.env.
+    # Nilai di "environment" di bawah menimpa .env khusus untuk jaringan Docker.
+    env_file:
+      - ./backend/.env
     environment:
       APP_ENV: ${APP_ENV:-production}
       DATABASE_URL: sqlite:///./data/db/magnovac.db
@@ -36,7 +40,6 @@ services:
       MQTT_SERVER_PASS: ${MQTT_SERVER_PASS:-dev_server_pass_change_me}
       DEFAULT_VOLCANO_ID: ${DEFAULT_VOLCANO_ID:-merapi}
       LIVE_POLL_SECONDS: ${LIVE_POLL_SECONDS:-60}
-      CORS_ORIGINS: http://localhost:5173,http://localhost:8080
     volumes:
       - backend_db:/app/data/db
 

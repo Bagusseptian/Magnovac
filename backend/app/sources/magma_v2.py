@@ -29,6 +29,14 @@ from app.models import (
 )
 
 MAGMA_MIN_INTERVAL_SEC = 3.2  # jeda minimum antar request ke MAGMA (aturan polling: >= 3 detik)
+# Batas antre permintaan data: lebih dari ini, pakai cache terakhir agar sambungan browser tidak tertahan.
+MAGMA_MAX_QUEUE_WAIT_SEC = 8.0
+
+
+class MagmaQueueBusy(Exception):
+    """Antrean jeda 3,2 detik ke MAGMA sedang terlalu panjang."""
+
+
 # Setelah login gagal, jangan coba login lagi selama ini. Tanpa jeda, setiap permintaan data mencoba login
 # ulang dan menunggu timeout, sehingga endpoint /api/v2/* butuh > 60 dtk dan menghabiskan 6 koneksi browser
 # (login petugas & ganti mode ikut macet). Aturan panitia: endpoint login dipanggil maksimal 1x per jam,
@@ -374,7 +382,7 @@ class MagmaOpenApiV2Client:
                 db.commit()
                 return token
 
-    async def _respect_rate_limit(self) -> None:
+    async def _respect_rate_limit(self, max_wait: Optional[float] = None) -> None:
         """Jaga jeda minimum antar request upstream >= 3.2 detik agar tidak melanggar ketentuan polling.
 
         Setiap pemanggil memesan jatah waktunya sendiri SEBELUM tidur (tanpa await di antara baca dan
@@ -382,6 +390,9 @@ class MagmaOpenApiV2Client:
         """
         now_m = time.monotonic()
         slot = max(now_m, self._last_upstream_call_mono + MAGMA_MIN_INTERVAL_SEC)
+        if max_wait is not None and slot - now_m > max_wait:
+            # Diperiksa sebelum memesan jatah, supaya jatah yang tidak dipakai tidak ikut memperpanjang antrean.
+            raise MagmaQueueBusy(f"antrean MAGMA {slot - now_m:.1f} dtk")
         self._last_upstream_call_mono = slot
         if slot > now_m:
             await asyncio.sleep(slot - now_m)
@@ -470,7 +481,7 @@ class MagmaOpenApiV2Client:
             headers["Authorization"] = f"Bearer {token}"
 
         try:
-            await self._respect_rate_limit()
+            await self._respect_rate_limit(max_wait=MAGMA_MAX_QUEUE_WAIT_SEC)
             async with httpx.AsyncClient(
                 timeout=httpx.Timeout(s.magma_timeout_seconds, connect=4.0),
                 follow_redirects=True,
@@ -481,7 +492,7 @@ class MagmaOpenApiV2Client:
                     new_token = await self._ensure_bearer_token(force_refresh=True)
                     if new_token:
                         headers["Authorization"] = f"Bearer {new_token}"
-                        await self._respect_rate_limit()
+                        await self._respect_rate_limit(max_wait=MAGMA_MAX_QUEUE_WAIT_SEC)
                         resp = await client.get(url, params=params)
                 resp.raise_for_status()
                 raw_text = resp.text
@@ -520,6 +531,8 @@ class MagmaOpenApiV2Client:
                     "source_attribution": "Sumber: MAGMA Indonesia, PVMBG",
                     "warning": "Gagal memperbarui data; menampilkan data cache terakhir beserta waktu pembaruan.",
                 }
+            if isinstance(exc, MagmaQueueBusy):
+                return {"ok": False, "error": "Antrean ke MAGMA sedang penuh; coba lagi beberapa detik lagi."}
             return {
                 "ok": False,
                 "error": "Portal MAGMA Open API v2 belum dapat dijangkau saat ini.",
