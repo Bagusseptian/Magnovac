@@ -1226,6 +1226,21 @@ async def proxy_official_image(url: str = Query(..., min_length=10, max_length=5
     )
 
 
+@app.get("/api/weather/summit")
+async def get_weather_summit(
+    lat: float = Query(..., ge=-11.5, le=6.5),
+    lon: float = Query(..., ge=94.5, le=141.5),
+    elev: float = Query(default=2900.0, ge=0.0, le=6000.0),
+) -> dict[str, Any]:
+    """Prakiraan angin & hujan di puncak gunung (Open-Meteo); dibatasi wilayah Indonesia, cache 30 menit."""
+    from app.sources.weather import get_summit_wind
+
+    wx = await get_summit_wind(round(lat, 2), round(lon, 2), elev)
+    if not wx:
+        return {"ok": False, "error": "Prakiraan cuaca belum tersedia."}
+    return {"ok": True, **wx}
+
+
 @app.get("/api/v2/visuals")
 async def get_v2_visuals(volcano_code: str = Query(default="", max_length=12)) -> dict[str, Any]:
     return await magma_v2_client.get_volcano_visuals(volcano_code=volcano_code)

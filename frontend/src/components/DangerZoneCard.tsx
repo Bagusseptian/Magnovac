@@ -1,5 +1,5 @@
 import type { DangerZones } from "../types";
-import { useSpeech } from "../hooks/useSpeech";
+import { SpeakButton } from "./SpeakButton";
 import { evaluateDanger } from "../utils/dangerZone";
 import { compassDirectionFromDeg } from "../utils/volcanoGeo";
 
@@ -23,10 +23,15 @@ const KIND_META = {
   CRATER_ONLY: { icon: "○", badge: "Larangan area kawah" },
 } as const;
 
-export function DangerZoneCard({ zones, distanceKm, bearingDeg, volcanoName, isSimulation }: Props) {
-  const speech = useSpeech();
+/** Kalimat hasil zona bahaya (dipakai kartu dan ringkasan suara). */
+export function describeDanger(
+  zones: DangerZones,
+  distanceKm: number,
+  bearingDeg: number,
+  volcanoName: string,
+  isSimulation: boolean
+) {
   const verdict = evaluateDanger(zones, distanceKm, bearingDeg);
-  const meta = KIND_META[verdict.kind];
   const where = `±${km(distanceKm)} arah ${compassDirectionFromDeg(bearingDeg)} dari puncak ${volcanoName}`;
   const who = isSimulation ? "skenario latihan" : "PVMBG";
 
@@ -73,6 +78,12 @@ export function DangerZoneCard({ zones, distanceKm, bearingDeg, volcanoName, isS
       action = "Jangan turun ke kawah atau bermalam di sekitarnya.";
   }
 
+  return { kind: verdict.kind, headline, detail, action };
+}
+
+export function DangerZoneCard({ zones, distanceKm, bearingDeg, volcanoName, isSimulation }: Props) {
+  const { kind, headline, detail, action } = describeDanger(zones, distanceKm, bearingDeg, volcanoName, isSimulation);
+  const meta = KIND_META[kind];
   const zoneRows = [
     ...(zones.radius_km !== null ? [{ k: "Semua arah", v: `radius ${km(zones.radius_km)} dari puncak` }] : []),
     ...zones.sectors.map((s) => ({
@@ -83,7 +94,7 @@ export function DangerZoneCard({ zones, distanceKm, bearingDeg, volcanoName, isS
   const spoken = [`Zona bahaya ${volcanoName}.`, headline, detail, action].join(" ").replace(/–/g, " sampai ");
 
   return (
-    <section className="danger-zone-box" data-kind={verdict.kind} aria-label="Posisi Anda terhadap zona bahaya">
+    <section className="danger-zone-box" data-kind={kind} aria-label="Posisi Anda terhadap zona bahaya">
       <div className="danger-zone-head">
         <div>
           <h4 className="danger-zone-title">Posisi Anda terhadap Zona Bahaya {isSimulation ? "(latihan)" : ""}</h4>
@@ -93,7 +104,7 @@ export function DangerZoneCard({ zones, distanceKm, bearingDeg, volcanoName, isS
               : "Olahan Magnovac dari teks rekomendasi resmi PVMBG"}
           </p>
         </div>
-        <span className="danger-zone-badge" data-kind={verdict.kind}>
+        <span className="danger-zone-badge" data-kind={kind}>
           <span aria-hidden="true">{meta.icon}</span> {meta.badge}
         </span>
       </div>
@@ -117,15 +128,7 @@ export function DangerZoneCard({ zones, distanceKm, bearingDeg, volcanoName, isS
           Dihitung di perangkat Anda dari lokasi yang dibulatkan ±100 m; lokasi tidak dikirim untuk perhitungan ini.
           Ikuti selalu arahan BPBD dan petugas.
         </span>
-        {speech.supported && (
-          <button
-            type="button"
-            className="btn-ghost danger-zone-speak"
-            onClick={() => (speech.speaking ? speech.stop() : speech.speak(spoken))}
-          >
-            {speech.speaking ? "Hentikan suara" : "Bacakan"}
-          </button>
-        )}
+        <SpeakButton text={spoken} />
       </div>
     </section>
   );

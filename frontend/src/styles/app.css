@@ -6129,3 +6129,57 @@ input:focus-visible,
 }
 .danger-zone-list dd { margin: 0; }
 .danger-zone-foot { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; font-size: 0.78rem; color: var(--prim-slate-600); }
+
+/* Tombol suara bersama (SpeakButton): kontras tinggi, target sentuh besar untuk warga lansia */
+.speak-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 48px;
+  padding: 10px 18px;
+  border-radius: 999px;
+  border: 2px solid var(--prim-observatory-700);
+  background: var(--prim-observatory-700);
+  color: var(--prim-white);
+  font-size: 1rem;
+  font-weight: 800;
+  cursor: pointer;
+}
+.speak-btn:hover { background: var(--prim-observatory-900); border-color: var(--prim-observatory-900); }
+.speak-btn:focus-visible { outline: 3px solid var(--prim-level-2); outline-offset: 2px; }
+.speak-btn.is-speaking { background: var(--prim-white); color: var(--prim-observatory-900); }
+.speak-btn--besar { min-height: 56px; padding: 12px 24px; font-size: 1.1rem; width: 100%; max-width: 420px; }
+.speak-btn__icon { display: inline-flex; }
+
+/* Hujan & lahar (LaharRainCard) */
+.lahar-box {
+  margin-top: 12px;
+  padding: 14px;
+  border-radius: 14px;
+  background: var(--prim-white);
+  border: 1px solid var(--color-border);
+  border-left: 6px solid var(--prim-slate-600);
+}
+.lahar-box[data-risk="TINGGI"] { border-left-color: var(--prim-level-4); background: #fff4f3; }
+.lahar-box[data-risk="SEDANG"] { border-left-color: var(--prim-level-3); background: #fff7ef; }
+.lahar-badge {
+  display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 999px;
+  font-weight: 800; font-size: 0.82rem; color: var(--prim-white); background: var(--prim-slate-600); white-space: nowrap;
+}
+.lahar-badge[data-risk="TINGGI"] { background: #b3261e; }
+.lahar-badge[data-risk="SEDANG"] { background: #a64a00; }
+.lahar-advice { margin: 0 0 8px; padding-left: 20px; line-height: 1.55; color: var(--prim-navy-900); }
+.lahar-numbers { margin: 0 0 8px; font-size: 0.82rem; color: var(--prim-slate-600); }
+
+/* Panduan membaca helicorder & baris tombol ringkasan suara */
+.citizen-speak-row { margin: 12px 0 4px; }
+.heli-guide { margin: 8px 0 12px; padding: 12px; border-radius: 12px; background: var(--prim-cloud-50); border: 1px solid var(--color-border); }
+.heli-guide-title { margin: 0 0 8px; font-weight: 800; color: var(--prim-navy-900); }
+.heli-guide-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.heli-guide-list li { display: flex; gap: 10px; align-items: center; line-height: 1.45; }
+.heli-guide-list svg { flex: 0 0 auto; }
+.heli-guide-note { margin: 8px 0 0; font-size: 0.82rem; color: var(--prim-slate-600); line-height: 1.45; }
+@media (max-width: 480px) {
+  .heli-guide-list li { flex-direction: column; align-items: flex-start; }
+}

@@ -1,5 +1,5 @@
 import type { QuakeTrend } from "../types";
-import { useSpeech } from "../hooks/useSpeech";
+import { SpeakButton } from "./SpeakButton";
 
 const STATUS_META: Record<QuakeTrend["status"], { icon: string; label: string }> = {
   MENINGKAT: { icon: "▲", label: "Meningkat" },
@@ -28,7 +28,6 @@ interface Props {
 }
 
 export function QuakeTrendCard({ trend, isSimulation, officialLevelText }: Props) {
-  const speech = useSpeech();
   const meta = STATUS_META[trend.status];
   const recentRange =
     trend.recent_dates.length > 0
@@ -106,15 +105,7 @@ export function QuakeTrendCard({ trend, isSimulation, officialLevelText }: Props
             <li key={a}>{a}</li>
           ))}
         </ul>
-        {speech.supported && (
-          <button
-            type="button"
-            className="btn"
-            onClick={() => (speech.speaking ? speech.stop() : speech.speak(spoken))}
-          >
-            {speech.speaking ? "Hentikan suara" : "Bacakan tren"}
-          </button>
-        )}
+        <SpeakButton text={spoken} label="Bacakan tren" />
       </div>
 
       <p className="panel-footnote">

@@ -1,18 +1,17 @@
 import { useState } from "react";
+import { SpeakButton } from "./SpeakButton";
 import type { ContentBundle } from "../types";
 
 interface Props {
   content: ContentBundle;
   focusAgri: boolean;
   onToggleAgri?: (v: boolean) => void;
-  onSpeakText: (text: string) => void;
 }
 
 type PhaseKey = "sebelum" | "saat" | "sesudah";
 
-export function BlockEdukasi({ content, focusAgri, onToggleAgri, onSpeakText }: Props) {
+export function BlockEdukasi({ content, focusAgri, onToggleAgri }: Props) {
   const [phase, setPhase] = useState<PhaseKey>("sebelum");
-  const canSpeak = typeof window !== "undefined" && "speechSynthesis" in window;
 
   const phaseSteps = content.edukasi?.[phase] || [];
 
@@ -150,17 +149,9 @@ export function BlockEdukasi({ content, focusAgri, onToggleAgri, onSpeakText }: 
             ))}
           </ul>
 
-          {canSpeak && (
-            <div className="btn-row" style={{ marginTop: "1rem" }}>
-              <button
-                type="button"
-                className="btn btn--primary"
-                onClick={() => onSpeakText(phaseSteps.join(". "))}
-              >
-                Bacakan langkah fase ini
-              </button>
-            </div>
-          )}
+          <div className="btn-row" style={{ marginTop: "1rem" }}>
+            <SpeakButton text={phaseSteps.join(". ")} label="Bacakan langkah fase ini" />
+          </div>
         </div>
 
         <div className="panel">

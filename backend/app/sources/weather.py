@@ -16,6 +16,31 @@ OPEN_METEO_URL = "https://api.open-meteo.com/v1/forecast"
 WIB_TZ = timezone(timedelta(hours=7))
 
 
+def summarize_rain(times: list[str], precip: list[Optional[float]], now_wib: datetime) -> Optional[dict[str, Any]]:
+    """Hujan prakiraan 24 jam ke depan: total, jam paling deras, dan jam pertama hujan >= 1 mm."""
+    rows: list[tuple[datetime, float]] = []
+    for t_str, mm in zip(times, precip):
+        if mm is None:
+            continue
+        try:
+            dt = datetime.fromisoformat(t_str).replace(tzinfo=WIB_TZ)
+        except ValueError:
+            continue
+        if now_wib - timedelta(hours=1) < dt <= now_wib + timedelta(hours=24):
+            rows.append((dt, float(mm)))
+    if not rows:
+        return None
+    peak_dt, peak_mm = max(rows, key=lambda r: r[1])
+    first_wet = next((dt for dt, mm in rows if mm >= 1.0), None)
+    return {
+        "total_24h_mm": round(sum(mm for _, mm in rows), 1),
+        "max_hour_mm": round(peak_mm, 1),
+        "max_hour_time": peak_dt.strftime("%Y-%m-%dT%H:%M") if peak_mm > 0 else "",
+        "first_rain_time": first_wet.strftime("%Y-%m-%dT%H:%M") if first_wet else "",
+        "hours": len(rows),
+    }
+
+
 async def get_summit_wind(lat: float, lon: float, elevation_m: float = 2900.0) -> Optional[dict[str, Any]]:
     """
     Ambil arah & kecepatan angin prakiraan lapisan atas (700 hPa / 850 hPa) dari Open-Meteo (CC BY 4.0).
@@ -35,7 +60,7 @@ async def get_summit_wind(lat: float, lon: float, elevation_m: float = 2900.0) -
                     fat = fat.replace(tzinfo=timezone.utc)
                 if (now - fat).total_seconds() < 1800:
                     cached = json.loads(crow.payload_json)
-                    if isinstance(cached, dict) and "toward_deg" in cached:
+                    if isinstance(cached, dict) and "toward_deg" in cached and "rain" in cached:
                         return {**cached, "level_label": level_label}
             except Exception:
                 pass
@@ -43,10 +68,10 @@ async def get_summit_wind(lat: float, lon: float, elevation_m: float = 2900.0) -
     params = {
         "latitude": round(lat, 3),
         "longitude": round(lon, 3),
-        "hourly": "wind_speed_700hPa,wind_direction_700hPa,wind_speed_850hPa,wind_direction_850hPa",
+        "hourly": "wind_speed_700hPa,wind_direction_700hPa,wind_speed_850hPa,wind_direction_850hPa,precipitation",
         "wind_speed_unit": "kmh",
         "timezone": "Asia/Jakarta",
-        "forecast_days": 1,
+        "forecast_days": 2,
     }
     try:
         async with httpx.AsyncClient(timeout=6.0, headers={"User-Agent": "Magnovac/2.1"}) as client:
@@ -100,6 +125,7 @@ async def get_summit_wind(lat: float, lon: float, elevation_m: float = 2900.0) -
         "level_label": level_label,
         "model_time": model_time,
         "attribution": "Data angin: Open-Meteo.com (CC BY 4.0) — model prakiraan, bukan pengukuran PVMBG",
+        "rain": summarize_rain(times, hourly.get("precipitation") or [], now_wib),
     }
     try:
         with SessionLocal() as db:

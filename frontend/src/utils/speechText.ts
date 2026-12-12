@@ -9,6 +9,7 @@ const WORDS: Array<[RegExp, string]> = [
   [/\bmdpl\b/gi, "meter di atas permukaan laut"],
   [/\bkm\/j(am)?\b/gi, "kilometer per jam"],
   [/\bkm\b/g, "kilometer"],
+  [/(\d)\s?mm\/jam\b/g, "$1 milimeter per jam"],
   [/(\d)\s?mm\b/g, "$1 milimeter"],
   [/(\d)\s?m\b/g, "$1 meter"],
   [/(\d)\s?°C/g, "$1 derajat Celsius"],
@@ -17,6 +18,8 @@ const WORDS: Array<[RegExp, string]> = [
   [/(\d)\s?x\b/g, "$1 kali"],
   [/(\d)\s?×/g, "$1 kali"],
   [/\/hari\b/g, " per hari"],
+  // Jam bertitik ("pukul 16.00") jangan dibaca sebagai angka desimal.
+  [/\bpukul (\d{1,2})\.(\d{2})\b/g, "pukul $1:$2"],
   [/\bWIB\b/g, "waktu Indonesia barat"],
   [/\bWITA\b/g, "waktu Indonesia tengah"],
   [/\bWIT\b/g, "waktu Indonesia timur"],

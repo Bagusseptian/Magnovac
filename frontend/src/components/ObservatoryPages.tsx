@@ -27,7 +27,11 @@ import type {
 import { LevelShapeIcon } from "./LevelShapeIcon";
 import { LowPolyVolcanoCanvas } from "./LowPolyVolcanoCanvas";
 import { SeismographPanel } from "./SeismographPanel";
-import { DangerZoneCard } from "./DangerZoneCard";
+import { DangerZoneCard, describeDanger } from "./DangerZoneCard";
+import { LaharRainCard, describeRain } from "./LaharRainCard";
+import { SpeakButton } from "./SpeakButton";
+import { HelicorderGuide } from "./HelicorderGuide";
+import type { RainOutlook } from "../utils/rainLahar";
 import { EmergencyAlertOverlay, alertSourceText, ewsActionText, type EwsNearestPost } from "./EmergencyAlertOverlay";
 import { KrbEvacuationMap } from "./KrbEvacuationMap";
 import { OsmImpactRadarMap } from "./OsmImpactRadarMap";
@@ -861,6 +865,7 @@ export function ObservatoryPages({
   >({});
 
   const [brokenHeliIds, setBrokenHeliIds] = useState<Set<number>>(() => new Set());
+  const [rainByVolcano, setRainByVolcano] = useState<Record<string, RainOutlook | null>>({});
   const liveVolcanoReportsRef = useRef(liveVolcanoReports);
   liveVolcanoReportsRef.current = liveVolcanoReports;
 
@@ -929,6 +934,27 @@ export function ObservatoryPages({
     };
   }, [selectedEval?.volcano.id, displayedIdsKey, merapiHasLivePhoto]);
 
+  // Prakiraan hujan di puncak gunung terpilih (Open-Meteo lewat backend, cache 30 menit), sekali per gunung.
+  const rainVolcano = selectedEval?.volcano;
+  useEffect(() => {
+    if (!rainVolcano || rainVolcano.id in rainByVolcano) return;
+    let cancelled = false;
+    void fetch(`/api/weather/summit?lat=${rainVolcano.lat}&lon=${rainVolcano.lon}`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((j: { ok?: boolean; rain?: RainOutlook | null } | null) => {
+        if (!cancelled) setRainByVolcano((p) => ({ ...p, [rainVolcano.id]: j?.ok ? j.rain ?? null : null }));
+      })
+      .catch(() => {
+        if (!cancelled) setRainByVolcano((p) => ({ ...p, [rainVolcano.id]: null }));
+      });
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [rainVolcano?.id]);
+
+  // Hanya stasiun gunung yang sedang dilihat (bukan 4 stasiun pertama se-Indonesia).
+  const viewHelicorders = helicorders.filter((h) => h.volcano_code === MAGMA_CODE_BY_ID[selectedEval.volcano.id]);
   const fetchedVolcanoReport = liveVolcanoReports[selectedEval.volcano.id];
   const liveReport =
     !isMerapiFocus && data.active_mode === "LIVE" ? fetchedVolcanoReport : undefined;
@@ -1076,6 +1102,25 @@ export function ObservatoryPages({
         ? `Rekomendasi Skenario Latihan (Level ${activeMeta.roman})`
         : `Panduan Umum Level ${activeMeta.roman} (laporan PVMBG belum termuat)`;
   const viewDangerZones = isMerapiFocus ? data.danger_zones : liveReport?.danger_zones;
+  const trustedZones = recKind !== "GUIDANCE" ? viewDangerZones : null;
+  const zoneRivers = trustedZones ? Array.from(new Set(trustedZones.sectors.flatMap((s) => s.rivers))) : [];
+  const viewRain = rainByVolcano[selectedEval.volcano.id] ?? null;
+  const dangerText = trustedZones
+    ? describeDanger(trustedZones, selectedEval.distanceKm, selectedEval.bearingDeg, viewVolcanoName, recKind === "SCENARIO")
+    : null;
+  const rainText = viewRain
+    ? describeRain(viewRain, viewVolcanoName, confirmedLevel, zoneRivers, recKind !== "GUIDANCE" ? officialRecommendationText : "")
+    : null;
+  // Satu ringkasan suara untuk warga (terutama lansia): status, posisi terhadap zona, hujan/lahar, tindakan.
+  const citizenSummary = [
+    `${viewVolcanoName}${isSim ? ", skenario latihan" : ""}: status ${activeMeta.name}, Level ${activeMeta.roman}.`,
+    dangerText ? `${dangerText.headline} ${dangerText.action}` : activeMeta.guidance,
+    rainText && rainText.risk !== "RENDAH" ? `${rainText.headline} ${rainText.advice[0] || ""}` : "",
+    "Ikuti selalu arahan BPBD dan petugas.",
+  ]
+    .filter(Boolean)
+    .join(" ")
+    .replace(/–/g, " sampai ");
 
   const handleLoginSubmit = async (e: FormEvent) => {
     e.preventDefault();
@@ -2367,13 +2412,27 @@ export function ObservatoryPages({
                   </div>
                 </div>
 
-                {viewDangerZones && recKind !== "GUIDANCE" && (
+                <div className="citizen-speak-row">
+                  <SpeakButton text={citizenSummary} label="Dengarkan ringkasan untuk saya" size="besar" />
+                </div>
+
+                {trustedZones && (
                   <DangerZoneCard
-                    zones={viewDangerZones}
+                    zones={trustedZones}
                     distanceKm={selectedEval.distanceKm}
                     bearingDeg={selectedEval.bearingDeg}
                     volcanoName={viewVolcanoName}
                     isSimulation={recKind === "SCENARIO"}
+                  />
+                )}
+
+                {viewRain && (
+                  <LaharRainCard
+                    rain={viewRain}
+                    volcanoName={viewVolcanoName}
+                    level={confirmedLevel}
+                    rivers={zoneRivers}
+                    recommendation={recKind !== "GUIDANCE" ? officialRecommendationText : ""}
                   />
                 )}
 
@@ -2469,29 +2528,9 @@ export function ObservatoryPages({
                   </button>
                 </div>
 
-                {speech.supported && (
-                  <div className="btn-row" style={{ marginTop: "10px" }}>
-                    <button
-                      type="button"
-                      className="btn btn--active"
-                      onClick={() =>
-                        speech.speak(
-                          `${data.current_state.volcano_name} berstatus ${activeMeta.name} Level ${activeMeta.roman}. ${activeMeta.guidance}`
-                        )
-                      }
-                    >
-                      Putar suara status
-                    </button>
-                    <button
-                      type="button"
-                      className="btn"
-                      onClick={speech.stop}
-                      disabled={!speech.speaking}
-                    >
-                      Hentikan suara
-                    </button>
-                  </div>
-                )}
+                <div className="btn-row" style={{ marginTop: "10px" }}>
+                  <SpeakButton text={citizenSummary} label="Dengarkan status" />
+                </div>
               </div>
             </div>
 
@@ -2937,16 +2976,17 @@ export function ObservatoryPages({
                     </div>
                   </section>
 
-                  {helicorders.length > 0 && (
+                  {viewHelicorders.length > 0 && (
                     <section className="panel stagger-2" aria-label="Rekaman seismogram helicorder PVMBG">
                       <div className="panel-title-row">
                         <h3 className="panel-heading" style={{ marginBottom: 0 }}>
-                          Seismogram Helicorder Stasiun ({helicorders.length})
+                          Rekaman Getaran Asli {viewVolcanoName} ({viewHelicorders.length} stasiun)
                         </h3>
                         <span className="magma-attrib-note">Sumber: MAGMA Indonesia, PVMBG</span>
                       </div>
+                      <HelicorderGuide />
                       <div className="helicorder-grid">
-                        {helicorders.slice(0, 4).map((hl) => (
+                        {viewHelicorders.slice(0, 6).map((hl) => (
                           <button
                             key={hl.id}
                             type="button"
@@ -4461,17 +4501,7 @@ export function ObservatoryPages({
                   {viewVolcanoName} — {activeMeta.name} (Level {activeMeta.roman}) • {isSim ? "Mode Simulasi" : "Live PVMBG"}
                 </span>
               </div>
-              {speech.supported && (
-                <button
-                  type="button"
-                  className="btn"
-                  onClick={() =>
-                    speech.speak(`${data.current_state.volcano_name} berstatus ${activeMeta.name}. ${activeMeta.guidance}`)
-                  }
-                >
-                  Putar suara
-                </button>
-              )}
+              <SpeakButton text={citizenSummary} label="Dengarkan status" />
             </div>
 
             {!content ? (
@@ -4487,7 +4517,6 @@ export function ObservatoryPages({
                     volcanoName={viewVolcanoName}
                     localizedPosts={localizedPlan.posts}
                     onNotify={onNotify}
-                    onSpeakText={speech.speak}
                   />
                 )}
                 {activePage === "edukasi" && (
@@ -4495,7 +4524,6 @@ export function ObservatoryPages({
                     content={content}
                     focusAgri={focusAgri}
                     onToggleAgri={onToggleAgri}
-                    onSpeakText={speech.speak}
                   />
                 )}
                 {activePage === "gamifikasi" && (

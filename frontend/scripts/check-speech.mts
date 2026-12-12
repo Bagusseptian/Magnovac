@@ -8,6 +8,8 @@ const cases: [string,string][] = [
   ["Angin 12 km/jam • 30x gempa", "Angin 12 kilometer per jam, 30 kali gempa"],
   ["Laporan pukul 06:00 WIB", "Laporan pukul 06:00 waktu Indonesia barat"],
   ["Gempa guguran naik 2,5× (rata-rata 12/hari)", "Gempa guguran naik 2 koma 5 kali (rata-rata 12 per hari)"],
+  ["Hujan lebat pukul 16.00 WIB hari ini", "Hujan lebat pukul 16:00 waktu Indonesia barat hari ini"],
+  ["Jam terderas ±14,5 mm/jam", "Jam terderas sekitar 14 koma 5 milimeter per jam"],
 ];
 for (const [i,o] of cases) assert.strictEqual(t(i), o, i);
 assert.deepStrictEqual(splitSentences("Satu. Dua! Tiga"), ["Satu.","Dua!","Tiga"]);

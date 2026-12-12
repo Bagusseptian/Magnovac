@@ -22,3 +22,20 @@ assert.ok(far.kind === "OUTSIDE" && far.maxKm === 7);
 assert.strictEqual(evaluateDanger(MER, 8.5, 200).kind, "NEAR");           // 1,5 km di luar sektor 7 km
 assert.strictEqual(evaluateDanger({ ...MER, crater_only: true }, 1, 0).kind, "CRATER_ONLY");
 console.log("dangerZone OK");
+
+import { laharRelevant, rainCategory, rainRisk, rainTimeText } from "../src/utils/rainLahar.ts";
+const rain = (max: number, total: number) => ({ total_24h_mm: total, max_hour_mm: max, max_hour_time: "", first_rain_time: "", hours: 24 });
+assert.strictEqual(rainCategory(0.4), "tidak berarti");
+assert.strictEqual(rainCategory(12), "lebat");
+assert.strictEqual(rainCategory(25), "sangat lebat");
+assert.strictEqual(rainRisk(rain(12, 15)), "TINGGI");      // satu jam lebat sudah cukup memicu lahar
+assert.strictEqual(rainRisk(rain(4, 55)), "TINGGI");       // hujan lama, total tinggi
+assert.strictEqual(rainRisk(rain(6, 10)), "SEDANG");
+assert.strictEqual(rainRisk(rain(0.5, 2)), "RENDAH");
+assert.ok(laharRelevant(1, ["Sungai Gendol"], ""));
+assert.ok(laharRelevant(1, [], "Waspadai bahaya lahar saat hujan"));
+assert.ok(!laharRelevant(1, [], "Tidak mendekati kawah"));
+const now = new Date("2026-12-13T05:00:00Z"); // 12.00 WIB
+assert.strictEqual(rainTimeText("2026-12-13T16:00", now), "pukul 16.00 WIB hari ini");
+assert.strictEqual(rainTimeText("2026-12-14T02:00", now), "pukul 02.00 WIB besok");
+console.log("rainLahar OK");

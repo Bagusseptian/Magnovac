@@ -5,7 +5,7 @@ export function useSpeech() {
   const supported = typeof window !== "undefined" && "speechSynthesis" in window;
   const [speaking, setSpeaking] = useState(false);
   const [paused, setPaused] = useState(false);
-  const [rate, setRate] = useState<number>(0.95);
+  const [rate, setRate] = useState<number>(0.9);
   const voiceRef = useRef<SpeechSynthesisVoice | undefined>(undefined);
   const runRef = useRef(0);
 

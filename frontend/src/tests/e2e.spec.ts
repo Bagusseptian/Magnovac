@@ -301,6 +301,14 @@ test.describe("Magnovac Mode Warga, Dasbor Admin, & Animasi Vulkanik", () => {
     await expect(page.locator("body")).toContainText("Rekomendasi Skenario Latihan (Level III)");
     await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
     await dangerBox.screenshot({ path: `${SCREENSHOT_DIR}/desktop-zona-bahaya.png`, style: SHOT_STYLE });
+    // Tombol suara besar untuk warga lansia, dan kartu hujan-lahar (data model, bukan peringatan resmi)
+    await expect(page.getByRole("button", { name: "Dengarkan ringkasan untuk saya" })).toBeVisible();
+    await expect(page.locator(".speak-btn").first()).toBeVisible();
+    const laharBox = page.locator(".lahar-box");
+    if ((await laharBox.count()) > 0) {
+      await expect(laharBox).toContainText("bukan peringatan resmi");
+      await laharBox.screenshot({ path: `${SCREENSHOT_DIR}/desktop-hujan-lahar.png`, style: SHOT_STYLE });
+    }
     await page.getByRole("tab", { name: "Laporan" }).click();
     await page.waitForTimeout(480);
     await expect(page.locator(".magma-seal-badge")).toHaveCount(0);

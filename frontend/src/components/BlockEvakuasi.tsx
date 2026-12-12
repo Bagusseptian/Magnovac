@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { SpeakButton } from "./SpeakButton";
 import type { ContentBundle, ParameterSet } from "../types";
 import type { LocalizedEvacuationPost } from "../utils/volcanoGeo";
 
@@ -8,7 +9,6 @@ interface Props {
   volcanoName?: string;
   localizedPosts?: LocalizedEvacuationPost[];
   onNotify: (msg: string) => void;
-  onSpeakText: (text: string) => void;
 }
 
 export function BlockEvakuasi({
@@ -17,13 +17,11 @@ export function BlockEvakuasi({
   volcanoName = "Gunung Api Sekitar Anda",
   localizedPosts,
   onNotify,
-  onSpeakText,
 }: Props) {
   const scenarios = content.evacuation_scenarios || [];
   const [selectedId, setSelectedId] = useState<string>(scenarios[0]?.id || "latihan-waspada");
   const [checkedItems, setCheckedItems] = useState<Record<string, boolean>>({});
   const [drillStatus, setDrillStatus] = useState<"idle" | "running" | "done">("idle");
-  const canSpeak = typeof window !== "undefined" && "speechSynthesis" in window;
 
   const activeScenario = scenarios.find((s) => s.id === selectedId) || scenarios[0];
   const steps = activeScenario?.steps || [];
@@ -74,14 +72,8 @@ export function BlockEvakuasi({
             <button type="button" className="btn btn--primary" onClick={handleStart}>
               Mulai latihan
             </button>
-            {canSpeak && activeScenario && (
-              <button
-                type="button"
-                className="btn"
-                onClick={() => onSpeakText(`${activeScenario.title}. ${steps.join(". ")}`)}
-              >
-                Bacakan langkah evakuasi
-              </button>
+            {activeScenario && (
+              <SpeakButton text={`${activeScenario.title}. ${steps.join(". ")}`} label="Bacakan langkah evakuasi" />
             )}
           </div>
         </div>
