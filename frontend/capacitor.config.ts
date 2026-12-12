@@ -10,6 +10,8 @@ const config: CapacitorConfig = {
   appName: "Magnovac",
   webDir: "dist",
   server: { url, cleartext: url.startsWith("http://") },
+  // Android 15 menggambar aplikasi di balik status bar; tanpa ini jam/baterai menimpa menu atas.
+  android: { adjustMarginsForEdgeToEdge: "auto" },
 };
 
 export default config;
