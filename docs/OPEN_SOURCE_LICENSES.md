@@ -26,6 +26,7 @@ Dokumen ini mencatat kepatuhan lisensi perangkat lunak sumber terbuka (*open sou
    - Endpoint: `https://api.open-meteo.com/v1/forecast` (variabel `wind_speed_700hPa`, `wind_direction_700hPa`, `wind_speed_850hPa`, `wind_direction_850hPa`), tanpa API key, cache server 30 menit.
    - Lisensi data: **CC BY 4.0**. Atribusi tampilan UI: "Data angin: Open-Meteo.com (CC BY 4.0)" beserta jam model.
    - Catatan: nilai ini adalah **model prakiraan**, bukan observasi PVMBG. Kalimat klimatologi asli PVMBG tetap ditampilkan terpisah.
+   - **Cadangan hujan: MET Norway Locationforecast** (`https://api.met.no/weatherapi/locationforecast/2.0/compact`), lisensi **CC BY 4.0**, dipakai hanya untuk prakiraan hujan bila Open-Meteo menolak permintaan server. Angin permukaannya tidak dipakai sebagai angin puncak. Atribusi UI: "Data cuaca: MET Norway (api.met.no, CC BY 4.0)".
 4. **Data Lapangan dari Petugas & Warga (bukan data pemerintah)**
    - Konfirmasi warga (nama/sebutan, wilayah, kondisi, lokasi dibulatkan ±100 m) dan laporan korban/pengungsi diisi oleh pengguna Magnovac. Laporan korban wajib mencantumkan sumber dan baru dihitung sebagai angka utama setelah diverifikasi Admin Pusat Nasional.
 5. **Peta Dasar OpenStreetMap**

@@ -31,7 +31,7 @@ Alur dari warga dan petugas, ke backend, ke sumber data MAGMA/BMKG/Open-Meteo, s
 
 | Yang dinilai | Buka | Yang seharusnya terlihat |
 |---|---|---|
-| Aplikasi warga (data Live) | **https://magnovac.onrender.com** | Status resmi Merapi, laporan PVMBG lengkap dengan periode & sumber, Kabar Getaran, zona & hujan-lahar |
+| Aplikasi warga (data Live) | **https://magnovac.onrender.com** | Status resmi Merapi, laporan PVMBG lengkap dengan periode & sumber, Kabar Getaran, hujan-lahar, dan zona bahaya bila rekomendasi PVMBG termuat |
 | Dasbor petugas | Menu → **Dasbor Admin**, akun dari formulir | 10 menu; ganti ke **Sumber Data → Simulasi** untuk mencoba peringatan |
 | Peringatan darurat | Mode Simulasi → skenario **darurat** → Langkah berikutnya sampai Level IV | Layar penuh bertanda **LATIHAN**, pos evakuasi terdekat, suara |
 | Sirene dusun | **https://wokwi.com/projects/483255877333465089** → tekan ▶ | ±15 detik: LCD `LEVEL III SIAGA`, lampu oranye, Serial Monitor `[STATUS]` (hanya Gunung Merapi) |
@@ -41,7 +41,7 @@ Skrip uji langkah demi langkah ada di [`docs/DEMO.md`](docs/DEMO.md). Kembalikan
 
 ### Galeri fitur
 
-Gambar bertanda "Live" diambil dari server online dengan data MAGMA asli pada 13 Des 2026; yang lain dari mode Simulasi (berlabel LATIHAN dan "contoh data").
+Gambar bertanda "Live" diambil dari server online dengan data MAGMA asli pada 13 Des 2026; yang lain dari mode Simulasi (berlabel LATIHAN dan "contoh data"). Gambar 05 dan 06 diambil pagi hari saat rekomendasi PVMBG dari API MAGMA masih termuat; lihat Batasan. Beberapa gambar dasbor memuat entri sisa uji otomatis (mis. "Alert Uji").
 
 <table>
 <tr><td align="center" valign="top"><a href="docs/screenshots/juri/01-beranda-hp-live.png"><img src="docs/screenshots/juri/01-beranda-hp-live.png" alt="Beranda di HP — data Live MAGMA" width="220"></a><br><sub>Beranda di HP — data Live MAGMA</sub></td><td align="center" valign="top"><a href="docs/screenshots/juri/02-kartu-3-gunung-live.png"><img src="docs/screenshots/juri/02-kartu-3-gunung-live.png" alt="Rumah dekat 3 gunung: tiga kartu sejajar, jarak & batas bahaya"></a><br><sub>Rumah dekat 3 gunung: tiga kartu sejajar, jarak & batas bahaya</sub></td></tr>
@@ -66,7 +66,7 @@ Gambar bertanda "Live" diambil dari server online dengan data MAGMA asli pada 13
 | Bukan kanal peringatan resmi | Penafian di setiap halaman; olahan (tren, zona, hujan) diberi label olahan; tanpa logo/stempel instansi | Footer & kartu |
 | Simulasi tidak menyamar sebagai data asli | Mode Simulasi selalu bertanda **LATIHAN**, data contoh bertanda "contoh data" | Gambar 08 |
 | Privasi warga | Lokasi dibulatkan ±100 m; jawaban warga tidak dibuka ke publik | `backend/tests/test_targeting_and_incidents.py` |
-| Aksi tulis hanya untuk petugas | 20 dari 23 rute tulis menolak tanpa login (401); yang terbuka hanya login, logout, dan konfirmasi warga | `backend/tests/` |
+| Aksi tulis hanya untuk petugas | 20 dari 23 rute tulis menolak tanpa login (401); yang terbuka hanya login, logout, dan konfirmasi warga | Diperiksa 13 Des 2026 dengan TestClient; `backend/tests/test_security_fixes.py` untuk batas wilayah & sesi |
 | Dependensi aman | `pip-audit`: 0 celah. `npm audit --omit=dev`: 0 celah (1 temuan `tar` hanya di alat build Android, tidak ikut ke aplikasi) | CI GitHub Actions |
 | Lisensi | Kode MIT; data pihak ketiga mengikuti lisensinya | [`docs/OPEN_SOURCE_LICENSES.md`](docs/OPEN_SOURCE_LICENSES.md) |
 
@@ -246,7 +246,7 @@ Catatan versi gratis: layanan tidur setelah 15 menit tanpa pengunjung, dan basis
 
 | Data | Sumber |
 |---|---|
-| Level gunung, laporan pengamatan (VAR), rekomendasi, jumlah gempa, gambar seismogram, VONA, notifikasi erupsi, CCTV | **MAGMA Indonesia Open API v2 (PVMBG)**, lewat backend (kredensial hanya di server) |
+| Level gunung, laporan pengamatan (VAR), rekomendasi, jumlah gempa, gambar seismogram, VONA, notifikasi erupsi, CCTV | **MAGMA Indonesia (PVMBG)**: Open API v2 lewat backend (kredensial hanya di server); bila API menolak, level, laporan, dan jumlah gempa dibaca dari halaman laporan publik MAGMA |
 | Gempa bumi terkini | **BMKG** |
 | Angin puncak dan prakiraan hujan | **Open-Meteo** (model, CC BY 4.0); bila Open-Meteo menolak, hujan dari **MET Norway** (CC BY 4.0) dan arah abu tetap dari laporan PVMBG |
 | Pos evakuasi, perangkat, laporan korban | Input petugas dan warga |
@@ -292,7 +292,7 @@ Dockerfile, render.yaml   Deploy satu layanan ke Render
 
 - Nama pos pengungsian, rute dusun, dan perangkat sirene di basis data awal adalah **contoh data** (berlabel "contoh data") dan harus diganti sesuai dokumen BPBD sebelum dipakai di lapangan.
 - Gambar seismogram tergantung ketersediaan dari MAGMA per stasiun. Merapi tidak punya helicorder di MAGMA (dipantau BPPTKG).
-- Rekomendasi dan zona bahaya PVMBG diambil lewat API MAGMA yang butuh login. Karena login dibatasi sekali per jam, setelah server dinyalakan ulang kartu zona bahaya bisa menulis "belum termuat" sampai login berikutnya.
+- Rekomendasi PVMBG, zona bahaya, dan tren kegempaan butuh API MAGMA (login, dibatasi sekali per jam). Per 13 Des 2026 API itu menolak kredensial server, jadi kartu zona menulis "belum termuat" alih-alih menebak; level, laporan, dan Kabar Getaran tetap dari halaman laporan publik MAGMA.
 - Kualitas suara tergantung suara bahasa Indonesia yang terpasang di HP atau komputer.
 - APK belum diuji di semua merek HP; sudah diuji di emulator Android 15.
 
@@ -300,4 +300,4 @@ Dockerfile, render.yaml   Deploy satu layanan ke Render
 
 ## 13. Lisensi
 
-Kode Magnovac berlisensi **MIT** ([`LICENSE`](LICENSE)). Data MAGMA Indonesia (PVMBG), BMKG, Open-Meteo (CC BY 4.0), dan OpenStreetMap (ODbL) mengikuti ketentuan pemiliknya.
+Kode Magnovac berlisensi **MIT** ([`LICENSE`](LICENSE)). Data MAGMA Indonesia (PVMBG), BMKG, Open-Meteo (CC BY 4.0), MET Norway (CC BY 4.0), dan OpenStreetMap (ODbL) mengikuti ketentuan pemiliknya.
