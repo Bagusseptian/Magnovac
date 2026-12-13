@@ -6,6 +6,16 @@ Dibuat oleh **Tim Tukang Rongsok** (Muhammad Bagus Septian, Gilang, Angelyn) unt
 
 > Magnovac adalah alat edukasi dan koordinasi, **bukan kanal peringatan resmi**. Keputusan evakuasi selalu mengikuti PVMBG, BNPB, dan BPBD setempat.
 
+### Video penjelasan
+
+[▶ Tonton video penjelasan Magnovac (MP4, ±4 MB)](docs/vidio/magnovac-explained.mp4)
+
+### Diagram arsitektur
+
+Alur dari warga dan petugas, ke backend, ke sumber data MAGMA/BMKG/Open-Meteo, sampai sirene ESP32 lewat MQTT.
+
+[![Diagram arsitektur Magnovac](docs/diagram.png)](docs/diagram.png)
+
 ---
 
 ## Daftar isi
