@@ -17,6 +17,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Optional
 
+import httpx
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
 from fastapi import Depends, FastAPI, HTTPException, Query, Request, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
@@ -661,6 +662,19 @@ def _guard_default_secrets() -> None:
     logger.warning("Memakai ADMIN_PASSWORD/SESSION_SECRET bawaan (hanya aman untuk pengembangan lokal).")
 
 
+async def keep_awake_ping() -> None:
+    """Render Free menidurkan layanan setelah 15 menit tanpa permintaan masuk. Memanggil alamat publik
+    sendiri dihitung sebagai kunjungan, jadi layanan (dan token MAGMA di basis datanya) tetap hidup."""
+    url = os.getenv("RENDER_EXTERNAL_URL", "").rstrip("/")
+    if not url:
+        return
+    try:
+        async with httpx.AsyncClient(timeout=20) as client:
+            await client.get(f"{url}/api/health")
+    except httpx.HTTPError as exc:
+        logger.info("Ping jaga-bangun gagal: %s", exc)
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     global _scheduler
@@ -680,6 +694,8 @@ async def lifespan(app: FastAPI):
     _scheduler.add_job(run_live_poll_cycle, "interval", seconds=settings.live_poll_seconds, id="live_magma_poll")
     _scheduler.add_job(sync_official_alerts, "interval", seconds=300, id="official_alerts_sync")
     _scheduler.add_job(replay_scheduler_tick, "interval", seconds=0.3, id="replay_tick")
+    if os.getenv("RENDER_EXTERNAL_URL"):
+        _scheduler.add_job(keep_awake_ping, "interval", seconds=600, id="keep_awake")
     _scheduler.start()
     startup_poll_task: Optional[asyncio.Task[Any]] = None
     startup_alert_task: Optional[asyncio.Task[Any]] = None

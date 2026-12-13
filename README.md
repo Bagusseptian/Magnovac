@@ -8,7 +8,9 @@ Dibuat oleh **Tim Tukang Rongsok** (Muhammad Bagus Septian, Gilang, Angelyn) unt
 
 ### Video penjelasan
 
-[▶ Tonton video penjelasan Magnovac (MP4, ±4 MB)](docs/vidio/magnovac-explained.mp4)
+https://github.com/user-attachments/assets/d843dfac-a382-400b-8e54-f17f5b5b2802
+
+Video tidak terputar? Unduh berkasnya: [docs/vidio/magnovac-explained.mp4](docs/vidio/magnovac-explained.mp4).
 
 ### Diagram arsitektur
 
