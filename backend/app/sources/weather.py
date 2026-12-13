@@ -66,7 +66,7 @@ async def get_summit_wind(lat: float, lon: float, elevation_m: float = 2900.0) -
                 if (now - fat).total_seconds() < 1800:
                     cached = json.loads(crow.payload_json)
                     if isinstance(cached, dict) and "rain" in cached:
-                        return {**cached, "level_label": level_label}
+                        return {**cached, "level_label": level_label} if "toward_deg" in cached else cached
             except Exception:
                 pass
 

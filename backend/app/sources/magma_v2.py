@@ -205,6 +205,13 @@ def _parse_iso_or_local(raw: Optional[str]) -> Optional[datetime]:
         return None
 
 
+def token_expiry(raw: Optional[str], now: datetime) -> datetime:
+    """Masa berlaku token. MAGMA pernah mengirim `expired_at` yang sudah lewat saat login (token tetap
+    diterima); bila begitu pakai 24 jam dan andalkan 401 untuk tahu token benar-benar mati."""
+    exp = _parse_iso_or_local(raw)
+    return exp if exp is not None and exp > now + timedelta(minutes=10) else now + timedelta(hours=24)
+
+
 def _strip_html(raw: str) -> str:
     clean = re.sub(r"<[^>]+>", " ", raw or "")
     clean = clean.replace("&ndash;", "–").replace("&nbsp;", " ").replace("&amp;", "&")
@@ -360,6 +367,11 @@ class MagmaOpenApiV2Client:
                     gate = boot_gate if gate is None else max(gate, boot_gate)
                 if gate is not None and now < gate:
                     # Berlaku juga untuk 401 dan token kedaluwarsa: tunggu jadwal, pakai cache data sementara.
+                    if force_refresh and row is not None and row.token:
+                        # MAGMA menolak token ini (401): jangan dipakai lagi sampai login berikutnya.
+                        row.expires_at = now
+                        db.commit()
+                        return None
                     if row is not None and row.token and _as_utc(row.expires_at) > now:
                         return row.token
                     return None
@@ -413,9 +425,13 @@ class MagmaOpenApiV2Client:
                 row.token = token
                 row.token_type = str(body.get("type") or "Bearer")
                 row.issued_at = now
-                row.expires_at = _parse_iso_or_local(body.get("expired_at")) or (now + timedelta(hours=24))
+                row.expires_at = token_expiry(body.get("expired_at"), now)
                 db.commit()
-                logger.info("MAGMA v2 login berhasil; token dipakai ulang sampai %s.", _as_utc(row.expires_at).isoformat())
+                logger.info(
+                    "MAGMA v2 login berhasil (expired_at dari MAGMA: %r); token dipakai ulang sampai %s.",
+                    body.get("expired_at"),
+                    _as_utc(row.expires_at).isoformat(),
+                )
                 return token
 
     async def _respect_rate_limit(self, max_wait: Optional[float] = None) -> None:
@@ -509,7 +525,9 @@ class MagmaOpenApiV2Client:
                         "fetched_at": cached_fetched_at.isoformat(),
                         "source_attribution": "Sumber: MAGMA Indonesia, PVMBG",
                     }
-                return {"ok": False, "error": "Kredensial MAGMA Open API v2 belum dikonfigurasi."}
+                if not self.has_credentials():
+                    return {"ok": False, "error": "Kredensial MAGMA Open API v2 belum dikonfigurasi."}
+                return {"ok": False, "error": "Token MAGMA belum tersedia; menunggu jadwal login berikutnya (maks. 1x per jam)."}
 
         url = f"{s.magma_api_base_url.rstrip('/')}{path}"
         headers = {"User-Agent": "Magnovac/2.0 (Hackathon PVMBG Coordination)"}

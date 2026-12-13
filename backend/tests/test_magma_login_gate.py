@@ -58,7 +58,9 @@ def test_token_reused_and_401_does_not_relogin_within_hour(monkeypatch):
     c = MagmaOpenApiV2Client()
     assert asyncio.run(c._ensure_bearer_token()) == "tok-uji"
     assert asyncio.run(c._ensure_bearer_token()) == "tok-uji"
-    assert asyncio.run(c._ensure_bearer_token(force_refresh=True)) == "tok-uji"  # 401: tetap tidak login ulang
+    # 401: token ditolak, jangan dipakai lagi, dan jangan login ulang sebelum satu jam.
+    assert asyncio.run(c._ensure_bearer_token(force_refresh=True)) is None
+    assert asyncio.run(c._ensure_bearer_token()) is None
     assert len(_FakeClient.calls) == 1
 
 
@@ -124,3 +126,16 @@ def test_v1_report_time_is_period_end_not_fetch_time():
     assert f(photo, "18:00 - 24:00 WIB") == datetime(2026, 12, 12, 17, 0, tzinfo=timezone.utc)  # 24:00 WIB 12 Des
     assert f("https://x/LWK202612120600.jpg", "00:00 - 06:00 WITA") == datetime(2026, 12, 11, 22, 0, tzinfo=timezone.utc)
     assert f(photo, "") is None and f("", "00:00 - 06:00 WIB") is None
+
+
+def test_token_expiry_in_past_is_not_trusted():
+    from datetime import datetime, timezone
+
+    from app.sources.magma_v2 import token_expiry
+
+    now = datetime(2026, 12, 13, 5, 4, tzinfo=timezone.utc)
+    # Nilai yang benar-benar dikirim MAGMA saat login pukul 12.04 WIB: sudah lewat.
+    assert token_expiry("2026-12-13T00:00:00+00:00", now) == now + timedelta(hours=24)
+    assert token_expiry(None, now) == now + timedelta(hours=24)
+    future = (now + timedelta(hours=6)).isoformat()
+    assert token_expiry(future, now) == now + timedelta(hours=6)
