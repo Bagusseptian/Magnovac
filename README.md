@@ -27,35 +27,35 @@ Alur dari warga dan petugas, ke backend, ke sumber data MAGMA/BMKG/Open-Meteo, s
 
 ---
 
-## Untuk juri: menilai dalam ±10 menit
+## Mulai di sini
 
-| Yang dinilai | Buka | Yang seharusnya terlihat |
+| Fitur | Buka | Yang terlihat |
 |---|---|---|
 | Aplikasi warga (data Live) | **https://magnovac.onrender.com** | Status resmi Merapi, laporan PVMBG lengkap dengan periode & sumber, Kabar Getaran, hujan-lahar, dan zona bahaya bila rekomendasi PVMBG termuat |
-| Dasbor petugas | Menu → **Dasbor Admin**, akun dari formulir | 10 menu; ganti ke **Sumber Data → Simulasi** untuk mencoba peringatan |
+| Dasbor petugas | Menu → **Dasbor Admin**, masuk dengan akun petugas | 10 menu; ganti ke **Sumber Data → Simulasi** untuk mencoba peringatan |
 | Peringatan darurat | Mode Simulasi → skenario **darurat** → Langkah berikutnya sampai Level IV | Layar penuh bertanda **LATIHAN**, pos evakuasi terdekat, suara |
 | Sirene dusun | **https://wokwi.com/projects/483255877333465089** → tekan ▶ | ±15 detik: LCD `LEVEL III SIAGA`, lampu oranye, Serial Monitor `[STATUS]` (hanya Gunung Merapi) |
 | APK Android | **https://magnovac.onrender.com/magnovac.apk** | Aplikasi yang sama, berikon Magnovac |
 
-Skrip uji langkah demi langkah ada di [`docs/DEMO.md`](docs/DEMO.md). Kembalikan ke **Sumber Data → Live** setelah mencoba Simulasi.
+Kembalikan ke **Sumber Data → Live** setelah mencoba Simulasi.
 
 ### Galeri fitur
 
-Gambar bertanda "Live" diambil dari server online dengan data MAGMA asli pada 13 Des 2026; yang lain dari mode Simulasi (berlabel LATIHAN dan "contoh data"). Gambar 05 dan 06 diambil pagi hari saat rekomendasi PVMBG dari API MAGMA masih termuat; lihat Batasan. Beberapa gambar dasbor memuat entri sisa uji otomatis (mis. "Alert Uji").
+Gambar bertanda "Live" diambil dari server online dengan data MAGMA asli pada 13 Des 2026; yang lain dari mode Simulasi (berlabel LATIHAN dan "contoh data").
 
 <table>
-<tr><td align="center" valign="top"><a href="docs/screenshots/juri/01-beranda-hp-live.png"><img src="docs/screenshots/juri/01-beranda-hp-live.png" alt="Beranda di HP — data Live MAGMA" width="220"></a><br><sub>Beranda di HP — data Live MAGMA</sub></td><td align="center" valign="top"><a href="docs/screenshots/juri/02-kartu-3-gunung-live.png"><img src="docs/screenshots/juri/02-kartu-3-gunung-live.png" alt="Rumah dekat 3 gunung: tiga kartu sejajar, jarak & batas bahaya"></a><br><sub>Rumah dekat 3 gunung: tiga kartu sejajar, jarak & batas bahaya</sub></td></tr>
-<tr><td align="center" valign="top"><a href="docs/screenshots/juri/03-laporan-resmi-live.png"><img src="docs/screenshots/juri/03-laporan-resmi-live.png" alt="Laporan resmi PVMBG: periode, pelapor, foto, sumber"></a><br><sub>Laporan resmi PVMBG: periode, pelapor, foto, sumber</sub></td><td align="center" valign="top"><a href="docs/screenshots/juri/04-kabar-getaran-live.png"><img src="docs/screenshots/juri/04-kabar-getaran-live.png" alt="Kabar Getaran: seismogram dalam bahasa sehari-hari"></a><br><sub>Kabar Getaran: seismogram dalam bahasa sehari-hari</sub></td></tr>
-<tr><td align="center" valign="top"><a href="docs/screenshots/juri/05-tren-kegempaan-live.png"><img src="docs/screenshots/juri/05-tren-kegempaan-live.png" alt="Tren kegempaan dari laporan harian PVMBG"></a><br><sub>Tren kegempaan dari laporan harian PVMBG</sub></td><td align="center" valign="top"><a href="docs/screenshots/juri/06-zona-bahaya-resmi-live.png"><img src="docs/screenshots/juri/06-zona-bahaya-resmi-live.png" alt="Zona bahaya resmi vs posisi rumah"></a><br><sub>Zona bahaya resmi vs posisi rumah</sub></td></tr>
-<tr><td align="center" valign="top"><a href="docs/screenshots/juri/07-hujan-lahar-live.png"><img src="docs/screenshots/juri/07-hujan-lahar-live.png" alt="Hujan & lahar 24 jam (prakiraan model, bukan peringatan resmi)"></a><br><sub>Hujan & lahar 24 jam (prakiraan model, bukan peringatan resmi)</sub></td><td align="center" valign="top"><a href="docs/screenshots/juri/08-layar-darurat-latihan-hp.png"><img src="docs/screenshots/juri/08-layar-darurat-latihan-hp.png" alt="Layar darurat LATIHAN di HP (mode Simulasi)" width="220"></a><br><sub>Layar darurat LATIHAN di HP (mode Simulasi)</sub></td></tr>
+<tr><td align="center" valign="top"><a href="docs/screenshots/galeri/01-beranda-hp-live.png"><img src="docs/screenshots/galeri/01-beranda-hp-live.png" alt="Beranda di HP — data Live MAGMA" width="220"></a><br><sub>Beranda di HP — data Live MAGMA</sub></td><td align="center" valign="top"><a href="docs/screenshots/galeri/02-kartu-3-gunung-live.png"><img src="docs/screenshots/galeri/02-kartu-3-gunung-live.png" alt="Rumah dekat 3 gunung: tiga kartu sejajar, jarak & batas bahaya"></a><br><sub>Rumah dekat 3 gunung: tiga kartu sejajar, jarak & batas bahaya</sub></td></tr>
+<tr><td align="center" valign="top"><a href="docs/screenshots/galeri/03-laporan-resmi-live.png"><img src="docs/screenshots/galeri/03-laporan-resmi-live.png" alt="Laporan resmi PVMBG: periode, pelapor, foto, sumber"></a><br><sub>Laporan resmi PVMBG: periode, pelapor, foto, sumber</sub></td><td align="center" valign="top"><a href="docs/screenshots/galeri/04-kabar-getaran-live.png"><img src="docs/screenshots/galeri/04-kabar-getaran-live.png" alt="Kabar Getaran: seismogram dalam bahasa sehari-hari"></a><br><sub>Kabar Getaran: seismogram dalam bahasa sehari-hari</sub></td></tr>
+<tr><td align="center" valign="top"><a href="docs/screenshots/galeri/05-tren-kegempaan-live.png"><img src="docs/screenshots/galeri/05-tren-kegempaan-live.png" alt="Tren kegempaan dari laporan harian PVMBG"></a><br><sub>Tren kegempaan dari laporan harian PVMBG</sub></td><td align="center" valign="top"><a href="docs/screenshots/galeri/06-zona-bahaya-resmi-live.png"><img src="docs/screenshots/galeri/06-zona-bahaya-resmi-live.png" alt="Zona bahaya resmi vs posisi rumah"></a><br><sub>Zona bahaya resmi vs posisi rumah</sub></td></tr>
+<tr><td align="center" valign="top"><a href="docs/screenshots/galeri/07-hujan-lahar-live.png"><img src="docs/screenshots/galeri/07-hujan-lahar-live.png" alt="Hujan & lahar 24 jam (prakiraan model, bukan peringatan resmi)"></a><br><sub>Hujan & lahar 24 jam (prakiraan model, bukan peringatan resmi)</sub></td><td align="center" valign="top"><a href="docs/screenshots/galeri/08-layar-darurat-latihan-hp.png"><img src="docs/screenshots/galeri/08-layar-darurat-latihan-hp.png" alt="Layar darurat LATIHAN di HP (mode Simulasi)" width="220"></a><br><sub>Layar darurat LATIHAN di HP (mode Simulasi)</sub></td></tr>
 <tr><td align="center" valign="top"><a href="docs/screenshots/mobile-360-rencana-keluarga.png"><img src="docs/screenshots/mobile-360-rencana-keluarga.png" alt="Rencana Siaga Keluarga" width="220"></a><br><sub>Rencana Siaga Keluarga</sub></td><td align="center" valign="top"><a href="docs/screenshots/mobile-360-edukasi.png"><img src="docs/screenshots/mobile-360-edukasi.png" alt="Edukasi & kuis" width="220"></a><br><sub>Edukasi & kuis</sub></td></tr>
-<tr><td align="center" valign="top"><a href="docs/screenshots/juri/10-dasbor-ringkasan.png"><img src="docs/screenshots/juri/10-dasbor-ringkasan.png" alt="Dasbor petugas: Ringkasan"></a><br><sub>Dasbor petugas: Ringkasan</sub></td><td align="center" valign="top"><a href="docs/screenshots/juri/11-smart-alert.png"><img src="docs/screenshots/juri/11-smart-alert.png" alt="Smart Alert berbasis radius + sirene dusun"></a><br><sub>Smart Alert berbasis radius + sirene dusun</sub></td></tr>
-<tr><td align="center" valign="top"><a href="docs/screenshots/juri/12-kondisi-warga.png"><img src="docs/screenshots/juri/12-kondisi-warga.png" alt="Kondisi Warga: jawaban Aman / Menuju pos / Butuh bantuan"></a><br><sub>Kondisi Warga: jawaban Aman / Menuju pos / Butuh bantuan</sub></td><td align="center" valign="top"><a href="docs/screenshots/juri/13-korban-pengungsi.png"><img src="docs/screenshots/juri/13-korban-pengungsi.png" alt="Laporan korban & pengungsi (wajib verifikasi)"></a><br><sub>Laporan korban & pengungsi (wajib verifikasi)</sub></td></tr>
-<tr><td align="center" valign="top"><a href="docs/screenshots/juri/14-sirene-iot.png"><img src="docs/screenshots/juri/14-sirene-iot.png" alt="Sirene IoT (Wokwi, Merapi)"></a><br><sub>Sirene IoT (Wokwi, Merapi)</sub></td><td align="center" valign="top"><a href="docs/screenshots/juri/15-akun-petugas.png"><img src="docs/screenshots/juri/15-akun-petugas.png" alt="Akun petugas per wilayah (sandi di-hash)"></a><br><sub>Akun petugas per wilayah (sandi di-hash)</sub></td></tr>
-<tr><td align="center" valign="top"><a href="docs/screenshots/juri/16-sumber-data.png"><img src="docs/screenshots/juri/16-sumber-data.png" alt="Sumber Data: Live ↔ Simulasi"></a><br><sub>Sumber Data: Live ↔ Simulasi</sub></td><td align="center" valign="top"><a href="docs/screenshots/juri/20-wokwi-sirene-level3.png"><img src="docs/screenshots/juri/20-wokwi-sirene-level3.png" alt="Wokwi: ESP32 menerima Level III dari server online, LCD + Serial Monitor"></a><br><sub>Wokwi: ESP32 menerima Level III dari server online, LCD + Serial Monitor</sub></td></tr>
+<tr><td align="center" valign="top"><a href="docs/screenshots/galeri/10-dasbor-ringkasan.png"><img src="docs/screenshots/galeri/10-dasbor-ringkasan.png" alt="Dasbor petugas: Ringkasan"></a><br><sub>Dasbor petugas: Ringkasan</sub></td><td align="center" valign="top"><a href="docs/screenshots/galeri/11-smart-alert.png"><img src="docs/screenshots/galeri/11-smart-alert.png" alt="Smart Alert berbasis radius + sirene dusun"></a><br><sub>Smart Alert berbasis radius + sirene dusun</sub></td></tr>
+<tr><td align="center" valign="top"><a href="docs/screenshots/galeri/12-kondisi-warga.png"><img src="docs/screenshots/galeri/12-kondisi-warga.png" alt="Kondisi Warga: jawaban Aman / Menuju pos / Butuh bantuan"></a><br><sub>Kondisi Warga: jawaban Aman / Menuju pos / Butuh bantuan</sub></td><td align="center" valign="top"><a href="docs/screenshots/galeri/13-korban-pengungsi.png"><img src="docs/screenshots/galeri/13-korban-pengungsi.png" alt="Laporan korban & pengungsi (wajib verifikasi)"></a><br><sub>Laporan korban & pengungsi (wajib verifikasi)</sub></td></tr>
+<tr><td align="center" valign="top"><a href="docs/screenshots/galeri/14-sirene-iot.png"><img src="docs/screenshots/galeri/14-sirene-iot.png" alt="Sirene IoT (Wokwi, Merapi)"></a><br><sub>Sirene IoT (Wokwi, Merapi)</sub></td><td align="center" valign="top"><a href="docs/screenshots/galeri/15-akun-petugas.png"><img src="docs/screenshots/galeri/15-akun-petugas.png" alt="Akun petugas per wilayah (sandi di-hash)"></a><br><sub>Akun petugas per wilayah (sandi di-hash)</sub></td></tr>
+<tr><td align="center" valign="top"><a href="docs/screenshots/galeri/16-sumber-data.png"><img src="docs/screenshots/galeri/16-sumber-data.png" alt="Sumber Data: Live ↔ Simulasi"></a><br><sub>Sumber Data: Live ↔ Simulasi</sub></td><td align="center" valign="top"><a href="docs/screenshots/galeri/20-wokwi-sirene-level3.png"><img src="docs/screenshots/galeri/20-wokwi-sirene-level3.png" alt="Wokwi: ESP32 menerima Level III dari server online, LCD + Serial Monitor"></a><br><sub>Wokwi: ESP32 menerima Level III dari server online, LCD + Serial Monitor</sub></td></tr>
 </table>
 
-### Kepatuhan terhadap aturan lomba
+### Kepatuhan terhadap ketentuan data dan keamanan
 
 | Aturan | Cara Magnovac memenuhinya | Bukti |
 |---|---|---|
@@ -66,14 +66,14 @@ Gambar bertanda "Live" diambil dari server online dengan data MAGMA asli pada 13
 | Bukan kanal peringatan resmi | Penafian di setiap halaman; olahan (tren, zona, hujan) diberi label olahan; tanpa logo/stempel instansi | Footer & kartu |
 | Simulasi tidak menyamar sebagai data asli | Mode Simulasi selalu bertanda **LATIHAN**, data contoh bertanda "contoh data" | Gambar 08 |
 | Privasi warga | Lokasi dibulatkan ±100 m; jawaban warga tidak dibuka ke publik | `backend/tests/test_targeting_and_incidents.py` |
-| Aksi tulis hanya untuk petugas | 20 dari 23 rute tulis menolak tanpa login (401); yang terbuka hanya login, logout, dan konfirmasi warga | Diperiksa 13 Des 2026 dengan TestClient; `backend/tests/test_security_fixes.py` untuk batas wilayah & sesi |
+| Aksi tulis hanya untuk petugas | 20 dari 23 rute tulis menolak tanpa login (401); yang terbuka hanya login, logout, dan konfirmasi warga | Pemeriksaan per rute (13 Des 2026); `backend/tests/test_security_fixes.py` untuk batas wilayah & sesi |
 | Dependensi aman | `pip-audit`: 0 celah. `npm audit --omit=dev`: 0 celah (1 temuan `tar` hanya di alat build Android, tidak ikut ke aplikasi) | CI GitHub Actions |
 | Lisensi | Kode MIT; data pihak ketiga mengikuti lisensinya | [`docs/OPEN_SOURCE_LICENSES.md`](docs/OPEN_SOURCE_LICENSES.md) |
 
 ---
 
 ## Daftar isi
-0. [Untuk juri: menilai dalam ±10 menit](#untuk-juri-menilai-dalam-10-menit)
+0. [Mulai di sini](#mulai-di-sini)
 1. [Untuk siapa aplikasi ini](#1-untuk-siapa-aplikasi-ini)
 2. [Coba langsung tanpa instalasi](#2-coba-langsung-tanpa-instalasi)
 3. [Tur singkat: tampilan warga](#3-tur-singkat-tampilan-warga)
@@ -107,10 +107,10 @@ Banyak warga di lereng gunung adalah orang tua. Karena itu tampilannya satu untu
 | | |
 |---|---|
 | **Alamat aplikasi** | **https://magnovac.onrender.com** |
-| **Akun petugas** | nama pengguna dan kata sandi ada di formulir pengumpulan |
+| **Akun petugas** | nama pengguna dan kata sandi diberikan terpisah oleh tim |
 | **APK Android** | **https://magnovac.onrender.com/magnovac.apk** (juga dari **Menu → Unduh aplikasi Android** di dalam aplikasi) |
 
-Catatan untuk juri:
+Catatan:
 - Server gratis Render "tidur" bila sepi. Pembukaan pertama bisa makan waktu sekitar 1 menit; setelah itu normal.
 - Aplikasi memakai **data Live MAGMA** bila tersedia. Untuk melihat semua fitur peringatan tanpa menunggu gunung naik status, masuk sebagai petugas lalu pilih **Sumber Data → Simulasi**. Semua yang tampil dalam mode ini diberi label **LATIHAN**.
 
@@ -151,7 +151,7 @@ Wokwi adalah simulator ESP32 di browser. ESP32 virtual dan server Magnovac berte
 
 > **Catatan:** simulasi Wokwi saat ini hanya untuk **Gunung Merapi** (perangkat `esp32-dusun-01`). Gunung lain tetap dipantau di aplikasi, tetapi belum punya sirene simulasi.
 
-**Cara tercepat (untuk juri):** buka proyek yang sudah disimpan, **https://wokwi.com/projects/483255877333465089**, lalu langsung ke langkah 5. Tidak perlu login atau menyalin kode.
+**Cara tercepat:** buka proyek yang sudah disimpan, **https://wokwi.com/projects/483255877333465089**, lalu langsung ke langkah 5. Tidak perlu login atau menyalin kode.
 
 Atau buat sendiri dari awal:
 1. Buka https://wokwi.com/projects/new/esp32 (boleh tanpa login).
@@ -258,7 +258,7 @@ Prinsip yang dipegang:
 - Login ke MAGMA paling banyak sekali per jam, data di-cache, dan ada jeda antarpanggilan.
 - Lokasi warga dibulatkan (±100 m) sebelum dikirim ke server.
 
-Rincian sumber setiap angka: [`docs/PRD.md`](docs/PRD.md) bagian 6b. Lisensi pihak ketiga: [`docs/OPEN_SOURCE_LICENSES.md`](docs/OPEN_SOURCE_LICENSES.md).
+Lisensi pihak ketiga: [`docs/OPEN_SOURCE_LICENSES.md`](docs/OPEN_SOURCE_LICENSES.md).
 
 ---
 
@@ -282,7 +282,7 @@ backend/      FastAPI + SQLite: klien MAGMA, aturan level, Smart Alert, MQTT
 frontend/     React + Vite: tampilan warga dan dasbor petugas; android/ = proyek APK (Capacitor)
 firmware/     ESP32 (PlatformIO) dan berkas Wokwi
 mosquitto/    Konfigurasi broker MQTT untuk perangkat lapangan
-docs/         PRD, desain, skrip demo, lisensi, tangkapan layar
+docs/         Diagram, video, lisensi, galeri tangkapan layar
 Dockerfile, render.yaml   Deploy satu layanan ke Render
 ```
 
@@ -292,7 +292,7 @@ Dockerfile, render.yaml   Deploy satu layanan ke Render
 
 - Nama pos pengungsian, rute dusun, dan perangkat sirene di basis data awal adalah **contoh data** (berlabel "contoh data") dan harus diganti sesuai dokumen BPBD sebelum dipakai di lapangan.
 - Gambar seismogram tergantung ketersediaan dari MAGMA per stasiun. Merapi tidak punya helicorder di MAGMA (dipantau BPPTKG).
-- Rekomendasi PVMBG, zona bahaya, dan tren kegempaan butuh API MAGMA (login, dibatasi sekali per jam). Per 13 Des 2026 API itu menolak kredensial server, jadi kartu zona menulis "belum termuat" alih-alih menebak; level, laporan, dan Kabar Getaran tetap dari halaman laporan publik MAGMA.
+- Rekomendasi PVMBG, zona bahaya, dan tren kegempaan diambil dari API MAGMA (login dibatasi sekali per jam). Bila belum tersedia, kartunya menulis "belum termuat" alih-alih menebak; level, laporan, dan Kabar Getaran tetap tampil dari laporan publik MAGMA.
 - Kualitas suara tergantung suara bahasa Indonesia yang terpasang di HP atau komputer.
 - APK belum diuji di semua merek HP; sudah diuji di emulator Android 15.
 
