@@ -170,8 +170,8 @@
     {
       "type": "wokwi-lcd1602",
       "id": "lcd1",
-      "top": -330,
-      "left": 110,
+      "top": -20,
+      "left": 330,
       "attrs": {
         "pins": "i2c"
       }
