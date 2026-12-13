@@ -6,6 +6,15 @@ import { joinChunks, pickIndonesianVoice, splitSentences, toSpokenIndonesian } f
 const SPEECH_START = "magnovac:speech-start";
 // Di APK Android, WebView tidak punya speechSynthesis yang andal: pakai mesin suara (TTS) bawaan HP.
 const NATIVE = Capacitor.isNativePlatform();
+// Cek sekali: plugin terpasang di APK dan HP punya suara bahasa Indonesia. Gagal → pakai suara browser.
+let nativeReady: Promise<boolean> | null = null;
+// Siapa yang sedang memakai suara native (satu untuk seluruh halaman), agar pengulangan peringatan tidak memotongnya.
+let nativeOwner: symbol | null = null;
+const nativeOk = () =>
+  (nativeReady ??= TextToSpeech.isLanguageSupported({ lang: "id-ID" }).then(
+    (r) => r.supported,
+    () => false
+  ));
 
 export function useSpeech() {
   const webSupported = typeof window !== "undefined" && "speechSynthesis" in window;
@@ -15,12 +24,13 @@ export function useSpeech() {
   const [rate, setRate] = useState<number>(0.9);
   const voiceRef = useRef<SpeechSynthesisVoice | undefined>(undefined);
   const runRef = useRef(0);
-  const busyRef = useRef(false);
+  const viaWebRef = useRef(!NATIVE);
   const startTimer = useRef<number | undefined>(undefined);
   const idRef = useRef(Symbol("speech"));
 
   const setBusy = (v: boolean) => {
-    busyRef.current = v;
+    if (v) nativeOwner = idRef.current;
+    else if (nativeOwner === idRef.current) nativeOwner = null;
     setSpeaking(v);
     if (!v) setPaused(false);
   };
@@ -51,7 +61,7 @@ export function useSpeech() {
   const cancelAll = () => {
     window.clearTimeout(startTimer.current);
     if (NATIVE) void TextToSpeech.stop().catch(() => undefined);
-    else if (webSupported) window.speechSynthesis.cancel();
+    if (webSupported) window.speechSynthesis.cancel();
   };
 
   const stop = useCallback(() => {
@@ -73,28 +83,37 @@ export function useSpeech() {
         if (runRef.current === run) setBusy(false);
       };
       setBusy(true);
-      if (NATIVE) {
-        // Android memutar seluruh teks sebagai satu ucapan: lancar tanpa jeda antar-kalimat.
-        TextToSpeech.speak({ text: spoken, lang: "id-ID", rate, pitch: 1, volume: 1 }).then(finish, finish);
-        return;
-      }
-      // Kalimat digabung per ±240 huruf: jeda lebih sedikit, tetap di bawah batas potong Chrome.
-      const chunks = joinChunks(splitSentences(spoken));
-      // Chrome Android sering membuang ucapan yang dimulai tepat setelah cancel(); beri jeda singkat.
-      startTimer.current = window.setTimeout(() => {
+      const viaWeb = () => {
+        viaWebRef.current = true;
+        if (!webSupported) return finish();
+        // Kalimat digabung per ±240 huruf: jeda lebih sedikit, tetap di bawah batas potong Chrome.
+        const chunks = joinChunks(splitSentences(spoken));
+        // Chrome Android sering membuang ucapan yang dimulai tepat setelah cancel(); beri jeda singkat.
+        startTimer.current = window.setTimeout(() => {
+          if (runRef.current !== run) return;
+          if (!voiceRef.current) voiceRef.current = pickIndonesianVoice(window.speechSynthesis.getVoices());
+          chunks.forEach((chunk, idx) => {
+            const u = new SpeechSynthesisUtterance(chunk);
+            u.lang = "id-ID";
+            if (voiceRef.current) u.voice = voiceRef.current;
+            u.rate = rate;
+            u.pitch = 1;
+            if (idx === chunks.length - 1) u.onend = finish;
+            u.onerror = finish;
+            window.speechSynthesis.speak(u);
+          });
+        }, 150);
+      };
+      if (!NATIVE) return viaWeb();
+      // Android memutar seluruh teks sebagai satu ucapan: lancar tanpa jeda antar-kalimat.
+      void nativeOk().then((ok) => {
         if (runRef.current !== run) return;
-        if (!voiceRef.current) voiceRef.current = pickIndonesianVoice(window.speechSynthesis.getVoices());
-        chunks.forEach((chunk, idx) => {
-          const u = new SpeechSynthesisUtterance(chunk);
-          u.lang = "id-ID";
-          if (voiceRef.current) u.voice = voiceRef.current;
-          u.rate = rate;
-          u.pitch = 1;
-          if (idx === chunks.length - 1) u.onend = finish;
-          u.onerror = finish;
-          window.speechSynthesis.speak(u);
+        if (!ok) return viaWeb();
+        viaWebRef.current = false;
+        TextToSpeech.speak({ text: spoken, lang: "id-ID", rate, pitch: 1, volume: 1 }).then(finish, () => {
+          if (runRef.current === run) viaWeb();
         });
-      }, 150);
+      });
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [rate, supported]
@@ -103,7 +122,7 @@ export function useSpeech() {
   const togglePause = useCallback(() => {
     if (!supported || !speaking) return;
     // Mesin suara Android tidak bisa dijeda: tombol jeda menghentikan suara.
-    if (NATIVE) return stop();
+    if (!viaWebRef.current) return stop();
     if (paused) {
       window.speechSynthesis.resume();
       setPaused(false);
@@ -113,14 +132,21 @@ export function useSpeech() {
     }
   }, [paused, speaking, supported, stop]);
 
-  /** Masih berbicara? Dibaca dari ref agar aman dipakai di timer. */
-  const isBusy = useCallback(() => busyRef.current, []);
+  /** Masih berbicara? Aman dipakai di timer. Chrome Android kadang tidak memicu onend,
+   *  jadi untuk suara browser tanya langsung ke speechSynthesis. */
+  const isBusy = useCallback(
+    () =>
+      viaWebRef.current && webSupported
+        ? window.speechSynthesis.speaking || window.speechSynthesis.pending
+        : nativeOwner !== null,
+    [webSupported]
+  );
 
   useEffect(() => {
     return () => {
       window.clearTimeout(startTimer.current);
       if (NATIVE) void TextToSpeech.stop().catch(() => undefined);
-      else if (webSupported) window.speechSynthesis.cancel();
+      if (webSupported) window.speechSynthesis.cancel();
     };
   }, [webSupported]);
 
