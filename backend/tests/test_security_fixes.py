@@ -114,10 +114,19 @@ def test_device_online_receives_current_level(monkeypatch):
                 .first()
             )
             assert state is not None
-            old = state.confirmed_level
+            old, old_report = state.confirmed_level, state.report_id
             state.confirmed_level = 3
+            state.report_id = f"{mode.value}-INIT-001"
             db.commit()
         try:
+            # Belum ada data asli: perangkat tidak diberi Level karangan, tetap menunggu
+            asyncio.run(main_mod.handle_mqtt_status("merapi", "esp32-dusun-01", "ONLINE"))
+            assert sent == []
+            with SessionLocal() as db:
+                db.query(CurrentStateRow).filter(
+                    CurrentStateRow.volcano_id == "merapi", CurrentStateRow.mode == mode.value
+                ).update({"report_id": "MAGMA-V2-MER-UJI"})
+                db.commit()
             asyncio.run(main_mod.handle_mqtt_status("merapi", "esp32-dusun-01", "ONLINE"))
             assert len(sent) == 1
             ev = sent[0]
@@ -134,6 +143,7 @@ def test_device_online_receives_current_level(monkeypatch):
                     .first()
                 )
                 row.confirmed_level = old
+                row.report_id = old_report
                 db.commit()
 
 
@@ -163,6 +173,14 @@ def test_mode_switch_syncs_devices_to_new_mode(monkeypatch):
         with SessionLocal() as db:
             start = main_mod.get_active_mode(db)
         other = "SIMULATION" if start.value == "LIVE" else "LIVE"
+        from app.models import CurrentStateRow
+
+        with SessionLocal() as db:
+            rows = db.query(CurrentStateRow).filter(CurrentStateRow.volcano_id == main_mod.settings.default_volcano_id).all()
+            saved = {r.id: r.report_id for r in rows}
+            for r in rows:
+                r.report_id = f"{r.mode}-UJI-NYATA"
+            db.commit()
         try:
             assert client.post("/api/mode", json={"mode": other}, headers=h).status_code == 200
             syncs = [e for e in sent if e.event_id.startswith("sync-")]
@@ -170,3 +188,34 @@ def test_mode_switch_syncs_devices_to_new_mode(monkeypatch):
             assert syncs[-1].pattern == main_mod.compute_device_pattern(syncs[-1].mode, syncs[-1].level)
         finally:
             client.post("/api/mode", json={"mode": start.value}, headers=h)
+            with SessionLocal() as db:
+                for r in db.query(CurrentStateRow).filter(CurrentStateRow.id.in_(list(saved))).all():
+                    r.report_id = saved[r.id]
+                db.commit()
+
+
+def test_first_real_data_without_level_change_reaches_waiting_devices(monkeypatch):
+    """Data asli pertama yang tidak mengubah level tetap dikirim ke sirene yang masih menunggu."""
+    from types import SimpleNamespace
+
+    sent = []
+    monkeypatch.setattr(main_mod.mqtt_dispatcher, "publish_notification", lambda ev: sent.append(ev) or True)
+    with TestClient(main_mod.app):
+        with SessionLocal() as db:
+            mode = main_mod.get_active_mode(db)
+            no_change = SimpleNamespace(notify_iot=False, emitted_event=None)
+            main_mod._sync_after_first_data(db, "merapi", mode, False, no_change)
+            assert sent == []  # bukan data pertama: tidak dikirim ulang
+            from app.models import CurrentStateRow
+
+            row = db.query(CurrentStateRow).filter(
+                CurrentStateRow.volcano_id == "merapi", CurrentStateRow.mode == mode.value
+            ).one()
+            old_report, row.report_id = row.report_id, "MAGMA-V2-MER-UJI"
+            db.commit()
+            try:
+                main_mod._sync_after_first_data(db, "merapi", mode, True, no_change)
+                assert len(sent) == 1 and sent[0].event_id.startswith("sync-")
+            finally:
+                row.report_id = old_report
+                db.commit()

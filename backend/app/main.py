@@ -396,12 +396,14 @@ async def run_live_poll_cycle() -> DashboardPayload:
     if fetch_res is None or not fetch_res.ok:
         fetch_res = await magma_source.fetch_latest(settings.default_volcano_id)
     with SessionLocal() as db:
+        was_initial = _initial_state(db, settings.default_volcano_id, DataMode.LIVE)
         result = rule_engine.apply_fetch_result(
             db=db,
             volcano_id=settings.default_volcano_id,
             mode=DataMode.LIVE,
             fetch_result=fetch_res,
         )
+        _sync_after_first_data(db, settings.default_volcano_id, DataMode.LIVE, was_initial, result)
         if result.notify_iot and result.emitted_event:
             mqtt_dispatcher.publish_notification(result.emitted_event)
             if fetch_res.observation is not None:
@@ -436,12 +438,14 @@ async def run_live_poll_cycle() -> DashboardPayload:
 async def apply_current_replay_step() -> DashboardPayload:
     fetch_res = await replay_source.fetch_latest(settings.default_volcano_id)
     with SessionLocal() as db:
+        was_initial = _initial_state(db, settings.default_volcano_id, DataMode.SIMULATION)
         result = rule_engine.apply_fetch_result(
             db=db,
             volcano_id=settings.default_volcano_id,
             mode=DataMode.SIMULATION,
             fetch_result=fetch_res,
         )
+        _sync_after_first_data(db, settings.default_volcano_id, DataMode.SIMULATION, was_initial, result)
         if result.notify_iot and result.emitted_event:
             mqtt_dispatcher.publish_notification(result.emitted_event)
             _create_drill_alert_on_awas(db, result, fetch_res)
@@ -560,6 +564,28 @@ async def replay_scheduler_tick() -> None:
 # --- MQTT Callbacks ---
 
 
+def _state_is_initial(state: CurrentStateRow) -> bool:
+    return state.report_id.endswith("-INIT-001")
+
+
+def _initial_state(db: Session, volcano_id: str, mode: DataMode) -> bool:
+    state = (
+        db.query(CurrentStateRow)
+        .filter(CurrentStateRow.volcano_id == volcano_id, CurrentStateRow.mode == mode.value)
+        .first()
+    )
+    return state is not None and _state_is_initial(state)
+
+
+def _sync_after_first_data(db: Session, volcano_id: str, mode: DataMode, was_initial: bool, result: Any) -> None:
+    """Data asli pertama tanpa perubahan level tetap dikirim, agar sirene yang menunggu tahu level sebenarnya."""
+    if not was_initial or (result.notify_iot and result.emitted_event):
+        return
+    sync_event = _level_sync_event(db, volcano_id, mode)
+    if sync_event is not None:
+        mqtt_dispatcher.publish_notification(sync_event)
+
+
 def _level_sync_event(db: Session, volcano_id: str, mode: DataMode) -> Optional[EventSchema]:
     """Notif berisi level yang sedang berlaku (bukan perubahan), untuk perangkat yang perlu menyamakan keadaan."""
     state = (
@@ -567,7 +593,8 @@ def _level_sync_event(db: Session, volcano_id: str, mode: DataMode) -> Optional[
         .filter(CurrentStateRow.volcano_id == volcano_id, CurrentStateRow.mode == mode.value)
         .first()
     )
-    if state is None:
+    # Belum ada data asli sejak server menyala (baris awal "-INIT-"): jangan kirim Level I karangan.
+    if state is None or _state_is_initial(state):
         return None
     now = utc_now()
     return EventSchema(
