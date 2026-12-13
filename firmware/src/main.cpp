@@ -70,6 +70,8 @@ unsigned long localTestStartMs = 0;
 
 unsigned long lastWifiAttemptMs = 0;
 unsigned long lastMqttAttemptMs = 0;
+unsigned long lastHeartbeatMs   = 0;
+String topicHeartbeat;
 unsigned long lastPatternTickMs = 0;
 bool patternPhase = false;
 
@@ -292,13 +294,16 @@ void setup() {
   topicNotif  = root + VOLCANO_ID + "/notif";
   topicStatus = root + VOLCANO_ID + "/device/" + DEVICE_ID + "/status";
   topicAck    = root + VOLCANO_ID + "/device/" + DEVICE_ID + "/ack";
+  topicHeartbeat = root + VOLCANO_ID + "/device/" + DEVICE_ID + "/hb";
 
   WiFi.mode(WIFI_STA);
   WiFi.begin(WIFI_SSID, WIFI_PASS);
 
   mqtt.setServer(MQTT_HOST, MQTT_PORT);
+  // Simulasi Wokwi bisa berjalan 5% dari waktu nyata: ping MQTT (dihitung jam simulasi) terlambat dan broker
+  // memutus koneksi. Keep-alive longgar + detak kecil tiap 3 dtk menjaga koneksi tetap hidup.
+  mqtt.setKeepAlive(120);
   mqtt.setBufferSize(512);
-  mqtt.setKeepAlive(15);
   mqtt.setCallback(mqttCallback);
 }
 
@@ -307,6 +312,10 @@ void loop() {
   ensureMqtt();
   if (mqtt.connected()) {
     mqtt.loop();
+    if (millis() - lastHeartbeatMs >= 3000) {
+      lastHeartbeatMs = millis();
+      mqtt.publish(topicHeartbeat.c_str(), "1");  // QoS 0, tidak di-retain; server tidak berlangganan topik ini
+    }
   }
 
   if (pollButtonPressed(btnAck)) {
