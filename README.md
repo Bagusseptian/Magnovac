@@ -51,9 +51,9 @@ Banyak warga di lereng gunung adalah orang tua. Karena itu tampilannya satu untu
 
 | | |
 |---|---|
-| **Alamat aplikasi** | *(diisi setelah deploy, lihat bagian 8)* |
+| **Alamat aplikasi** | **https://magnovac.onrender.com** |
 | **Akun petugas** | nama pengguna dan kata sandi ada di formulir pengumpulan |
-| **APK Android** | halaman [Releases](../../releases) repositori ini |
+| **APK Android** | **https://magnovac.onrender.com/magnovac.apk** (juga dari **Menu → Unduh aplikasi Android** di dalam aplikasi) |
 
 Catatan untuk juri:
 - Server gratis Render "tidur" bila sepi. Pembukaan pertama bisa makan waktu sekitar 1 menit; setelah itu normal.
@@ -122,8 +122,8 @@ Panduan lebih teknis ada di [`firmware/wokwi/README.md`](firmware/wokwi/README.m
 
 ## 6. Aplikasi Android (APK)
 
-- Unduh APK dari halaman [Releases](../../releases), buka di HP Android 6 atau lebih baru, dan izinkan *Instal dari sumber tidak dikenal*.
-- APK membuka server Magnovac (tidak ada data atau kredensial di dalam APK). APK di Releases selalu menyebut server mana yang dipakainya.
+- Unduh APK dari https://magnovac.onrender.com/magnovac.apk (atau **Menu → Unduh aplikasi Android**), buka di HP Android 6 atau lebih baru, dan izinkan *Instal dari sumber tidak dikenal*.
+- APK membuka server https://magnovac.onrender.com (tidak ada data atau kredensial di dalam APK). Suara peringatan memakai mesin suara bawaan Android.
 - Alternatif tanpa APK: buka alamat aplikasi di Chrome HP, lalu **⋮ → Tambahkan ke layar utama**.
 - GPS hanya diminta saat warga menekan **Gunakan GPS**, dan hanya bekerja bila server memakai HTTPS.
 

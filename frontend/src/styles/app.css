@@ -6288,3 +6288,5 @@ input:focus-visible,
 }
 .detail-ribbon-actions { display: flex; align-items: center; gap: 8px; }
 .detail-ribbon-actions .detail-motion-btn { width: 44px; height: 44px; }
+
+.drawer-apk-link { display: flex; align-items: center; justify-content: center; text-decoration: none; box-sizing: border-box; }

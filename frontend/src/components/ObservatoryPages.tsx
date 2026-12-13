@@ -4662,6 +4662,16 @@ export function ObservatoryPages({
             </div>
           </div>
 
+          {!(window as Window & { Capacitor?: { isNativePlatform?: () => boolean } }).Capacitor?.isNativePlatform?.() && (
+            <div className="drawer-section">
+              <span className="sheet-field-label">Aplikasi Android</span>
+              <a className="drawer-primary-btn drawer-apk-link" href="/magnovac.apk" download="Magnovac.apk">
+                Unduh aplikasi Android (APK)
+              </a>
+              <p className="sheet-note">Pasang di HP Android 6 ke atas; izinkan &quot;instal dari sumber tidak dikenal&quot;.</p>
+            </div>
+          )}
+
           <div className="drawer-section">
             <span className="sheet-field-label">Koordinat Pengguna & Gunung Terdekat</span>
             <p className="sheet-note">
