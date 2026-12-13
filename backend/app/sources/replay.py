@@ -170,7 +170,7 @@ class ReplaySource(VolcanoDataSource):
             ash_column_m=1500 if lvl == 4 else (250 if lvl == 3 else 0),
             visual_photo_url="",
             elevation_m=2968,
-            volcano_coords_label="Latitude -7.542°LU, Longitude 110.442°BT",
+            volcano_coords_label="7.542° LS, 110.442° BT",
         )
 
         obs = SourceObservation(

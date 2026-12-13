@@ -139,7 +139,7 @@ class EruptionMetrics(BaseModel):
     visual_photo_url: str = ""
     visual_photo_caption: str = ""
     elevation_m: int = 2968
-    volcano_coords_label: str = "Latitude -7.542°LU, Longitude 110.442°BT"
+    volcano_coords_label: str = "7.542° LS, 110.442° BT"
 
 
 class SeismographReading(BaseModel):

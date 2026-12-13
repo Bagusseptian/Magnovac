@@ -974,10 +974,9 @@ export function ObservatoryPages({
   const viewWindLabel = isMerapiFocus
     ? data.parameter_set.wind_direction_label
     : liveReport?.wind_direction_label || "Belum tersedia";
-  const viewCoordsLabel = isMerapiFocus
-    ? data.current_state.seismograph.eruption?.volcano_coords_label ||
-      "Latitude -7.542 LU, Longitude 110.442 BT"
-    : selectedEval.volcano.coords_label;
+  const { lat: vLat, lon: vLon } = selectedEval.volcano;
+  // Lintang negatif = selatan (LS); dihitung dari angka, bukan dari teks label.
+  const viewCoordsLabel = `${Math.abs(vLat).toFixed(3)}° ${vLat < 0 ? "LS" : "LU"}, ${Math.abs(vLon).toFixed(3)}° ${vLon < 0 ? "BB" : "BT"}`;
   const viewElevationM = isMerapiFocus
     ? data.current_state.seismograph.eruption?.elevation_m || 2968
     : selectedEval.volcano.elevation_m;

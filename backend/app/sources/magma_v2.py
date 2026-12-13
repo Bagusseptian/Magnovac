@@ -1360,7 +1360,7 @@ class MagmaOpenApiV2Client:
             )
 
         coords_label = (
-            f"Latitude {lat_v}°LU, Longitude {lon_v}°BT"
+            f"{abs(float(lat_v)):.3f}° {'LS' if float(lat_v) < 0 else 'LU'}, {abs(float(lon_v)):.3f}° BT"
             if lat_v is not None and lon_v is not None
             else str(ga.get("deskripsi") or "")[:90]
         )

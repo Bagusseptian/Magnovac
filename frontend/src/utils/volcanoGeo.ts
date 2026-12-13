@@ -23,7 +23,6 @@ export interface VolcanoCatalogItem {
   lat: number;
   lon: number;
   elevation_m: number;
-  coords_label: string;
   krbRadiusKm: number;
   defaultLevel: number;
   defaultLevelLabel: string;
@@ -57,7 +56,6 @@ export const VOLCANO_CATALOG: VolcanoCatalogItem[] = [
     lat: -7.542,
     lon: 110.442,
     elevation_m: 2968,
-    coords_label: "Latitude -7.542 LU, Longitude 110.442 BT",
     krbRadiusKm: 7,
     defaultLevel: 3,
     defaultLevelLabel: "Siaga",
@@ -81,7 +79,6 @@ export const VOLCANO_CATALOG: VolcanoCatalogItem[] = [
     lat: -7.384,
     lon: 110.072,
     elevation_m: 3371,
-    coords_label: "Latitude -7.384 LU, Longitude 110.072 BT",
     krbRadiusKm: 5,
     defaultLevel: 1,
     defaultLevelLabel: "Normal",
@@ -105,7 +102,6 @@ export const VOLCANO_CATALOG: VolcanoCatalogItem[] = [
     lat: -7.3,
     lon: 109.992,
     elevation_m: 3153,
-    coords_label: "Latitude -7.300 LU, Longitude 109.992 BT",
     krbRadiusKm: 5,
     defaultLevel: 1,
     defaultLevelLabel: "Normal",
@@ -129,7 +125,6 @@ export const VOLCANO_CATALOG: VolcanoCatalogItem[] = [
     lat: -7.2,
     lon: 109.92,
     elevation_m: 2565,
-    coords_label: "Latitude -7.200 LU, Longitude 109.920 BT",
     krbRadiusKm: 4,
     defaultLevel: 1,
     defaultLevelLabel: "Normal",
@@ -153,7 +148,6 @@ export const VOLCANO_CATALOG: VolcanoCatalogItem[] = [
     lat: -7.242,
     lon: 109.208,
     elevation_m: 3428,
-    coords_label: "Latitude -7.242 LU, Longitude 109.208 BT",
     krbRadiusKm: 6,
     defaultLevel: 1,
     defaultLevelLabel: "Normal",
@@ -177,7 +171,6 @@ export const VOLCANO_CATALOG: VolcanoCatalogItem[] = [
     lat: -7.93,
     lon: 112.308,
     elevation_m: 1731,
-    coords_label: "Latitude -7.930 LU, Longitude 112.308 BT",
     krbRadiusKm: 5,
     defaultLevel: 1,
     defaultLevelLabel: "Normal",
@@ -201,7 +194,6 @@ export const VOLCANO_CATALOG: VolcanoCatalogItem[] = [
     lat: -8.108,
     lon: 112.922,
     elevation_m: 3676,
-    coords_label: "Latitude -8.108 LU, Longitude 112.922 BT",
     krbRadiusKm: 8,
     defaultLevel: 2,
     defaultLevelLabel: "Waspada",
@@ -225,7 +217,6 @@ export const VOLCANO_CATALOG: VolcanoCatalogItem[] = [
     lat: -6.759,
     lon: 107.609,
     elevation_m: 2084,
-    coords_label: "Latitude -6.759 LU, Longitude 107.609 BT",
     krbRadiusKm: 4,
     defaultLevel: 1,
     defaultLevelLabel: "Normal",
@@ -249,7 +240,6 @@ export const VOLCANO_CATALOG: VolcanoCatalogItem[] = [
     lat: -8.343,
     lon: 115.507,
     elevation_m: 3031,
-    coords_label: "Latitude -8.343 LU, Longitude 115.507 BT",
     krbRadiusKm: 6,
     defaultLevel: 1,
     defaultLevelLabel: "Normal",
