@@ -174,7 +174,7 @@ Seluruh endpoint REST berada di prefix `/api`:
 - **Mode `LIVE`:**
   - Level 1 (Normal): `LIVE_STEADY_L1` — LED hijau menyala tenang, sirine mati.
   - Level 2 (Waspada): `LIVE_PULSE_L2` — LED kuning menyala/berdenyut pelan, sirine mati.
-  - Level 3 (Siaga): `LIVE_SIREN_INTERMITTENT_L3` — LED oranye menyala, sirine/buzzer bunyi terputus (500 ms ON / 500 ms OFF).
+  - Level 3 (Siaga): `LIVE_SIREN_ONCE_L3` — LED oranye menyala, sirine/buzzer berbunyi putus-putus **sekali selama 3 detik** sebagai informasi, lalu diam.
   - Level 4 (Awas): `LIVE_SIREN_CONTINUOUS_L4` — LED merah strobe cepat, sirine/buzzer bunyi beruntun dua nada sampai tombol ACK ditekan.
 
 ### 4.3 Autentikasi & ACL Mosquitto

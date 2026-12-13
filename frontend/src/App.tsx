@@ -1047,10 +1047,17 @@ export default function App() {
             activePage={activePage}
             onNavigatePage={(p) => {
               setActivePage(p);
-              window.scrollTo(0, 0);
+              // "instant": html memakai scroll-behavior smooth, yang bertabrakan dengan animasi masuk halaman
+              window.scrollTo({ top: 0, behavior: "instant" as ScrollBehavior });
             }}
             detailTab={detailTab}
-            onDetailTabChange={setDetailTab}
+            onDetailTabChange={(t) => {
+              setDetailTab(t);
+              // Pindah tab saat sudah menggulir jauh: bawa warga ke awal panel baru, bukan ke tengahnya
+              const nav = document.querySelector(".detail-subtabs--gliding");
+              const top = nav ? nav.getBoundingClientRect().top : 0;
+              if (top < 0) window.scrollBy({ top: top - 8, behavior: "smooth" });
+            }}
             focusAgri={focusAgri}
             onToggleAgri={setFocusAgri}
             evacuationSimOn={evacuationSimOn}

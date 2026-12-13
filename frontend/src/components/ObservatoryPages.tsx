@@ -1738,6 +1738,20 @@ export function ObservatoryPages({
       (el as HTMLElement).scrollIntoView({ block: "nearest", inline: "center", behavior: "smooth" });
     }
   }, [adminSection, activePage]);
+  // Bilah status HP (theme-color) mengikuti warna atas halaman aktif agar menyatu dengan header
+  useEffect(() => {
+    const id = requestAnimationFrame(() => {
+      const meta = document.querySelector('meta[name="theme-color"]');
+      const screen = document.querySelector(".app-screen.is-active, .app-screen.page-transition-stage");
+      if (!meta || !screen) return;
+      const st = getComputedStyle(screen);
+      const first = st.backgroundImage.match(/rgba?\([^)]*\)/)?.[0];
+      const color = first || (st.backgroundColor !== "rgba(0, 0, 0, 0)" ? st.backgroundColor : "#132b57");
+      meta.setAttribute("content", color);
+    });
+    return () => cancelAnimationFrame(id);
+  }, [activePage, confirmedLevel, atmosphereLevel]);
+
   const goAdmin = (id: AdminSectionId) => {
     setAdminSection(id);
     setAdminMoreOpen(false);
@@ -2912,20 +2926,26 @@ export function ObservatoryPages({
                         onChange={(e) => setEqSearch(e.target.value)}
                         placeholder="Cari wilayah (mis. Jawa, Maluku, Sulut)"
                       />
-                      <input
-                        type="date"
-                        aria-label="Tanggal mulai gempa"
-                        className="eq-input"
-                        value={eqStartDate}
-                        onChange={(e) => setEqStartDate(e.target.value)}
-                      />
-                      <input
-                        type="date"
-                        aria-label="Tanggal akhir gempa"
-                        className="eq-input"
-                        value={eqEndDate}
-                        onChange={(e) => setEqEndDate(e.target.value)}
-                      />
+                      <label className="eq-date-field">
+                        <span>Dari tanggal</span>
+                        <input
+                          type="date"
+                          aria-label="Tanggal mulai gempa"
+                          className="eq-input"
+                          value={eqStartDate}
+                          onChange={(e) => setEqStartDate(e.target.value)}
+                        />
+                      </label>
+                      <label className="eq-date-field">
+                        <span>Sampai tanggal</span>
+                        <input
+                          type="date"
+                          aria-label="Tanggal akhir gempa"
+                          className="eq-input"
+                          value={eqEndDate}
+                          onChange={(e) => setEqEndDate(e.target.value)}
+                        />
+                      </label>
                       <div className="eq-filter-btns">
                         <button type="submit" className="btn btn--active" disabled={eqLoading}>
                           {eqLoading ? "Memuat..." : "Filter"}
@@ -2976,7 +2996,7 @@ export function ObservatoryPages({
                             <div className="eq-item-meta">
                               <strong>{eq.region || eq.title}</strong>
                               <span>
-                                Kedalaman {eq.depth_km ?? "-"} km • {eq.occurred_at} • {eq.source_attribution}
+                                Kedalaman {eq.depth_km ?? "-"} km • {formatWib(eq.occurred_at)} • {eq.source_attribution}
                               </span>
                               {(eq.intensity || eq.tsunami_potential) && (
                                 <span>
@@ -4177,6 +4197,9 @@ export function ObservatoryPages({
                     <strong>{onlineDevices} dari {data.devices.length} perangkat dusun aktif</strong> • Broker MQTT:{" "}
                     {data.mqtt_connected ? "Terhubung (QoS 1 + LWT)" : "Offline / Cadangan Lokal"}
                   </p>
+                  <p className="admin-card-sub">
+                    Simulasi Wokwi (<a href="https://wokwi.com/projects/483255877333465089" target="_blank" rel="noreferrer">buka proyek</a>) saat ini hanya untuk <strong>Gunung Merapi</strong> (perangkat <code>esp32-dusun-01</code>).
+                  </p>
                 </div>
                 <button type="button" className="admin-btn is-active" onClick={handleTriggerIot}>
                   Uji notifikasi
@@ -4517,6 +4540,7 @@ export function ObservatoryPages({
                   key={p.id}
                   type="button"
                   className={`detail-subtab ${activePage === p.id ? "is-active" : ""}`}
+                  aria-current={activePage === p.id ? "page" : undefined}
                   onClick={() => onNavigatePage(p.id)}
                 >
                   {p.label}

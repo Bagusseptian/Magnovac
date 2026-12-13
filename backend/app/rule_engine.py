@@ -45,7 +45,7 @@ def compute_device_pattern(mode: DataMode, level: int) -> str:
     return {
         1: "LIVE_STEADY_L1",
         2: "LIVE_PULSE_L2",
-        3: "LIVE_SIREN_INTERMITTENT_L3",
+        3: "LIVE_SIREN_ONCE_L3",
         4: "LIVE_SIREN_CONTINUOUS_L4",
     }.get(level, "LIVE_STEADY_L1")
 

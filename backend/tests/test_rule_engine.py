@@ -67,7 +67,7 @@ def test_escalation_requires_two_consecutive_cycles():
         assert res2.state.level_delta == 2
         assert res2.notify_iot is True
         assert res2.emitted_event is not None
-        assert res2.emitted_event.pattern == "LIVE_SIREN_INTERMITTENT_L3"
+        assert res2.emitted_event.pattern == "LIVE_SIREN_ONCE_L3"
 
 
 def test_single_spike_logged_as_anomaly_without_alarm():

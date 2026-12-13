@@ -409,13 +409,11 @@ input:focus-visible,
 @keyframes pageStageEnter {
   from {
     opacity: 0;
-    transform: translateY(18px) scale(0.985);
-    filter: blur(2px);
+    transform: translate3d(0, 14px, 0);
   }
   to {
     opacity: 1;
-    transform: translateY(0) scale(1);
-    filter: blur(0);
+    transform: translate3d(0, 0, 0);
   }
 }
 
@@ -4223,7 +4221,7 @@ input:focus-visible,
     min-height: 36px;
     text-align: center;
   }
-  .screen-detail .detail-subtabs {
+  .screen-detail .detail-subtabs--gliding {
     display: grid;
     grid-template-columns: repeat(3, minmax(0, 1fr));
     min-width: 0;
@@ -4235,7 +4233,7 @@ input:focus-visible,
   .screen-detail .detail-subtabs.detail-subtabs--4 {
     grid-template-columns: repeat(4, minmax(0, 1fr));
   }
-  .screen-detail .detail-subtab {
+  .screen-detail .detail-subtabs--gliding .detail-subtab {
     font-size: 0.72rem;
     padding: 6px 3px;
     min-height: 36px;
@@ -4815,6 +4813,25 @@ input:focus-visible,
   color: #0F1744;
   font-size: 0.84rem;
   font-weight: 600;
+}
+
+.eq-date-field {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+  font-size: 0.74rem;
+  font-weight: 700;
+  color: #334155;
+}
+input[type="date"].eq-input {
+  -webkit-appearance: none;
+  appearance: none;
+  display: block;
+  max-width: 100%;
+  min-height: 38px;
+}
+input[type="date"].eq-input::-webkit-date-and-time-value {
+  text-align: left;
 }
 
 .eq-input::placeholder {
@@ -6287,6 +6304,9 @@ input:focus-visible,
   gap: 12px;
 }
 .detail-ribbon-actions { display: flex; align-items: center; gap: 8px; }
+@media (max-width: 767px) {
+  .detail-head-wrap { max-width: 100%; padding: 4px 12px 8px; }
+}
 .detail-ribbon-actions .detail-motion-btn { width: 44px; height: 44px; }
 
 .drawer-apk-link { display: flex; align-items: center; justify-content: center; text-decoration: none; box-sizing: border-box; }

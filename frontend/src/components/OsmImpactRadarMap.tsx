@@ -86,6 +86,13 @@ function buildAshConePoints(
   return pts;
 }
 
+// Waktu gempa dari API berupa ISO UTC; warga membaca jam WIB.
+function quakeTimeWib(iso: string): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return iso;
+  return d.toLocaleString("id-ID", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", hour12: false, timeZone: "Asia/Jakarta" }) + " WIB";
+}
+
 export function OsmImpactRadarMap({
   userCoords,
   volcanoes,
@@ -375,7 +382,7 @@ export function OsmImpactRadarMap({
         fillOpacity: 0.85,
       }).addTo(group);
       cm.bindPopup(
-        `<strong>${escapeHtml(eq.title)}</strong><br/>M ${escapeHtml(eq.magnitude ?? "-")} • Kedalaman ${escapeHtml(eq.depth_km ?? "-")} km<br/><small>${escapeHtml(eq.occurred_at)} • ${escapeHtml(eq.source_attribution || "Sumber: MAGMA Indonesia, PVMBG")}</small>`
+        `<strong>${escapeHtml(eq.title)}</strong><br/>M ${escapeHtml(eq.magnitude ?? "-")} • Kedalaman ${escapeHtml(eq.depth_km ?? "-")} km<br/><small>${escapeHtml(quakeTimeWib(eq.occurred_at))} • ${escapeHtml(eq.source_attribution || "Sumber: MAGMA Indonesia, PVMBG")}</small>`
       );
     });
 

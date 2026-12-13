@@ -103,16 +103,18 @@ Di HP, menu dasbor ada di navigasi bawah; menu lain di tombol **Lainnya**.
 
 Wokwi adalah simulator ESP32 di browser. ESP32 virtual dan server Magnovac bertemu di broker MQTT publik `broker.hivemq.com` dengan awalan topik `tukangrongsok-magnovac/`. Server deploy di Render sudah memakai broker ini, jadi langkah di bawah langsung tersambung ke aplikasi online.
 
+> **Catatan:** simulasi Wokwi saat ini hanya untuk **Gunung Merapi** (perangkat `esp32-dusun-01`). Gunung lain tetap dipantau di aplikasi, tetapi belum punya sirene simulasi.
+
 **Cara tercepat (untuk juri):** buka proyek yang sudah disimpan, **https://wokwi.com/projects/483255877333465089**, lalu langsung ke langkah 5. Tidak perlu login atau menyalin kode.
 
 Atau buat sendiri dari awal:
 1. Buka https://wokwi.com/projects/new/esp32 (boleh tanpa login).
 2. Tab **sketch.ino**: hapus isinya, lalu tempel seluruh isi [`firmware/src/main.cpp`](firmware/src/main.cpp).
 3. Tab **diagram.json**: ganti isinya dengan [`firmware/wokwi/diagram.json`](firmware/wokwi/diagram.json).
-4. Tambah library: klik tab **Library Manager** → tombol **+** → cari dan pilih **PubSubClient** dan **ArduinoJson**. (Atau buat file `libraries.txt` berisi isi [`firmware/wokwi/libraries.txt`](firmware/wokwi/libraries.txt).)
-5. Tekan **▶ Start**. Tunggu sampai Serial Monitor menulis `[MQTT] Terhubung` dan LED biru menyala.
+4. Tambah library: klik tab **Library Manager** → tombol **+** → cari dan pilih **PubSubClient**, **ArduinoJson**, dan **LiquidCrystal I2C**. (Atau buat file `libraries.txt` berisi isi [`firmware/wokwi/libraries.txt`](firmware/wokwi/libraries.txt).)
+5. Tekan **▶ Start**. Selama menunggu, **semua lampu berkedip bersama** dan LCD menulis `GUNUNG MERAPI`. Begitu level dari server tiba, hanya lampu level yang menyala, LED biru menyala tetap, dan LCD menampilkan level (mis. `LEVEL III SIAGA` / `Merapi LIVE`). Serial Monitor mencatat setiap langkah (`[WiFi]`, `[MQTT]`, `[LEVEL]`, `[SIRENE]`, `[STATUS]` tiap 15 detik); ketik `s` untuk status, `a` untuk ACK, `t` untuk uji, `h` untuk bantuan.
 6. Di https://magnovac.onrender.com → dasbor petugas → **Sirene IoT**, perangkat `esp32-dusun-01` berubah menjadi **ONLINE**.
-7. Kirim **Smart Alert** dengan centang **Bunyikan sirene dusun** (atau naikkan level di Simulasi). LED di Wokwi mengikuti level: hijau (I), kuning (II), oranye (III), merah (IV). Di mode Simulasi lampu selalu berkedip, buzzer hanya berbunyi pendek di Level III–IV, dan sirene (LED merah besar lewat relay) tetap mati. Di mode Live sirene menyala putus-putus di Level III dan terus-menerus di Level IV.
+7. Kirim **Smart Alert** dengan centang **Bunyikan sirene dusun** (atau naikkan level di Simulasi). LED di Wokwi mengikuti level: hijau (I), kuning (II), oranye (III), merah (IV). Di mode Simulasi lampu selalu berkedip, buzzer hanya berbunyi pendek di Level III–IV, dan sirene (LED merah besar lewat relay) tetap mati. Di mode Live sirene berbunyi **sekali selama 3 detik** di Level III (sebagai informasi, lampu oranye tetap menyala) dan terus-menerus di Level IV sampai tombol ACK ditekan.
 8. Tekan tombol **biru (ACK)** di Wokwi dan tahan sebentar. Buzzer diam, dan dasbor mencatat "Konfirmasi diterima dari Pos Dusun Kaliadem".
 
 | Komponen | Pin ESP32 | Fungsi |
@@ -122,6 +124,7 @@ Atau buat sendiri dari awal:
 | Buzzer | GPIO 26 | Nada peringatan |
 | Tombol biru (ACK) / abu (TEST) | GPIO 27 / 14 | Diamkan sirene dan kirim konfirmasi / uji lokal |
 | Modul relay (NPN) | GPIO 25 | Saklar sirene 12V (disimulasikan LED merah) |
+| LCD 16x2 I2C (alamat 0x27) | SDA 21 / SCL 22 | Layar informasi: level, mode, status koneksi |
 
 Catatan:
 - Simulasi Wokwi gratis berjalan lebih lambat dari waktu nyata, sehingga koneksi MQTT kadang tersambung ulang. Firmware langsung menyambung lagi dan pesan tetap diterima.
