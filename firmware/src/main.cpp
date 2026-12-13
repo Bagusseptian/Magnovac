@@ -210,8 +210,9 @@ void ensureMqtt() {
     : mqtt.connect(clientId.c_str(), topicStatus.c_str(), 1, true, "OFFLINE");
   if (ok) {
     digitalWrite(PIN_LED_NET, HIGH);
-    mqtt.publish(topicStatus.c_str(), "ONLINE", true);
+    // Subscribe dulu: server membalas ONLINE dengan level terkini, jangan sampai terlewat.
     mqtt.subscribe(topicNotif.c_str(), 1);
+    mqtt.publish(topicStatus.c_str(), "ONLINE", true);
     Serial.println("[MQTT] Terhubung & subscribe QoS 1 aktif.");
   } else {
     Serial.printf("[MQTT] Gagal terhubung (rc=%d).\n", mqtt.state());

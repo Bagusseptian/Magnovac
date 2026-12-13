@@ -40,8 +40,8 @@ def build_client(args: argparse.Namespace) -> mqtt.Client:
     def on_connect(c, _userdata, _flags, reason_code, _props=None):
         if reason_code == 0 or not reason_code.is_failure:
             print(f"[VIRTUAL] {args.device_id} ONLINE -> subscribe {topic_notif}")
+            c.subscribe(topic_notif, qos=1)  # dulu, agar balasan level server tidak terlewat
             c.publish(topic_status, "ONLINE", qos=1, retain=True)
-            c.subscribe(topic_notif, qos=1)
         else:
             print(f"[VIRTUAL] Gagal otorisasi MQTT: {reason_code}")
 
