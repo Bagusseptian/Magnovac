@@ -48,6 +48,9 @@ def make_obs(level: int, mode: DataMode = DataMode.LIVE, report_id: str = "R-1")
 def test_escalation_requires_two_consecutive_cycles():
     engine_rule = RuleEngine(required_streak=2)
     with SessionLocal() as db:
+        engine_rule.apply_fetch_result(  # data resmi pertama: Level I menjadi titik awal
+            db, "merapi", DataMode.LIVE, FetchResult(ok=True, observation=make_obs(1, DataMode.LIVE, "R-1"))
+        )
         # Siklus 1: terbaca naik ke Level 3 -> belum boleh konfirmasi atau memicu IoT
         res1 = engine_rule.apply_fetch_result(
             db, "merapi", DataMode.LIVE, FetchResult(ok=True, observation=make_obs(3, DataMode.LIVE, "R-3A"))
@@ -73,6 +76,9 @@ def test_escalation_requires_two_consecutive_cycles():
 def test_single_spike_logged_as_anomaly_without_alarm():
     engine_rule = RuleEngine(required_streak=2)
     with SessionLocal() as db:
+        engine_rule.apply_fetch_result(  # data resmi pertama: Level I menjadi titik awal
+            db, "merapi", DataMode.LIVE, FetchResult(ok=True, observation=make_obs(1, DataMode.LIVE, "R-1"))
+        )
         # Lonjakan tunggal Level 4
         res1 = engine_rule.apply_fetch_result(
             db, "merapi", DataMode.LIVE, FetchResult(ok=True, observation=make_obs(4, DataMode.LIVE, "R-SPIKE"))
@@ -165,3 +171,19 @@ def test_simulation_and_live_are_isolated_at_data_level():
         assert live_row is not None
         assert live_row.confirmed_level == 1
         assert db.query(EventRow).filter(EventRow.mode == DataMode.LIVE.value).count() == 0
+
+
+def test_first_official_level_after_start_is_adopted_directly():
+    # Setelah deploy baris awal berisi Level I bawaan; level resmi pertama tidak boleh menunggu 2 siklus.
+    engine_rule = RuleEngine(required_streak=2)
+    with SessionLocal() as db:
+        res = engine_rule.apply_fetch_result(
+            db, "merapi", DataMode.LIVE, FetchResult(ok=True, observation=make_obs(3, DataMode.LIVE, "R-3"))
+        )
+        assert res.state.confirmed_level == 3
+        assert res.state.pending_level is None
+        assert res.emitted_event is None and res.notify_iot is False
+        res2 = engine_rule.apply_fetch_result(
+            db, "merapi", DataMode.LIVE, FetchResult(ok=True, observation=make_obs(4, DataMode.LIVE, "R-4"))
+        )
+        assert res2.state.confirmed_level == 3 and res2.state.pending_level == 4

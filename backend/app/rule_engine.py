@@ -164,6 +164,8 @@ class RuleEngine:
                 )
             )
 
+        # Baris awal "-INIT-" (server baru menyala) berisi Level I bawaan, bukan data resmi.
+        was_initial = (state_row.report_id or "").endswith("-INIT-001")
         state_row.volcano_name = obs.volcano_name
         state_row.report_id = obs.report_id
         state_row.observed_at = ensure_utc(obs.observed_at)
@@ -191,6 +193,16 @@ class RuleEngine:
         incoming = obs.level
         emitted_event: Optional[EventRow] = None
         notify_iot = False
+
+        if was_initial and mode == DataMode.LIVE and incoming != confirmed:
+            # Level resmi pertama adalah titik awal, bukan perubahan: langsung dipakai tanpa validasi 2 siklus.
+            state_row.confirmed_level = incoming
+            state_row.previous_level = incoming
+            state_row.level_delta = 0
+            state_row.pending_level = None
+            state_row.pending_streak = 0
+            state_row.iot_trigger_active = incoming >= 3
+            confirmed = incoming
 
         if incoming == confirmed:
             # Cek apakah sebelumnya ada lonjakan tunggal naik level yang tidak berlanjut
