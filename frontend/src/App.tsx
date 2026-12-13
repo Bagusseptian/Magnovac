@@ -23,6 +23,10 @@ import type {
   VolcanoNoticeItem,
 } from "./types";
 import { useSpeech } from "./hooks/useSpeech";
+import { canSlide, dirByIndex, slideTo } from "./utils/slideTransition";
+
+const PAGE_ORDER = ["explorer", "detail", "evakuasi", "edukasi", "gamifikasi", "admin"] as const;
+const DETAIL_TAB_ORDER = ["ringkasan", "laporan", "seismograf", "peta"] as const;
 import {
   ObservatoryPages,
   type AppPage,
@@ -1046,17 +1050,24 @@ export default function App() {
             scenarios={scenarios}
             activePage={activePage}
             onNavigatePage={(p) => {
-              setActivePage(p);
-              // "instant": html memakai scroll-behavior smooth, yang bertabrakan dengan animasi masuk halaman
-              window.scrollTo({ top: 0, behavior: "instant" as ScrollBehavior });
+              const go = () => {
+                setActivePage(p);
+                // "instant": html memakai scroll-behavior smooth, yang bertabrakan dengan animasi geser
+                window.scrollTo({ top: 0, behavior: "instant" as ScrollBehavior });
+              };
+              if (p === activePage) go();
+              else slideTo(go, dirByIndex(PAGE_ORDER, activePage, p));
             }}
             detailTab={detailTab}
             onDetailTabChange={(t) => {
-              setDetailTab(t);
-              // Pindah tab saat sudah menggulir jauh: bawa warga ke awal panel baru, bukan ke tengahnya
-              const nav = document.querySelector(".detail-subtabs--gliding");
-              const top = nav ? nav.getBoundingClientRect().top : 0;
-              if (top < 0) window.scrollBy({ top: top - 8, behavior: "smooth" });
+              if (t === detailTab) return;
+              slideTo(() => {
+                setDetailTab(t);
+                // Pindah tab saat sudah menggulir jauh: bawa warga ke awal panel baru, bukan ke tengahnya
+                const nav = document.querySelector(".detail-subtabs--gliding");
+                const top = nav ? nav.getBoundingClientRect().top : 0;
+                if (top < 0) window.scrollBy({ top: top - 8, behavior: canSlide() ? ("instant" as ScrollBehavior) : "smooth" });
+              }, dirByIndex(DETAIL_TAB_ORDER, detailTab, t));
             }}
             focusAgri={focusAgri}
             onToggleAgri={setFocusAgri}

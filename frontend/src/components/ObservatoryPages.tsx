@@ -37,6 +37,7 @@ import { EmergencyAlertOverlay, alertSourceText, ewsActionText, type EwsNearestP
 import { KrbEvacuationMap } from "./KrbEvacuationMap";
 import { OsmImpactRadarMap } from "./OsmImpactRadarMap";
 import { BlockEvakuasi } from "./BlockEvakuasi";
+import { dirByIndex, slideTo } from "../utils/slideTransition";
 import { BlockEdukasi } from "./BlockEdukasi";
 import { BlockGamifikasi } from "./BlockGamifikasi";
 import {
@@ -1753,9 +1754,13 @@ export function ObservatoryPages({
   }, [activePage, confirmedLevel, atmosphereLevel]);
 
   const goAdmin = (id: AdminSectionId) => {
-    setAdminSection(id);
     setAdminMoreOpen(false);
-    window.scrollTo({ top: 0, behavior: "smooth" });
+    if (id === adminSection) return;
+    const order = adminNavItems.map((n) => n.id);
+    slideTo(() => {
+      setAdminSection(id);
+      window.scrollTo({ top: 0, behavior: "instant" as ScrollBehavior });
+    }, dirByIndex(order, adminSection, id));
   };
 
   const generatePassword = () => {

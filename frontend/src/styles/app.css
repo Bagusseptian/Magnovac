@@ -6310,3 +6310,45 @@ input[type="date"].eq-input::-webkit-date-and-time-value {
 .detail-ribbon-actions .detail-motion-btn { width: 44px; height: 44px; }
 
 .drawer-apk-link { display: flex; align-items: center; justify-content: center; text-decoration: none; box-sizing: border-box; }
+
+/* ==========================================================================
+   GESER ANTAR TAB (View Transitions API)
+   Header, pita level, dan baris tab diam; isi halaman bergeser penuh ke kiri/kanan.
+   ========================================================================== */
+@keyframes mvSlideInFromRight { from { transform: translate3d(100%, 0, 0); } }
+@keyframes mvSlideInFromLeft { from { transform: translate3d(-100%, 0, 0); } }
+@keyframes mvSlideOutToLeft { to { transform: translate3d(-100%, 0, 0); } }
+@keyframes mvSlideOutToRight { to { transform: translate3d(100%, 0, 0); } }
+
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation-duration: 420ms;
+  animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+  animation-fill-mode: both;
+  mix-blend-mode: normal;
+}
+::view-transition-old(root) { animation-name: mvSlideOutToLeft; }
+::view-transition-new(root) { animation-name: mvSlideInFromRight; }
+html[data-slide-dir="back"]::view-transition-old(root) { animation-name: mvSlideOutToRight; }
+html[data-slide-dir="back"]::view-transition-new(root) { animation-name: mvSlideInFromLeft; }
+
+/* Elemen yang sama di kedua tab tetap di tempat (hanya isinya berganti halus) */
+.screen-pane.is-active .detail-topbar,
+.page-transition-stage .detail-topbar { view-transition-name: mv-topbar; }
+.screen-pane.is-active .level-ribbon,
+.page-transition-stage > .subpage-content-wrap > .level-ribbon { view-transition-name: mv-ribbon; }
+.screen-pane.is-active .detail-subtabs--gliding { view-transition-name: mv-subtabs; }
+::view-transition-group(mv-topbar),
+::view-transition-group(mv-ribbon),
+::view-transition-group(mv-subtabs) { animation-duration: 420ms; animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1); }
+
+/* Saat geser aktif, animasi lama (pudar/naik, slide 32%) dimatikan agar tidak bergerak dobel */
+@supports (view-transition-name: none) {
+  @media (prefers-reduced-motion: no-preference) {
+    .page-transition-stage,
+    .subtab-transition-stage { animation: none; }
+    .screen-pane,
+    .screen-transition-stack > .screen-pane.is-active,
+    .subtabs-slide-stack > .subtab-pane[data-pos] { transition: none; }
+  }
+}
