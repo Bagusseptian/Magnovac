@@ -43,6 +43,8 @@ class MagmaQueueBusy(Exception):
 # dan percobaan setelah token ditolak (401). Bila MAGMA mengirim Retry-After, tunggu selama itu (yang lebih lama).
 # Token dipakai ulang sampai kedaluwarsa; jadwal login berikutnya disimpan di database.
 MAGMA_LOGIN_MIN_INTERVAL_SEC = 3600.0
+# Render gratis menghapus database tiap deploy; jeda sejak proses menyala menjaga 1 login/jam lintas deploy.
+_PROCESS_STARTED_AT = datetime.now(timezone.utc)
 
 
 def _as_utc(dt: datetime) -> datetime:
@@ -353,9 +355,12 @@ class MagmaOpenApiV2Client:
                     gate = _as_utc(row.next_login_allowed_at) if row.next_login_allowed_at else (
                         _as_utc(row.last_login_at) + timedelta(seconds=MAGMA_LOGIN_MIN_INTERVAL_SEC)
                     )
+                if s.app_env == "production":
+                    boot_gate = _PROCESS_STARTED_AT + timedelta(seconds=MAGMA_LOGIN_MIN_INTERVAL_SEC)
+                    gate = boot_gate if gate is None else max(gate, boot_gate)
                 if gate is not None and now < gate:
                     # Berlaku juga untuk 401 dan token kedaluwarsa: tunggu jadwal, pakai cache data sementara.
-                    if row.token and _as_utc(row.expires_at) > now:
+                    if row is not None and row.token and _as_utc(row.expires_at) > now:
                         return row.token
                     return None
 

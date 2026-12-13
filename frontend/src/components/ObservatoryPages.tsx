@@ -1039,7 +1039,9 @@ export function ObservatoryPages({
     ? noticeTime.timeText
     : usingReferenceProfile
     ? "Laporan resmi PVMBG untuk gunung ini belum termuat"
-    : `Laporan s.d. pukul ${parseApiDate(viewReportObservedAt).toLocaleTimeString("id-ID", {
+    : viewPeriodLabel
+    ? `Periode ${viewPeriodLabel}`
+    : `Data diambil pukul ${parseApiDate(viewReportObservedAt).toLocaleTimeString("id-ID", {
         hour: "2-digit",
         minute: "2-digit",
         hour12: false,

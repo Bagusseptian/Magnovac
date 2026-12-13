@@ -98,3 +98,29 @@ def test_retry_after_parsing():
     assert magma_v2._retry_after_seconds({"retry-after": "120"}) == 120.0
     assert magma_v2._retry_after_seconds({}) is None
     assert magma_v2._retry_after_seconds({"retry-after": "Wed, 21 Oct 2015 07:28:00 GMT"}) == 0.0
+
+
+def test_production_waits_an_hour_after_boot_before_first_login(monkeypatch):
+    # Render gratis: database kosong lagi tiap deploy, jadi jeda dihitung dari saat proses menyala.
+    _setup(monkeypatch)
+    s = magma_v2.get_settings()
+    monkeypatch.setattr(s, "app_env", "production")
+    monkeypatch.setattr(magma_v2, "_PROCESS_STARTED_AT", utc_now() - timedelta(minutes=5))
+    c = MagmaOpenApiV2Client()
+    assert asyncio.run(c._ensure_bearer_token()) is None
+    assert _FakeClient.calls == []
+    monkeypatch.setattr(magma_v2, "_PROCESS_STARTED_AT", utc_now() - timedelta(minutes=61))
+    assert asyncio.run(c._ensure_bearer_token()) == "tok-uji"
+    assert len(_FakeClient.calls) == 1
+
+
+def test_v1_report_time_is_period_end_not_fetch_time():
+    from datetime import datetime, timezone
+
+    from app.sources.magma import report_period_end as f
+
+    photo = "https://magma.esdm.go.id/storage/var/MER/MER202612130000.jpg"
+    assert f(photo, "00:00 - 06:00 WIB") == datetime(2026, 12, 12, 23, 0, tzinfo=timezone.utc)  # 06:00 WIB 13 Des
+    assert f(photo, "18:00 - 24:00 WIB") == datetime(2026, 12, 12, 17, 0, tzinfo=timezone.utc)  # 24:00 WIB 12 Des
+    assert f("https://x/LWK202612120600.jpg", "00:00 - 06:00 WITA") == datetime(2026, 12, 11, 22, 0, tzinfo=timezone.utc)
+    assert f(photo, "") is None and f("", "00:00 - 06:00 WIB") is None

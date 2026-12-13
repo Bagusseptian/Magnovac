@@ -262,6 +262,12 @@ class MagmaSource(VolcanoDataSource):
                     except Exception:
                         pass
 
+                report_end = report_period_end(
+                    parsed.seismograph.eruption.visual_photo_url,
+                    parsed.seismograph.climatology.period_label,
+                )
+                if report_end is not None:
+                    parsed.observed_at = report_end
                 return FetchResult(ok=True, observation=parsed)
         except httpx.TimeoutException:
             return FetchResult(
@@ -572,3 +578,35 @@ class MagmaSource(VolcanoDataSource):
             )
 
         return None
+
+
+_TZ_OFFSETS = {"WIB": 7, "WITA": 8, "WIT": 9}
+
+
+def report_period_end(photo_url: str, period_label: str) -> Optional[datetime]:
+    """Akhir periode laporan (UTC) dari tanggal pada nama foto VAR (KODEyyyymmddHHMM.jpg) + jam akhir periode.
+
+    Halaman laporan MAGMA tidak memuat jam terbit; tanpa ini waktu laporan jatuh ke jam server mengambil data.
+    """
+    stamp = re.search(r"[A-Z]{3}(\d{12})\.(?:jpe?g|png)", photo_url or "", re.I)
+    end = re.search(r"-\s*(\d{1,2})[:.](\d{2})\s*(WITA|WIT|WIB)", period_label or "", re.I)
+    if not stamp or not end:
+        return None
+    d = stamp.group(1)
+    try:
+        photo_t = datetime(int(d[:4]), int(d[4:6]), int(d[6:8])) + timedelta(hours=int(d[8:10]), minutes=int(d[10:12]))
+    except ValueError:
+        return None
+    hh, mm = int(end.group(1)), int(end.group(2))
+    if hh > 24 or mm > 59:
+        return None
+    local = datetime(photo_t.year, photo_t.month, photo_t.day) + timedelta(hours=hh, minutes=mm)
+    # Nama foto bisa memakai jam awal atau akhir periode: ambil akhir periode terdekat dari waktu foto.
+    if local - photo_t > timedelta(hours=12):
+        local -= timedelta(days=1)
+    elif photo_t - local > timedelta(hours=12):
+        local += timedelta(days=1)
+    result = (local - timedelta(hours=_TZ_OFFSETS[end.group(3).upper()])).replace(tzinfo=timezone.utc)
+    if result > datetime.now(timezone.utc) + timedelta(hours=1):
+        return None
+    return result
