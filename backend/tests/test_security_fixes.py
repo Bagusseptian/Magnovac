@@ -96,3 +96,60 @@ def test_login_locked_after_five_wrong_passwords():
         )
         assert ok.status_code == 200
     main_mod._login_fails.pop(uname, None)
+
+
+def test_device_online_receives_current_level(monkeypatch):
+    """Perangkat yang baru tersambung langsung menerima level yang sedang berlaku (bukan diam di Level I)."""
+    from app.models import CurrentStateRow
+    get_active_mode = main_mod.get_active_mode
+
+    sent = []
+    monkeypatch.setattr(main_mod.mqtt_dispatcher, "publish_notification", lambda ev: sent.append(ev) or True)
+    with TestClient(main_mod.app):
+        with SessionLocal() as db:
+            mode = get_active_mode(db)
+            state = (
+                db.query(CurrentStateRow)
+                .filter(CurrentStateRow.volcano_id == "merapi", CurrentStateRow.mode == mode.value)
+                .first()
+            )
+            assert state is not None
+            old = state.confirmed_level
+            state.confirmed_level = 3
+            db.commit()
+        try:
+            asyncio.run(main_mod.handle_mqtt_status("merapi", "esp32-dusun-01", "ONLINE"))
+            assert len(sent) == 1
+            ev = sent[0]
+            assert ev.event_id.startswith("sync-") and ev.level == 3
+            assert ev.pattern == main_mod.compute_device_pattern(mode, 3)
+            sent.clear()
+            asyncio.run(main_mod.handle_mqtt_status("merapi", "esp32-dusun-01", "OFFLINE"))
+            assert sent == []
+        finally:
+            with SessionLocal() as db:
+                row = (
+                    db.query(CurrentStateRow)
+                    .filter(CurrentStateRow.volcano_id == "merapi", CurrentStateRow.mode == mode.value)
+                    .first()
+                )
+                row.confirmed_level = old
+                db.commit()
+
+
+def test_mode_switch_syncs_devices_to_new_mode(monkeypatch):
+    """Ganti mode: sirene menerima level mode yang baru aktif, bukan sisa pola mode lama."""
+    sent = []
+    monkeypatch.setattr(main_mod.mqtt_dispatcher, "publish_notification", lambda ev: sent.append(ev) or True)
+    with TestClient(main_mod.app) as client:
+        h = _login(client, main_mod.settings.admin_username, main_mod.settings.admin_password)
+        with SessionLocal() as db:
+            start = main_mod.get_active_mode(db)
+        other = "SIMULATION" if start.value == "LIVE" else "LIVE"
+        try:
+            assert client.post("/api/mode", json={"mode": other}, headers=h).status_code == 200
+            syncs = [e for e in sent if e.event_id.startswith("sync-")]
+            assert syncs and syncs[-1].mode.value == other
+            assert syncs[-1].pattern == main_mod.compute_device_pattern(syncs[-1].mode, syncs[-1].level)
+        finally:
+            client.post("/api/mode", json={"mode": start.value}, headers=h)

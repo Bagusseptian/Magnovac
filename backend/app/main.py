@@ -29,6 +29,7 @@ from app.content_loader import ContentLoader
 from app.database import SessionLocal, default_parameter_set, get_db, init_db
 from app.danger_zones import parse_danger_zones
 from app.models import (
+    EventSchema,
     AdminLoginRequest,
     AdminSessionSchema,
     AlertAckRequest,
@@ -66,7 +67,7 @@ from app.models import (
     utc_now,
 )
 from app.mqtt_dispatcher import MqttDispatcher
-from app.rule_engine import RuleEngine
+from app.rule_engine import RuleEngine, compute_device_pattern
 from app.sources.magma import MagmaSource
 from app.sources.magma_v2 import magma_v2_client
 from app.sources.replay import ReplaySource
@@ -559,6 +560,30 @@ async def replay_scheduler_tick() -> None:
 # --- MQTT Callbacks ---
 
 
+def _level_sync_event(db: Session, volcano_id: str, mode: DataMode) -> Optional[EventSchema]:
+    """Notif berisi level yang sedang berlaku (bukan perubahan), untuk perangkat yang perlu menyamakan keadaan."""
+    state = (
+        db.query(CurrentStateRow)
+        .filter(CurrentStateRow.volcano_id == volcano_id, CurrentStateRow.mode == mode.value)
+        .first()
+    )
+    if state is None:
+        return None
+    now = utc_now()
+    return EventSchema(
+        event_id=f"sync-{uuid.uuid4().hex[:10]}",
+        volcano_id=volcano_id,
+        mode=mode,
+        event_type="DEVICE_SYNC",
+        urgency="INFO",
+        level=state.confirmed_level,
+        pattern=compute_device_pattern(mode, state.confirmed_level),
+        message="Sinkronisasi level perangkat.",
+        issued_at=now,
+        expires_at=now + timedelta(minutes=settings.event_expires_minutes),
+    )
+
+
 async def handle_mqtt_status(volcano_id: str, device_id: str, status_val: str) -> None:
     now = utc_now()
     with SessionLocal() as db:
@@ -569,8 +594,13 @@ async def handle_mqtt_status(volcano_id: str, device_id: str, status_val: str) -
             logger.info("Status MQTT dari perangkat tak terdaftar '%s' diabaikan.", device_id[:64])
             return
         dev.status = status_val
+        sync_event: Optional[EventSchema] = None
         if status_val == "ONLINE":
             dev.last_seen_at = now
+            # Level hanya dikirim saat berubah; perangkat yang baru menyala/menyambung ulang perlu tahu level saat ini.
+            sync_event = _level_sync_event(db, volcano_id, mode)
+            if sync_event is not None:
+                dev.last_level = sync_event.level
 
         db.add(
             EventRow(
@@ -591,6 +621,8 @@ async def handle_mqtt_status(volcano_id: str, device_id: str, status_val: str) -
             )
         )
         db.commit()
+    if sync_event is not None:
+        mqtt_dispatcher.publish_notification(sync_event)
     await broadcast_dashboard_update()
 
 
@@ -845,6 +877,11 @@ async def switch_mode(
         replay_source.playing = False
         replay_source.reset()
         await reset_simulation_state()
+    if req.mode != previous_mode:
+        # Sirene mengikuti mode yang baru aktif (mis. Live Level III), bukan sisa pola mode sebelumnya.
+        sync_event = _level_sync_event(db, settings.default_volcano_id, req.mode)
+        if sync_event is not None:
+            mqtt_dispatcher.publish_notification(sync_event)
     payload = build_dashboard_payload(db, mode=req.mode)
     await broadcast_dashboard_update()
     return payload

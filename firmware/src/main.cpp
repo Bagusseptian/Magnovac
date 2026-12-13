@@ -153,10 +153,18 @@ void mqttCallback(char* topic, byte* payload, unsigned int length) {
     return;
   }
 
-  lastEventId    = doc["event_id"] | "";
-  currentMode    = doc["mode"] | "SIMULATION";
-  currentLevel   = constrain((int)(doc["level"] | 1), 1, 4);
-  currentPattern = doc["pattern"] | "SIM_BLINK_SLOW_L1";
+  String eventId = doc["event_id"] | "";
+  String mode    = doc["mode"] | "SIMULATION";
+  int level      = constrain((int)(doc["level"] | 1), 1, 4);
+  String pattern = doc["pattern"] | "SIM_BLINK_SLOW_L1";
+  // Sinkronisasi saat (re)connect: bila level tidak berubah, jangan bunyikan ulang alarm yang sudah di-ACK.
+  if (eventId.startsWith("sync-") && level == currentLevel && pattern == currentPattern && mode == currentMode) {
+    return;
+  }
+  lastEventId    = eventId;
+  currentMode    = mode;
+  currentLevel   = level;
+  currentPattern = pattern;
   acknowledged   = false;
   alarmActive    = (currentLevel >= 2);
   if (currentLevel == 1) {

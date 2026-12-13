@@ -179,7 +179,9 @@ def test_switching_to_live_ends_the_drill(monkeypatch):
         live = client.post("/api/mode", json={"mode": "LIVE"}, headers=headers)
         assert live.status_code == 200, live.text
         assert main_mod.replay_source.playing is False
-        assert [ev.event_type for ev in sent] == ["SIMULATION_RESET"]
+        # Latihan dihentikan dulu, lalu sirene disamakan dengan level Live yang berlaku
+        assert sent[0].event_type == "SIMULATION_RESET"
+        assert all(ev.event_type == "DEVICE_SYNC" and ev.mode.value == "LIVE" for ev in sent[1:])
         alerts = client.get("/api/alerts", params={"lat": -7.685, "lng": 110.415, "client_token": "uji-live"}).json()["alerts"]
         assert next(a for a in alerts if a["id"] == drill_id)["closed_at"] is not None
 
