@@ -67,7 +67,7 @@ from app.models import (
     utc_now,
 )
 from app.mqtt_dispatcher import MqttDispatcher
-from app.rule_engine import RuleEngine, compute_device_pattern
+from app.rule_engine import RuleEngine, compute_device_pattern, ensure_utc
 from app.sources.magma import MagmaSource
 from app.sources.magma_v2 import magma_v2_client
 from app.sources.replay import ReplaySource
@@ -592,6 +592,21 @@ async def handle_mqtt_status(volcano_id: str, device_id: str, status_val: str) -
         if dev is None:
             # Broker bisa publik (demo Wokwi): perangkat wajib didaftarkan admin dulu, pesan lain diabaikan.
             logger.info("Status MQTT dari perangkat tak terdaftar '%s' diabaikan.", device_id[:64])
+            return
+        if status_val == "HEARTBEAT":
+            # Detak hanya dikirim sambungan yang hidup. Ia memulihkan ONLINE yang tertimpa
+            # OFFLINE basi (LWT sesi lama yang baru kedaluwarsa setelah perangkat menyambung ulang).
+            if dev.status == "ONLINE":
+                seen = ensure_utc(dev.last_seen_at) if dev.last_seen_at else None
+                if seen is None or now - seen > timedelta(seconds=30):
+                    dev.last_seen_at = now
+                    db.commit()
+                return
+            status_val = "ONLINE"
+            dev.status = status_val
+            dev.last_seen_at = now
+            db.commit()
+            await broadcast_dashboard_update()
             return
         dev.status = status_val
         sync_event: Optional[EventSchema] = None

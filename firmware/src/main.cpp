@@ -315,7 +315,7 @@ void loop() {
     mqtt.loop();
     if (millis() - lastHeartbeatMs >= 3000) {
       lastHeartbeatMs = millis();
-      mqtt.publish(topicHeartbeat.c_str(), "1");  // QoS 0, tidak di-retain; server tidak berlangganan topik ini
+      mqtt.publish(topicHeartbeat.c_str(), "1");  // QoS 0, tidak di-retain; server memakainya untuk memulihkan status ONLINE
     }
   }
 

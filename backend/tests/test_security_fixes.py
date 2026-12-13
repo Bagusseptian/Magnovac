@@ -137,6 +137,23 @@ def test_device_online_receives_current_level(monkeypatch):
                 db.commit()
 
 
+def test_heartbeat_restores_online_after_stale_offline(monkeypatch):
+    """OFFLINE basi dari sesi lama tidak boleh membuat perangkat yang masih berdetak tampil terputus."""
+    from app.models import DeviceRow
+
+    sent = []
+    monkeypatch.setattr(main_mod.mqtt_dispatcher, "publish_notification", lambda ev: sent.append(ev) or True)
+    with TestClient(main_mod.app):
+        asyncio.run(main_mod.handle_mqtt_status("merapi", "esp32-dusun-01", "ONLINE"))
+        asyncio.run(main_mod.handle_mqtt_status("merapi", "esp32-dusun-01", "OFFLINE"))
+        sent.clear()
+        asyncio.run(main_mod.handle_mqtt_status("merapi", "esp32-dusun-01", "HEARTBEAT"))
+        with SessionLocal() as db:
+            assert db.query(DeviceRow).filter(DeviceRow.device_id == "esp32-dusun-01").one().status == "ONLINE"
+        asyncio.run(main_mod.handle_mqtt_status("merapi", "esp32-dusun-01", "HEARTBEAT"))
+        assert sent == []  # detak tidak memicu notifikasi ulang ke sirene
+
+
 def test_mode_switch_syncs_devices_to_new_mode(monkeypatch):
     """Ganti mode: sirene menerima level mode yang baru aktif, bukan sisa pola mode lama."""
     sent = []

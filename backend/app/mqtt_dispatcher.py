@@ -117,6 +117,7 @@ class MqttDispatcher:
             self.connected = True
             client.subscribe(f"{self.topic_root}/+/device/+/status", qos=1)
             client.subscribe(f"{self.topic_root}/+/device/+/ack", qos=1)
+            client.subscribe(f"{self.topic_root}/+/device/+/hb", qos=0)
             logger.info("Terhubung ke Mosquitto %s:%s", self.host, self.port)
         else:
             self.connected = False
@@ -158,7 +159,11 @@ class MqttDispatcher:
         channel = parts[4]
         raw = msg.payload.decode("utf-8", errors="replace").strip()
 
-        if channel == "status" and self._on_status:
+        if channel == "hb" and self._on_status:
+            asyncio.run_coroutine_threadsafe(
+                self._on_status(volcano_id, device_id, "HEARTBEAT"), self._loop
+            )
+        elif channel == "status" and self._on_status:
             status_val = "ONLINE" if "ONLINE" in raw.upper() else "OFFLINE"
             asyncio.run_coroutine_threadsafe(
                 self._on_status(volcano_id, device_id, status_val), self._loop
