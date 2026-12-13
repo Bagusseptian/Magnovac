@@ -1323,6 +1323,18 @@ async def proxy_official_image(url: str = Query(..., min_length=10, max_length=5
     )
 
 
+@app.get("/api/photo-time")
+async def get_photo_time(url: str = Query(..., min_length=10, max_length=500)) -> dict[str, Any]:
+    """Jam pengambilan yang tercetak di foto pengamatan resmi (OCR); null bila tidak terbaca."""
+    from app.photo_time import photo_taken_at
+
+    fetched = await magma_v2_client.fetch_proxied_image(url)
+    if not fetched:
+        return {"ok": False, "taken_at": None}
+    taken = await photo_taken_at(url, fetched[1])
+    return {"ok": taken is not None, "taken_at": taken, "source": "cap waktu pada foto (dibaca otomatis)"}
+
+
 # shortcut: koordinat bebas dalam kotak Indonesia (cache per 0,01°); sebelum dibuka publik, terima id gunung
 # dan cari koordinatnya di server agar kuota Open-Meteo tidak bisa dihabiskan dengan koordinat acak.
 @app.get("/api/weather/summit")

@@ -9,6 +9,8 @@ RUN npm run build
 
 FROM python:3.11-slim
 WORKDIR /app
+# Tesseract: membaca jam yang tercetak di foto pengamatan PVMBG (app/photo_time.py).
+RUN apt-get update && apt-get install -y --no-install-recommends tesseract-ocr && rm -rf /var/lib/apt/lists/*
 COPY backend/requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 COPY backend/app ./app

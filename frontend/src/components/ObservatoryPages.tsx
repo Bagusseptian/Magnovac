@@ -577,6 +577,14 @@ function reportTimeFromNotice(reportId: string | undefined | null, tz: string): 
   return { dateText, timeText: `Periode ${start}:${mm}–${String(hh).padStart(2, "0")}:${mm} ${tz}` };
 }
 
+/** "2026-12-13T00:50:01" (jam kamera, waktu setempat) -> "13 Des 2026 pukul 00.50". */
+function photoTakenText(iso: string): string {
+  const [d, t = ""] = iso.split("T");
+  const [y, m, day] = d.split("-").map(Number);
+  const bulan = ["Jan", "Feb", "Mar", "Apr", "Mei", "Jun", "Jul", "Agu", "Sep", "Okt", "Nov", "Des"][m - 1] ?? "";
+  return `${day} ${bulan} ${y} pukul ${t.slice(0, 5).replace(":", ".")}`;
+}
+
 const ADMIN_ICON_PATHS: Record<string, string> = {
   ringkasan: "M3 11l9-8 9 8v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z",
   alert: "M3 10v4a1 1 0 0 0 1 1h3l6 4V5L7 9H4a1 1 0 0 0-1 1z M16.5 8.5a5 5 0 0 1 0 7 M19 6a8.5 8.5 0 0 1 0 12",
@@ -849,6 +857,7 @@ export function ObservatoryPages({
     caption: string;
   } | null>(null);
   const [photoBroken, setPhotoBroken] = useState(false);
+  const [photoTakenAt, setPhotoTakenAt] = useState<string | null>(null);
   const [addingDevice, setAddingDevice] = useState(false);
   const [newPostName, setNewPostName] = useState("");
   const [newPostDist, setNewPostDist] = useState("8.5");
@@ -1014,6 +1023,22 @@ export function ObservatoryPages({
   useEffect(() => {
     setPhotoBroken(false);
   }, [viewPhotoUrl, selectedEval?.volcano.id]);
+
+  // Jam pengambilan foto dibaca server dari cap waktu yang tercetak di gambar (bukan dari periode laporan).
+  useEffect(() => {
+    setPhotoTakenAt(null);
+    if (!viewPhotoUrl) return;
+    let cancelled = false;
+    void fetch(`/api/photo-time?url=${encodeURIComponent(viewPhotoUrl)}`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((j: { taken_at?: string | null } | null) => {
+        if (!cancelled) setPhotoTakenAt(j?.taken_at ?? null);
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [viewPhotoUrl]);
 
   // Hanya data resmi: gunung tanpa laporan PVMBG yang termuat tidak diberi angka pengganti.
   const merapiSeis = officialSeis(data.current_state.seismograph, data.active_mode === "SIMULATION");
@@ -2614,7 +2639,8 @@ export function ObservatoryPages({
                       className: "magma-report-svg-fallback",
                     })}
                     <span className="magma-photo-stamp">
-                      Foto lampiran laporan PVMBG · {viewVolcanoName} · jam pengambilan tertera di foto, bisa lebih awal dari periode laporan
+                      Foto: MAGMA Indonesia, PVMBG · {viewVolcanoName} ({viewElevationM} mdpl)
+                      {photoTakenAt && ` · diambil ${photoTakenText(photoTakenAt)} ${viewReportTz}`}
                     </span>
                     <span className="magma-zoom-pill" aria-hidden="true">
                       🔍 Perbesar foto
