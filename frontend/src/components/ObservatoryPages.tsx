@@ -2614,7 +2614,7 @@ export function ObservatoryPages({
                       className: "magma-report-svg-fallback",
                     })}
                     <span className="magma-photo-stamp">
-                      Foto: MAGMA Indonesia, PVMBG · {viewVolcanoName} ({viewElevationM} mdpl)
+                      Foto lampiran laporan PVMBG · {viewVolcanoName} · jam pengambilan tertera di foto, bisa lebih awal dari periode laporan
                     </span>
                     <span className="magma-zoom-pill" aria-hidden="true">
                       🔍 Perbesar foto
