@@ -1299,7 +1299,7 @@ class MagmaOpenApiV2Client:
             if (lat_v is not None and lon_v is not None)
             else None
         )
-        if wx_data:
+        if wx_data and "toward_deg" in wx_data:
             wind_deg = int(wx_data["toward_deg"])
             wind_label = compass_label_16_from_deg(wind_deg)
             wind_kmh: Optional[float] = float(wx_data["speed_kmh"])

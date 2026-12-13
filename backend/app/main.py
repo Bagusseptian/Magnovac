@@ -1337,6 +1337,7 @@ async def get_weather_summit(
     wx = await get_summit_wind(round(lat, 2), round(lon, 2), elev)
     if not wx:
         return {"ok": False, "error": "Prakiraan cuaca belum tersedia."}
+    # Cadangan MET Norway hanya berisi hujan (tanpa angin puncak).
     return {"ok": True, **wx}
 
 

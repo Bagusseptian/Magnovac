@@ -411,10 +411,10 @@ class MagmaSource(VolcanoDataSource):
             update={
                 "wind_direction_deg": deg,
                 "wind_direction_label": wind_label,
-                "ash_dispersion_sectors": [f"Arah {wind_label.lower()} ({wind_speed_label.lower()}, {wind_speed_kmh} km/jam)"],
+                "ash_dispersion_sectors": [f"Arah {wind_label.lower()} ({wind_speed_label.lower()}{_kmh(wind_speed_kmh)})"],
             }
         )
-        obs.wind_status = f"Angin {wind_speed_label.lower()} (±{wind_speed_kmh} km/jam) ke arah {wind_label}; suhu {temp_c}."
+        obs.wind_status = f"Angin {wind_speed_label.lower()}{_kmh(wind_speed_kmh)} ke arah {wind_label}; suhu {temp_c}."
         elev_match = re.search(r"ketinggian\s+(\d{3,4})\s*m", full_text, re.I)
         coord_match = re.search(
             r"posisi geografis di\s+([^,\n]+(?:LU|LS)[^,\n]*,\s*Longitude\s*[^,\n]+BT)",
@@ -566,7 +566,7 @@ class MagmaSource(VolcanoDataSource):
                 observed_at=datetime.now(timezone.utc),
                 level=level,
                 activity_summary=full_summary,
-                wind_status=f"Angin {wind_speed_label.lower()} (±{wind_speed_kmh} km/jam) ke arah {wind_label} ({period_text}).",
+                wind_status=f"Angin {wind_speed_label.lower()}{_kmh(wind_speed_kmh)} ke arah {wind_label} ({period_text}).",
                 ash_impact_status=(
                     "Abu vulkanik berpotensi mengarah ke sektor hilir angin."
                     if "abu" in summary.lower() or level >= 3
@@ -578,6 +578,11 @@ class MagmaSource(VolcanoDataSource):
             )
 
         return None
+
+
+def _kmh(v: object) -> str:
+    """" (±12 km/jam)" bila laporan memuat kecepatan angin; kosong bila tidak (jangan tampilkan "None")."""
+    return f" (±{v} km/jam)" if v not in (None, "", "None") else ""
 
 
 _TZ_OFFSETS = {"WIB": 7, "WITA": 8, "WIT": 9}

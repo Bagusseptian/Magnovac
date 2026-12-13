@@ -22,3 +22,10 @@ def test_met_norway_converts_utc_to_wib_and_rain():
 
 def test_met_norway_empty_body_is_safe():
     assert met_norway_to_wib({}) == ([], [], [])
+
+
+def test_wind_speed_none_is_not_printed():
+    from app.sources.magma import _kmh
+
+    assert _kmh(None) == "" and _kmh("None") == ""
+    assert _kmh(12) == " (±12 km/jam)"

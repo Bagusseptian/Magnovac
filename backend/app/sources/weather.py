@@ -65,7 +65,7 @@ async def get_summit_wind(lat: float, lon: float, elevation_m: float = 2900.0) -
                     fat = fat.replace(tzinfo=timezone.utc)
                 if (now - fat).total_seconds() < 1800:
                     cached = json.loads(crow.payload_json)
-                    if isinstance(cached, dict) and "toward_deg" in cached and "rain" in cached:
+                    if isinstance(cached, dict) and "rain" in cached:
                         return {**cached, "level_label": level_label}
             except Exception:
                 pass
@@ -180,19 +180,11 @@ async def _from_met_norway(lat: float, lon: float, elevation_m: float) -> Option
         code = getattr(getattr(exc, "response", None), "status_code", "")
         logger.warning("MET Norway gagal (%.2f,%.2f): %s %s", lat, lon, type(exc).__name__, code)
         return None
-    times, precip, wind = met_norway_to_wib(body)
-    if not times or not wind:
-        return None
-    from_deg = int(round(wind[0][0])) % 360
-    return {
-        "from_deg": from_deg,
-        "toward_deg": (from_deg + 180) % 360,
-        "speed_kmh": round(wind[0][1], 1),
-        "level_label": "permukaan (10 m)",
-        "model_time": times[0] + " WIB",
-        "attribution": "Data angin: MET Norway (api.met.no, CC BY 4.0) — model prakiraan angin permukaan, bukan pengukuran PVMBG",
-        "rain": _with_source(summarize_rain(times, precip, datetime.now(WIB_TZ)), "MET Norway (api.met.no, CC BY 4.0)"),
-    }
+    times, precip, _ = met_norway_to_wib(body)
+    rain = _with_source(summarize_rain(times, precip, datetime.now(WIB_TZ)), "MET Norway (api.met.no, CC BY 4.0)")
+    # Hanya hujan: angin MET adalah angin permukaan 10 m, bukan angin puncak (700/850 hPa),
+    # jadi arah sebaran abu tetap dari laporan PVMBG.
+    return {"rain": rain} if rain else None
 
 
 def _store(cache_key: str, result: dict[str, Any], now: datetime) -> None:

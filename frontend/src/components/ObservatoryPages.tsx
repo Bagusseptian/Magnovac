@@ -3070,6 +3070,17 @@ export function ObservatoryPages({
               aria-hidden={detailTab !== "peta"}
             >
               <div className="zone-cards-stack">
+                {!trustedZones && (
+                  <section className="danger-zone-box" aria-label="Zona bahaya resmi belum termuat">
+                    <h4 className="danger-zone-title">Zona Bahaya Resmi PVMBG</h4>
+                    <p className="danger-zone-headline">
+                      Rekomendasi jarak aman dari laporan PVMBG untuk {viewVolcanoName} belum termuat di aplikasi.
+                    </p>
+                    <p className="danger-zone-sub">
+                      Sementara pakai peta KRB acuan di bawah, dan ikuti arahan PVMBG, BPBD, serta petugas setempat.
+                    </p>
+                  </section>
+                )}
                 {trustedZones && (
                   <DangerZoneCard
                     zones={trustedZones}
