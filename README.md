@@ -1,5 +1,12 @@
 # Magnovac — Kenali Risikonya, Siapkan Responsnya
 
+<p align="center">
+  <a href="https://magnovac.onrender.com"><img alt="Coba aplikasi: magnovac.onrender.com" src="https://img.shields.io/badge/COBA_APLIKASI-magnovac.onrender.com-E8720C?style=for-the-badge&labelColor=132B57&logoColor=white&logo=render"></a>
+  <a href="https://magnovac.onrender.com/magnovac.apk"><img alt="Unduh APK Android" src="https://img.shields.io/badge/UNDUH_APK-Android-E8720C?style=for-the-badge&labelColor=132B57&logoColor=white&logo=android"></a>
+  <a href="https://wokwi.com/projects/483255877333465089"><img alt="Simulasi sirene di Wokwi" src="https://img.shields.io/badge/SIMULASI_SIRENE-Wokwi_ESP32-E8720C?style=for-the-badge&labelColor=132B57&logoColor=white&logo=espressif"></a>
+  <a href="#video-penjelasan"><img alt="Tonton video" src="https://img.shields.io/badge/TONTON-Video_Demo-E8720C?style=for-the-badge&labelColor=132B57&logoColor=white&logo=youtube"></a>
+</p>
+
 Magnovac mengubah data resmi gunung api dari **MAGMA Indonesia (PVMBG)** menjadi informasi yang bisa langsung dipahami dan dipakai oleh warga di sekitar gunung api, petugas posko, dan sirene dusun.
 
 Dibuat oleh **Tim Tukang Rongsok** (Muhammad Bagus Septian, Gilang, Angelyn) untuk MAGMA API Hack 2026.
@@ -96,12 +103,15 @@ Di HP, menu dasbor ada di navigasi bawah; menu lain di tombol **Lainnya**.
 
 Wokwi adalah simulator ESP32 di browser. ESP32 virtual dan server Magnovac bertemu di broker MQTT publik `broker.hivemq.com` dengan awalan topik `tukangrongsok-magnovac/`. Server deploy di Render sudah memakai broker ini, jadi langkah di bawah langsung tersambung ke aplikasi online.
 
+**Cara tercepat (untuk juri):** buka proyek yang sudah disimpan, **https://wokwi.com/projects/483255877333465089**, lalu langsung ke langkah 5. Tidak perlu login atau menyalin kode.
+
+Atau buat sendiri dari awal:
 1. Buka https://wokwi.com/projects/new/esp32 (boleh tanpa login).
 2. Tab **sketch.ino**: hapus isinya, lalu tempel seluruh isi [`firmware/src/main.cpp`](firmware/src/main.cpp).
 3. Tab **diagram.json**: ganti isinya dengan [`firmware/wokwi/diagram.json`](firmware/wokwi/diagram.json).
 4. Tambah library: klik tab **Library Manager** → tombol **+** → cari dan pilih **PubSubClient** dan **ArduinoJson**. (Atau buat file `libraries.txt` berisi isi [`firmware/wokwi/libraries.txt`](firmware/wokwi/libraries.txt).)
 5. Tekan **▶ Start**. Tunggu sampai Serial Monitor menulis `[MQTT] Terhubung` dan LED biru menyala.
-6. Di dasbor petugas → **Sirene IoT**, perangkat `esp32-dusun-01` berubah menjadi **ONLINE**.
+6. Di https://magnovac.onrender.com → dasbor petugas → **Sirene IoT**, perangkat `esp32-dusun-01` berubah menjadi **ONLINE**.
 7. Kirim **Smart Alert** dengan centang **Bunyikan sirene dusun** (atau naikkan level di Simulasi). LED di Wokwi mengikuti level: hijau (I), kuning (II), oranye (III), merah (IV). Di mode Simulasi lampu selalu berkedip, buzzer hanya berbunyi pendek di Level III–IV, dan sirene (LED merah besar lewat relay) tetap mati. Di mode Live sirene menyala putus-putus di Level III dan terus-menerus di Level IV.
 8. Tekan tombol **biru (ACK)** di Wokwi dan tahan sebentar. Buzzer diam, dan dasbor mencatat "Konfirmasi diterima dari Pos Dusun Kaliadem".
 

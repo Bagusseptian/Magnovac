@@ -17,6 +17,9 @@ MQTT_TOPIC_PREFIX=tukangrongsok-magnovac
 Jalankan ulang `jalankan-dev.bat`, lalu cek `http://localhost:8000/api/health` → `"mqtt_connected": true`.
 
 ## 2. Wokwi di browser (wokwi.com)
+Proyek siap pakai (sudah berisi kode, rangkaian, dan library): https://wokwi.com/projects/483255877333465089 → tekan ▶.
+
+Membuat dari awal:
 1. Buka https://wokwi.com/projects/new/esp32
 2. Tab `sketch.ino`: hapus isinya, tempel seluruh isi `firmware/src/main.cpp`.
 3. Tab `diagram.json`: ganti dengan isi `firmware/wokwi/diagram.json` (LED Level I–IV, buzzer, 2 tombol).
