@@ -75,6 +75,17 @@ export function splitSentences(text: string, maxLen = 220): string[] {
   return out;
 }
 
+/** Gabungkan kalimat berurutan menjadi potongan ≤ maxLen: jeda antar-ucapan di HP jadi jauh lebih sedikit. */
+export function joinChunks(sentences: string[], maxLen = 240): string[] {
+  const out: string[] = [];
+  for (const s of sentences) {
+    const last = out[out.length - 1];
+    if (last !== undefined && last.length + 1 + s.length <= maxLen) out[out.length - 1] = `${last} ${s}`;
+    else out.push(s);
+  }
+  return out;
+}
+
 /** Suara Indonesia terbaik yang terpasang: suara neural/online dulu, lalu Google, lalu id-ID apa pun. */
 export function pickIndonesianVoice(voices: SpeechSynthesisVoice[]): SpeechSynthesisVoice | undefined {
   const id = voices.filter((v) => /^id([-_]|$)/i.test(v.lang) || /indonesia/i.test(v.name));

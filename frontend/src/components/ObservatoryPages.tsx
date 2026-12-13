@@ -49,6 +49,7 @@ import {
   VOLCANO_CATALOG,
   type Coordinates,
   type NearbyVolcanoEvaluation,
+  angularDiffDeg,
 } from "../utils/volcanoGeo";
 
 export type AppPage = "explorer" | "detail" | "evakuasi" | "edukasi" | "gamifikasi" | "admin";
@@ -166,9 +167,9 @@ function ProximityTrack({
     >
       <div className="proximity-track-head">
         <span>Puncak (0 km)</span>
-        <span>KRB ±{krbKm} km</span>
+        <span>Zona rawan ±{krbKm} km</span>
         <strong className={insideKrb ? "proximity-badge-danger" : "proximity-badge-safe"}>
-          {insideKrb ? `Di dalam KRB (${distanceKm.toFixed(1)} km)` : `Posisi kamu ${distanceKm.toFixed(1)} km`}
+          {insideKrb ? `Rumah di zona rawan (${distanceKm.toFixed(1)} km)` : `Rumah Anda ${distanceKm.toFixed(1)} km`}
         </strong>
       </div>
       <div className="proximity-bar-rail">
@@ -199,7 +200,6 @@ interface VolcanoUnifiedCardProps {
   windLabel: string;
   windDeg: number | null;
   quakeCount6h: number | null;
-  vonaCode: string | null;
   /** false = level gunung ini belum termuat dari sumber resmi. */
   levelOfficial?: boolean;
   krbKm: number;
@@ -224,7 +224,6 @@ function VolcanoUnifiedCard({
   windLabel,
   windDeg,
   quakeCount6h,
-  vonaCode,
   levelOfficial = true,
   krbKm,
   spinPaused,
@@ -278,34 +277,34 @@ function VolcanoUnifiedCard({
             zoneStatus={item.zoneStatus}
           />
 
+          {/* Bahasa sehari-hari untuk warga: tanpa kode VONA/KRB; jarak & batas zona sudah ada di garis di atas */}
           <div className={`hero-facts-strip hero-facts-strip--unified ${isActive ? "" : "is-muted"}`}>
             <div className="hero-fact">
-              <span className="hero-fact-label">Posisi dari Puncak</span>
-              <span className="hero-fact-val">Sisi {item.bearingFromVolcano}</span>
+              <span className="hero-fact-label">Rumah Anda</span>
+              <span className="hero-fact-val">Sisi {item.bearingFromVolcano} puncak</span>
             </div>
             <div className="hero-fact">
-              <span className="hero-fact-label">Angin Puncak</span>
+              <span className="hero-fact-label">Abu terbawa angin ke</span>
               <span className="hero-fact-val">
-                {typeof windKmh === "number" ? `${Math.round(windKmh)} km/j • ` : ""}{windLabel}
+                {windLabel}
+                {typeof windKmh === "number" ? ` (${Math.round(windKmh)} km/j)` : ""}
               </span>
             </div>
             <div className="hero-fact">
-              <span className="hero-fact-label">
-                {isMerapi ? "Gempa / VONA" : "Kondisi Abu"}
-              </span>
+              <span className="hero-fact-label">Rumah searah abu?</span>
               <span className="hero-fact-val">
-                {isMerapi
-                  ? quakeCount6h === null
-                    ? "Belum tersedia"
-                    : `${quakeCount6h}x · ${vonaCode || "VONA belum tersedia"}`
-                  : item.ashRiskDownwind
-                    ? "Searah angin"
-                    : "Aman angin"}
+                {typeof windDeg !== "number"
+                  ? "Data angin belum ada"
+                  : angularDiffDeg(item.bearingDeg, windDeg) <= 50 && item.distanceKm <= 45
+                    ? "Ya — siapkan masker"
+                    : "Tidak"}
               </span>
             </div>
             <div className="hero-fact">
-              <span className="hero-fact-label">Batas Zona KRB</span>
-              <span className="hero-fact-val">{krbKm} km</span>
+              <span className="hero-fact-label">{quakeCount6h !== null ? "Gempa laporan terakhir" : "Batas zona rawan"}</span>
+              <span className="hero-fact-val">
+                {quakeCount6h !== null ? `${quakeCount6h} kali` : `${krbKm} km dari puncak`}
+              </span>
             </div>
           </div>
         </div>
@@ -481,6 +480,7 @@ interface Props {
     speak: (t: string) => void;
     togglePause: () => void;
     stop: () => void;
+    isBusy: () => boolean;
   };
 }
 
@@ -1667,8 +1667,9 @@ export function ObservatoryPages({
     };
     // Seperti siaran peringatan di Jepang, perintah diulang sampai warga menjawab atau menutup layar.
     // Pertama dibacakan setelah nada peringatan (±2 dtk) agar suara tidak bertumpuk; mengikuti tombol Bunyi.
+    // Jangan memotong ucapan yang masih berjalan: pengulangan menunggu sampai suara selesai.
     const say = () => {
-      if (!soundOff() && !ewsOnAdminRef.current) speech.speak(ewsSpokenRef.current);
+      if (!soundOff() && !ewsOnAdminRef.current && !speech.isBusy()) speech.speak(ewsSpokenRef.current);
     };
     const first = window.setTimeout(say, 2000);
     const repeat = window.setInterval(say, 20000);
@@ -2002,7 +2003,6 @@ export function ObservatoryPages({
                   windLabel={viewWindLabel}
                   windDeg={viewWindDeg}
                   quakeCount6h={viewSeis?.quake_count_6h ?? null}
-                  vonaCode={viewSeis?.vona?.color_code ?? null}
                   levelOfficial={isLevelOfficial(selectedEval.volcano)}
                   krbKm={getKrbDangerKm(
                     confirmedLevel,
@@ -2100,11 +2100,6 @@ export function ObservatoryPages({
                                     ? merapiSeis?.quake_count_6h ?? null
                                     : officialSeis(itemLive?.seismograph, isSim)?.quake_count_6h ?? null
                                 }
-                                vonaCode={
-                                  isItemMerapi
-                                    ? merapiSeis?.vona?.color_code ?? null
-                                    : officialSeis(itemLive?.seismograph, isSim)?.vona?.color_code ?? null
-                                }
                                 levelOfficial={isLevelOfficial(item.volcano)}
                                 krbKm={itemKrbKm}
                                 spinPaused={spinPaused}
@@ -2181,13 +2176,10 @@ export function ObservatoryPages({
         >
           <div className="detail-ambient-wash" aria-hidden="true" />
 
+          {/* Kepala halaman sama dengan halaman Evakuasi/Edukasi/Gamifikasi agar warga tidak bingung berpindah halaman */}
           <header className="detail-topbar">
             <div className="detail-topbar-left">
-              <button
-                type="button"
-                className="detail-back-btn"
-                onClick={() => onNavigatePage("explorer")}
-              >
+              <button type="button" className="detail-back-btn" onClick={() => onNavigatePage("explorer")}>
                 <svg
                   width="22"
                   height="22"
@@ -2202,9 +2194,8 @@ export function ObservatoryPages({
                   <line x1="19" y1="12" x2="5" y2="12" />
                   <polyline points="12 19 5 12 12 5" />
                 </svg>
-                <span>Kembali</span>
+                <span>Beranda</span>
               </button>
-
               <button
                 type="button"
                 className="detail-menu-chip"
@@ -2215,6 +2206,49 @@ export function ObservatoryPages({
               </button>
             </div>
 
+            <nav className="detail-subtabs" aria-label="Navigasi antar halaman">
+              {userPageLinks.map((p) => (
+                <button
+                  key={p.id}
+                  type="button"
+                  className={`detail-subtab ${p.id === "detail" ? "is-active" : ""}`}
+                  aria-current={p.id === "detail" ? "page" : undefined}
+                  onClick={() => onNavigatePage(p.id)}
+                >
+                  {p.label}
+                </button>
+              ))}
+            </nav>
+
+            <div className="detail-topbar-right">
+              <span className="role-quick-chip" style={{ cursor: "default", color: "#132B57", background: "#EEF3FB", borderColor: "#CBD5E1" }}>
+                📍 {userCoords.label.split("(")[0].trim()}
+              </span>
+            </div>
+          </header>
+
+          <div className="detail-head-wrap">
+            <div className={`level-ribbon level-ribbon--${confirmedLevel}`} role="region" aria-label="Status gunung aktif">
+              <div className="level-ribbon__lead">
+                <LevelShapeIcon level={confirmedLevel} size={30} />
+                <span className="level-ribbon__sentence">
+                  {viewVolcanoName} — {activeMeta.name} (Level {activeMeta.roman}) • {isSim ? "Mode Simulasi" : "Live PVMBG"}
+                </span>
+              </div>
+              <div className="detail-ribbon-actions">
+                <SpeakButton text={citizenSummary} label="Dengarkan status" />
+              <button
+                type="button"
+                className="detail-motion-btn"
+                onClick={onToggleSpin}
+                aria-pressed={spinPaused}
+                aria-label={spinPaused ? "Putar kembali animasi gunung" : "Jeda animasi gunung"}
+                title={spinPaused ? "Putar animasi" : "Jeda animasi"}
+              >
+                {spinPaused ? "▶" : "⏸"}
+              </button>
+              </div>
+            </div>
             <nav className="detail-subtabs detail-subtabs--gliding detail-subtabs--4" role="tablist" aria-label="Pilih panel detail">
               <span
                 className="subtab-glider subtab-glider--4"
@@ -2251,20 +2285,7 @@ export function ObservatoryPages({
                 </button>
               ))}
             </nav>
-
-            <div className="detail-topbar-right">
-              <button
-                type="button"
-                className="detail-motion-btn"
-                onClick={onToggleSpin}
-                aria-pressed={spinPaused}
-                aria-label={spinPaused ? "Putar kembali animasi gunung" : "Jeda animasi gunung"}
-                title={spinPaused ? "Putar animasi" : "Jeda animasi"}
-              >
-                {spinPaused ? "▶" : "⏸"}
-              </button>
-            </div>
-          </header>
+          </div>
 
           <div className="subtabs-slide-stack">
             <div

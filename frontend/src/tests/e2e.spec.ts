@@ -142,11 +142,11 @@ test.describe("Magnovac Mode Warga, Dasbor Admin, & Animasi Vulkanik", () => {
     await expect(page.locator("h1")).toContainText("Gunung Merapi");
     await expect(page.locator(".context-location-line")).toContainText("Desa Tegalmulyo, Kemalang, Klaten · 1 gunung dalam radius dampak");
     await expect(page.locator(".hero-white-card .slide-planet-name")).toContainText("Gunung Merapi");
-    await expect(page.locator(".hero-white-card")).toContainText("Posisi dari Puncak");
+    await expect(page.locator(".hero-white-card")).toContainText("Rumah Anda");
     await expect(page.locator(".hero-white-card")).not.toContainText("Arah Puncak");
     await expect(page.locator(".title-accent-dot")).toHaveCount(0);
     await expect(page.locator(".space-sky-decor")).toHaveCount(0);
-    await expect(page.locator(".proximity-track-box")).toContainText("Di dalam KRB");
+    await expect(page.locator(".proximity-track-box")).toContainText("Rumah di zona rawan");
     await expect(page.locator(".multi-volcano-carousel")).toHaveCount(0);
     await expect(page.locator(".screen-explorer .friends-trigger")).toHaveCount(0);
     await expect(page.locator("body")).not.toContainText("Curen");
@@ -237,7 +237,7 @@ test.describe("Magnovac Mode Warga, Dasbor Admin, & Animasi Vulkanik", () => {
     await expect(page.locator("body")).toContainText("Alun-Alun Lembang");
     await page.screenshot({ path: `${SCREENSHOT_DIR}/desktop-wide-tangkuban-krb.png` });
 
-    await page.getByRole("button", { name: "Kembali" }).click();
+    await page.locator(".detail-back-btn").first().click();
     await page.waitForTimeout(450);
     await page.setViewportSize({ width: 1280, height: 800 });
     await page.locator(".context-location-line").click();
@@ -452,7 +452,7 @@ test.describe("Magnovac Mode Warga, Dasbor Admin, & Animasi Vulkanik", () => {
     await page.screenshot({ path: `${SCREENSHOT_DIR}/desktop-magelang-peta-krb.png` });
 
     // Kembali ke Merapi & Desa Tegalmulyo untuk verifikasi Level IV Awas + screenshot Detail
-    await page.getByRole("button", { name: "Kembali" }).click();
+    await page.locator(".detail-back-btn").first().click();
     await page.waitForTimeout(450);
     await page.locator(".context-location-line").click();
     await page.waitForTimeout(360);
@@ -482,7 +482,7 @@ test.describe("Magnovac Mode Warga, Dasbor Admin, & Animasi Vulkanik", () => {
     await page.screenshot({ path: `${SCREENSHOT_DIR}/desktop-level4.png` });
 
     // Uji halaman mandiri Evakuasi, Edukasi (Agri), Gamifikasi
-    await page.getByRole("button", { name: "Kembali" }).click();
+    await page.locator(".detail-back-btn").first().click();
     await page.waitForTimeout(540);
     await page.getByRole("button", { name: "Simulasi evakuasi" }).click();
     await page.getByRole("button", { name: "Mulai latihan" }).click();
@@ -569,7 +569,7 @@ test.describe("Magnovac Mode Warga, Dasbor Admin, & Animasi Vulkanik", () => {
     await page.waitForTimeout(350);
     await assertNoMobileClipping("Detail-PetaKRB");
 
-    await page.getByRole("button", { name: "Kembali" }).click();
+    await page.locator(".detail-back-btn").first().click();
     await page.waitForTimeout(450);
 
     await page.getByRole("button", { name: "Simulasi evakuasi" }).click();

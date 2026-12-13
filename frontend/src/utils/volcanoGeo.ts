@@ -302,7 +302,7 @@ export function compassDirectionFromDeg(deg: number): string {
   return dirs[Math.round(((deg % 360) + 360) % 360 / 45) % 8];
 }
 
-function angularDiffDeg(a: number, b: number): number {
+export function angularDiffDeg(a: number, b: number): number {
   const diff = Math.abs(a - b) % 360;
   return diff > 180 ? 360 - diff : diff;
 }

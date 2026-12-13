@@ -6274,3 +6274,17 @@ input:focus-visible,
 .family-plan-result h4:first-child { margin-top: 0; }
 .family-plan-result ul { margin: 0; padding-left: 20px; display: grid; gap: 4px; line-height: 1.5; }
 .family-plan-actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 12px; align-items: center; }
+
+/* Halaman detail: pita status + tab detail di bawah kepala halaman bersama */
+.detail-head-wrap {
+  position: relative;
+  z-index: 5;
+  width: 100%;
+  max-width: min(1440px, 95vw);
+  margin: 0 auto;
+  padding: 4px clamp(16px, 2.4vw, 32px) 8px;
+  display: grid;
+  gap: 12px;
+}
+.detail-ribbon-actions { display: flex; align-items: center; gap: 8px; }
+.detail-ribbon-actions .detail-motion-btn { width: 44px; height: 44px; }
