@@ -17,3 +17,7 @@ os.environ.setdefault("APP_ENV", "test")
 os.environ["MQTT_HOST"] = "127.0.0.1"
 os.environ["MQTT_PORT"] = "1"
 os.environ["MQTT_TOPIC_PREFIX"] = "magnovac-test"
+# Tes tidak boleh login ke MAGMA sungguhan: setiap login dihitung panitia (maks 1x/jam per kredensial).
+# Variabel lingkungan menang atas backend/.env; tes yang butuh kredensial menambalnya sendiri.
+os.environ["MAGMA_APP_ID"] = ""
+os.environ["MAGMA_SECRET_KEY"] = ""

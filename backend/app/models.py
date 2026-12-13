@@ -647,6 +647,9 @@ class MagmaTokenRow(Base):
     issued_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
     last_login_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+    # Kapan boleh login lagi: >= 1 jam setelah percobaan terakhir (berhasil/gagal), atau lebih lama bila MAGMA
+    # mengirim Retry-After. Disimpan di database agar tidak hilang saat server dijalankan ulang.
+    next_login_allowed_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
 
 
 class MagmaCacheRow(Base):

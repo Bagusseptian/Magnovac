@@ -116,6 +116,9 @@ def init_db() -> None:
     Base.metadata.create_all(bind=engine)
     # Pastikan kolom seismograph_json tersedia pada database yang sudah ada
     with engine.begin() as conn:
+        token_cols = [row[1] for row in conn.execute(text("PRAGMA table_info(magma_tokens)")).fetchall()]
+        if token_cols and "next_login_allowed_at" not in token_cols:
+            conn.execute(text("ALTER TABLE magma_tokens ADD COLUMN next_login_allowed_at DATETIME"))
         cols = [row[1] for row in conn.execute(text("PRAGMA table_info(current_states)")).fetchall()]
         if "seismograph_json" not in cols:
             conn.execute(text("ALTER TABLE current_states ADD COLUMN seismograph_json TEXT"))

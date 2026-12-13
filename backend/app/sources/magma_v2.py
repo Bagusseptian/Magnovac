@@ -39,11 +39,32 @@ class MagmaQueueBusy(Exception):
     """Antrean jeda 3,2 detik ke MAGMA sedang terlalu panjang."""
 
 
-# Setelah login gagal, jangan coba login lagi selama ini. Tanpa jeda, setiap permintaan data mencoba login
-# ulang dan menunggu timeout, sehingga endpoint /api/v2/* butuh > 60 dtk dan menghabiskan 6 koneksi browser
-# (login petugas & ganti mode ikut macet). Aturan panitia: endpoint login dipanggil maksimal 1x per jam,
-# termasuk percobaan yang gagal, jadi jedanya satu jam penuh.
-MAGMA_LOGIN_FAIL_BACKOFF_SEC = 3600.0
+# Aturan panitia: endpoint login dipanggil maksimal 1x per jam per kredensial, termasuk percobaan yang gagal
+# dan percobaan setelah token ditolak (401). Bila MAGMA mengirim Retry-After, tunggu selama itu (yang lebih lama).
+# Token dipakai ulang sampai kedaluwarsa; jadwal login berikutnya disimpan di database.
+MAGMA_LOGIN_MIN_INTERVAL_SEC = 3600.0
+
+
+def _as_utc(dt: datetime) -> datetime:
+    return dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)
+
+
+def _retry_after_seconds(headers: Any) -> Optional[float]:
+    """Retry-After berupa detik ("120") atau tanggal HTTP; None bila tidak ada/tidak terbaca."""
+    raw = str((headers or {}).get("retry-after") or "").strip()
+    if not raw:
+        return None
+    if raw.isdigit():
+        return float(raw)
+    try:
+        from email.utils import parsedate_to_datetime
+
+        when = parsedate_to_datetime(raw)
+        if when.tzinfo is None:
+            when = when.replace(tzinfo=timezone.utc)
+        return max(0.0, (when - datetime.now(timezone.utc)).total_seconds())
+    except (TypeError, ValueError):
+        return None
 
 ALLOWED_IMAGE_HOSTS = {
     "magma.vsi.esdm.go.id",
@@ -235,7 +256,7 @@ class MagmaOpenApiV2Client:
         self._lock: Optional[asyncio.Lock] = None
         self._lock_loop: Optional[asyncio.AbstractEventLoop] = None
         self._last_upstream_call_mono: float = 0.0
-        self._login_blocked_until_mono: float = 0.0
+        self._upstream_blocked_until_mono: float = 0.0  # dari Retry-After respons data (429/503)
         self._key_locks: dict[str, asyncio.Lock] = {}
         self._key_locks_loop: Optional[asyncio.AbstractEventLoop] = None
         self._photo_ok_cache: dict[str, tuple[float, bool]] = {}
@@ -311,6 +332,7 @@ class MagmaOpenApiV2Client:
         return db.query(MagmaTokenRow).filter(MagmaTokenRow.id == 1).first()
 
     async def _ensure_bearer_token(self, force_refresh: bool = False) -> Optional[str]:
+        """Token yang masih berlaku dipakai ulang. Login hanya bila jadwal login berikutnya sudah lewat."""
         s = get_settings()
         if not self.has_credentials():
             return None
@@ -323,28 +345,30 @@ class MagmaOpenApiV2Client:
             now = utc_now()
             with SessionLocal() as db:
                 row = self._get_cached_token(db)
-                if row and not force_refresh:
-                    exp = row.expires_at
-                    if exp.tzinfo is None:
-                        exp = exp.replace(tzinfo=timezone.utc)
-                    if exp > now + timedelta(minutes=5):
-                        return row.token
+                if row and row.token and not force_refresh and _as_utc(row.expires_at) > now + timedelta(minutes=5):
+                    return row.token
 
-                if row:
-                    last_login = row.last_login_at
-                    if last_login.tzinfo is None:
-                        last_login = last_login.replace(tzinfo=timezone.utc)
-                    seconds_since_login = (now - last_login).total_seconds()
-                    # Aturan keras panitia: login berhasil maksimal 1x/jam per kredensial
-                    if not force_refresh and seconds_since_login < 3600:
+                gate = None
+                if row is not None:
+                    gate = _as_utc(row.next_login_allowed_at) if row.next_login_allowed_at else (
+                        _as_utc(row.last_login_at) + timedelta(seconds=MAGMA_LOGIN_MIN_INTERVAL_SEC)
+                    )
+                if gate is not None and now < gate:
+                    # Berlaku juga untuk 401 dan token kedaluwarsa: tunggu jadwal, pakai cache data sementara.
+                    if row.token and _as_utc(row.expires_at) > now:
                         return row.token
-                    if force_refresh and seconds_since_login < 30:
-                        return row.token
+                    return None
 
-                if time.monotonic() < self._login_blocked_until_mono:
-                    return row.token if row else None
+                # Catat percobaan SEBELUM memanggil MAGMA: bila proses mati di tengah jalan, jadwal tetap tersimpan.
+                if row is None:
+                    row = MagmaTokenRow(id=1, token="", token_type="Bearer", issued_at=now, expires_at=now, last_login_at=now)
+                    db.add(row)
+                row.last_login_at = now
+                row.next_login_allowed_at = now + timedelta(seconds=MAGMA_LOGIN_MIN_INTERVAL_SEC)
+                db.commit()
 
                 login_url = f"{s.magma_api_base_url.rstrip('/')}/api/login/stakeholder"
+                body: Any = None
                 try:
                     await self._respect_rate_limit()
                     async with httpx.AsyncClient(
@@ -356,47 +380,37 @@ class MagmaOpenApiV2Client:
                             login_url,
                             params={"app_id": s.magma_app_id, "secret_key": s.magma_secret_key},
                         )
-                        resp.raise_for_status()
-                        body = resp.json()
+                    wait = _retry_after_seconds(resp.headers)
+                    if wait is not None and wait > MAGMA_LOGIN_MIN_INTERVAL_SEC:
+                        row.next_login_allowed_at = now + timedelta(seconds=wait)
+                        db.commit()
+                    resp.raise_for_status()
+                    body = resp.json()
                 except Exception as exc:
-                    self._login_blocked_until_mono = time.monotonic() + MAGMA_LOGIN_FAIL_BACKOFF_SEC
                     status = getattr(getattr(exc, "response", None), "status_code", None)
                     logger.warning(
-                        "MAGMA v2 login gagal (%s%s); tidak mencoba login lagi selama %d menit.",
+                        "MAGMA v2 login gagal (%s%s); login berikutnya paling cepat %s.",
                         type(exc).__name__,
                         f" HTTP {status}" if status else "",
-                        int(MAGMA_LOGIN_FAIL_BACKOFF_SEC // 60),
+                        _as_utc(row.next_login_allowed_at).isoformat(),
                     )
-                    return row.token if row else None
+                    return row.token if row.token and _as_utc(row.expires_at) > now else None
 
                 token = str(body.get("token") or "").strip() if isinstance(body, dict) else ""
                 if not token:
-                    self._login_blocked_until_mono = time.monotonic() + MAGMA_LOGIN_FAIL_BACKOFF_SEC
                     logger.warning(
-                        "MAGMA v2 login tidak mengembalikan token (kunci respons: %s); tidak mencoba lagi selama %d menit.",
+                        "MAGMA v2 login tidak mengembalikan token (kunci respons: %s); login berikutnya paling cepat %s.",
                         sorted(body.keys()) if isinstance(body, dict) else type(body).__name__,
-                        int(MAGMA_LOGIN_FAIL_BACKOFF_SEC // 60),
+                        _as_utc(row.next_login_allowed_at).isoformat(),
                     )
-                    return row.token if row else None
+                    return row.token if row.token and _as_utc(row.expires_at) > now else None
 
-                exp_dt = _parse_iso_or_local(body.get("expired_at")) or (now + timedelta(hours=24))
-                if row is None:
-                    row = MagmaTokenRow(
-                        id=1,
-                        token=token,
-                        token_type=str(body.get("type") or "Bearer"),
-                        issued_at=now,
-                        expires_at=exp_dt,
-                        last_login_at=now,
-                    )
-                    db.add(row)
-                else:
-                    row.token = token
-                    row.token_type = str(body.get("type") or "Bearer")
-                    row.issued_at = now
-                    row.expires_at = exp_dt
-                    row.last_login_at = now
+                row.token = token
+                row.token_type = str(body.get("type") or "Bearer")
+                row.issued_at = now
+                row.expires_at = _parse_iso_or_local(body.get("expired_at")) or (now + timedelta(hours=24))
                 db.commit()
+                logger.info("MAGMA v2 login berhasil; token dipakai ulang sampai %s.", _as_utc(row.expires_at).isoformat())
                 return token
 
     async def _respect_rate_limit(self, max_wait: Optional[float] = None) -> None:
@@ -406,7 +420,7 @@ class MagmaOpenApiV2Client:
         tulis), sehingga permintaan serentak antre berjarak 3.2 detik, bukan bangun bersamaan.
         """
         now_m = time.monotonic()
-        slot = max(now_m, self._last_upstream_call_mono + MAGMA_MIN_INTERVAL_SEC)
+        slot = max(now_m, self._last_upstream_call_mono + MAGMA_MIN_INTERVAL_SEC, self._upstream_blocked_until_mono)
         if max_wait is not None and slot - now_m > max_wait:
             # Diperiksa sebelum memesan jatah, supaya jatah yang tidak dipakai tidak ikut memperpanjang antrean.
             raise MagmaQueueBusy(f"antrean MAGMA {slot - now_m:.1f} dtk")
@@ -505,12 +519,17 @@ class MagmaOpenApiV2Client:
                 headers=headers,
             ) as client:
                 resp = await client.get(url, params=params)
-                if resp.status_code in (401, 403) and require_auth:
+                if resp.status_code == 401 and require_auth:
                     new_token = await self._ensure_bearer_token(force_refresh=True)
                     if new_token:
                         headers["Authorization"] = f"Bearer {new_token}"
                         await self._respect_rate_limit(max_wait=MAGMA_MAX_QUEUE_WAIT_SEC)
                         resp = await client.get(url, params=params)
+                if resp.status_code in (429, 503):
+                    wait = _retry_after_seconds(resp.headers)
+                    if wait:
+                        self._upstream_blocked_until_mono = time.monotonic() + min(wait, 3600.0)
+                        logger.warning("MAGMA meminta menunggu %.0f dtk (Retry-After).", wait)
                 resp.raise_for_status()
                 raw_text = resp.text
                 data = resp.json() if "json" in (resp.headers.get("content-type") or "").lower() else raw_text
