@@ -254,7 +254,7 @@ function VolcanoUnifiedCard({
       <div className="volcano-slide-3d">
         <LowPolyVolcanoCanvas
           level={level}
-          size={isActive ? 148 : 122}
+          size={148}
           paused={spinPaused || !isActive}
           windDeg={windDeg}
           shapeVariant={item.volcano.shapeVariant}

@@ -64,7 +64,7 @@ export function LaharRainCard({ rain, volcanoName, level, rivers, recommendation
       <div className="danger-zone-head">
         <div>
           <h4 className="danger-zone-title">Hujan &amp; Lahar 24 Jam ke Depan</h4>
-          <p className="danger-zone-sub">Prakiraan model Open-Meteo, bukan peringatan resmi BMKG atau PVMBG</p>
+          <p className="danger-zone-sub">Prakiraan model cuaca, bukan peringatan resmi BMKG atau PVMBG</p>
         </div>
         <span className="lahar-badge" data-risk={shown}>
           <span aria-hidden="true">{BADGE[shown].icon}</span> {relevant ? BADGE[shown].text : shown === "RENDAH" ? BADGE.RENDAH.text : "Hujan diperkirakan"}
@@ -83,7 +83,7 @@ export function LaharRainCard({ rain, volcanoName, level, rivers, recommendation
         {rain.max_hour_mm.toLocaleString("id-ID")} mm/jam
       </p>
       <div className="danger-zone-foot">
-        <span>Data cuaca: Open-Meteo.com (CC BY 4.0). Sungai dari rekomendasi PVMBG bila disebut.</span>
+        <span>Data cuaca: {rain.source ?? "Open-Meteo.com (CC BY 4.0)"}. Sungai dari rekomendasi PVMBG bila disebut.</span>
         <SpeakButton text={spoken} />
       </div>
     </section>

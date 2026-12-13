@@ -3800,7 +3800,7 @@ input:focus-visible,
 }
 .volcano-slide[data-pos="center"] {
   position: relative;
-  width: min(370px, 35%);
+  width: min(350px, 31%);
   margin: 0 auto;
   transform: translate3d(0, 0, 0) scale(1);
   opacity: 1;
@@ -3808,21 +3808,21 @@ input:focus-visible,
 }
 .volcano-slide[data-pos="left"] {
   position: absolute;
-  top: 14px;
+  top: 0;
   left: 50%;
-  width: min(350px, 32%);
-  margin-left: calc(min(350px, 32%) / -2);
-  transform: translate3d(-109%, 8px, 0) scale(0.92);
+  width: min(350px, 31%);
+  margin-left: calc(min(350px, 31%) / -2);
+  transform: translate3d(-108%, 0, 0);
   opacity: 0.84;
   z-index: 2;
 }
 .volcano-slide[data-pos="right"] {
   position: absolute;
-  top: 14px;
+  top: 0;
   left: 50%;
-  width: min(350px, 32%);
-  margin-left: calc(min(350px, 32%) / -2);
-  transform: translate3d(109%, 8px, 0) scale(0.92);
+  width: min(350px, 31%);
+  margin-left: calc(min(350px, 31%) / -2);
+  transform: translate3d(108%, 0, 0);
   opacity: 0.84;
   z-index: 2;
 }
@@ -3830,8 +3830,8 @@ input:focus-visible,
   position: absolute;
   top: 14px;
   left: 50%;
-  width: min(350px, 32%);
-  margin-left: calc(min(350px, 32%) / -2);
+  width: min(350px, 31%);
+  margin-left: calc(min(350px, 31%) / -2);
   transform: translate3d(0, 28px, 0) scale(0.8);
   opacity: 0;
   pointer-events: none;
@@ -6359,4 +6359,27 @@ html[data-slide-dir="back"]::view-transition-new(root) { animation-name: mvSlide
     .screen-transition-stack > .screen-pane.is-active,
     .subtabs-slide-stack > .subtab-pane[data-pos] { transition: none; }
   }
+}
+
+/* Carousel 3 gunung: semua kartu di satu sel grid, jadi lebar & tingginya sama
+   walau panjang teksnya beda; posisi kiri/kanan hanya digeser, tidak dikecilkan. */
+.multi-volcano-carousel { display: grid; }
+.multi-volcano-carousel > .volcano-slide {
+  grid-area: 1 / 1;
+  position: relative;
+  top: 0;
+  left: auto;
+  width: min(350px, 31%);
+  margin: 0 auto;
+  display: flex;
+}
+.multi-volcano-carousel > .volcano-slide[data-pos="left"] { transform: translate3d(-108%, 0, 0); }
+.multi-volcano-carousel > .volcano-slide[data-pos="right"] { transform: translate3d(108%, 0, 0); }
+.multi-volcano-carousel > .volcano-slide[data-pos="hidden"] { transform: translate3d(0, 28px, 0) scale(0.8); }
+.multi-volcano-carousel > .volcano-slide > .volcano-unified-wrap { flex: 1; width: 100%; }
+.multi-volcano-carousel .volcano-unified-wrap > .hero-white-card--unified { flex: 1; }
+@media (max-width: 767px) {
+  .multi-volcano-carousel > .volcano-slide { width: 80%; }
+  .multi-volcano-carousel > .volcano-slide[data-pos="left"] { transform: translate3d(-104%, 0, 0); }
+  .multi-volcano-carousel > .volcano-slide[data-pos="right"] { transform: translate3d(104%, 0, 0); }
 }

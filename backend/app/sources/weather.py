@@ -13,7 +13,12 @@ from app.models import MagmaCacheRow, utc_now
 logger = logging.getLogger("magnovac.weather")
 
 OPEN_METEO_URL = "https://api.open-meteo.com/v1/forecast"
+MET_NO_URL = "https://api.met.no/weatherapi/locationforecast/2.0/compact"
+# MET Norway mewajibkan User-Agent yang menyebut aplikasi + kontak (situs proyek).
+MET_NO_UA = "Magnovac/2.4 https://github.com/Bagusseptian/Magnovac"
 WIB_TZ = timezone(timedelta(hours=7))
+_FAIL_UNTIL: dict[str, datetime] = {}  # jeda setelah kedua sumber gagal, agar tidak dicoba tiap menit
+FAIL_PAUSE = timedelta(minutes=10)
 
 
 def summarize_rain(times: list[str], precip: list[Optional[float]], now_wib: datetime) -> Optional[dict[str, Any]]:
@@ -65,6 +70,9 @@ async def get_summit_wind(lat: float, lon: float, elevation_m: float = 2900.0) -
             except Exception:
                 pass
 
+    if _FAIL_UNTIL.get(cache_key, now) > now:
+        return None
+
     params = {
         "latitude": round(lat, 3),
         "longitude": round(lon, 3),
@@ -79,8 +87,14 @@ async def get_summit_wind(lat: float, lon: float, elevation_m: float = 2900.0) -
             resp.raise_for_status()
             body = resp.json()
     except Exception as exc:
-        logger.warning("Open-Meteo gagal (%s): %s", cache_key, type(exc).__name__)
-        return None
+        code = getattr(getattr(exc, "response", None), "status_code", "")
+        logger.warning("Open-Meteo gagal (%s): %s %s; coba MET Norway", cache_key, type(exc).__name__, code)
+        result = await _from_met_norway(lat, lon, elevation_m)
+        if result is None:
+            _FAIL_UNTIL[cache_key] = now + FAIL_PAUSE
+            return None
+        _store(cache_key, result, now)
+        return result
 
     hourly = body.get("hourly") or {}
     times: list[str] = hourly.get("time") or []
@@ -125,8 +139,63 @@ async def get_summit_wind(lat: float, lon: float, elevation_m: float = 2900.0) -
         "level_label": level_label,
         "model_time": model_time,
         "attribution": "Data angin: Open-Meteo.com (CC BY 4.0) — model prakiraan, bukan pengukuran PVMBG",
-        "rain": summarize_rain(times, hourly.get("precipitation") or [], now_wib),
+        "rain": _with_source(summarize_rain(times, hourly.get("precipitation") or [], now_wib), "Open-Meteo.com (CC BY 4.0)"),
     }
+    _store(cache_key, result, now)
+    return result
+
+
+def _with_source(rain: Optional[dict[str, Any]], source: str) -> Optional[dict[str, Any]]:
+    return {**rain, "source": source} if rain else None
+
+
+def met_norway_to_wib(body: dict[str, Any]) -> tuple[list[str], list[Optional[float]], list[tuple[float, float]]]:
+    """Ubah timeseries MET Norway (UTC) jadi jam WIB + hujan 1 jam + (arah asal angin, km/j) permukaan."""
+    times: list[str] = []
+    precip: list[Optional[float]] = []
+    wind: list[tuple[float, float]] = []
+    for row in ((body.get("properties") or {}).get("timeseries") or []):
+        try:
+            dt = datetime.fromisoformat(str(row["time"]).replace("Z", "+00:00")).astimezone(WIB_TZ)
+        except (KeyError, ValueError):
+            continue
+        data = row.get("data") or {}
+        inst = (data.get("instant") or {}).get("details") or {}
+        times.append(dt.strftime("%Y-%m-%dT%H:%M"))
+        precip.append(((data.get("next_1_hours") or {}).get("details") or {}).get("precipitation_amount"))
+        if inst.get("wind_from_direction") is not None and inst.get("wind_speed") is not None:
+            wind.append((float(inst["wind_from_direction"]), float(inst["wind_speed"]) * 3.6))
+    return times, precip, wind
+
+
+async def _from_met_norway(lat: float, lon: float, elevation_m: float) -> Optional[dict[str, Any]]:
+    """Cadangan bila Open-Meteo menolak (mis. kuota IP server bersama habis): MET Norway, CC BY 4.0."""
+    params = {"lat": round(lat, 4), "lon": round(lon, 4), "altitude": int(elevation_m or 0)}
+    try:
+        async with httpx.AsyncClient(timeout=8.0, headers={"User-Agent": MET_NO_UA}) as client:
+            resp = await client.get(MET_NO_URL, params=params)
+            resp.raise_for_status()
+            body = resp.json()
+    except Exception as exc:
+        code = getattr(getattr(exc, "response", None), "status_code", "")
+        logger.warning("MET Norway gagal (%.2f,%.2f): %s %s", lat, lon, type(exc).__name__, code)
+        return None
+    times, precip, wind = met_norway_to_wib(body)
+    if not times or not wind:
+        return None
+    from_deg = int(round(wind[0][0])) % 360
+    return {
+        "from_deg": from_deg,
+        "toward_deg": (from_deg + 180) % 360,
+        "speed_kmh": round(wind[0][1], 1),
+        "level_label": "permukaan (10 m)",
+        "model_time": times[0] + " WIB",
+        "attribution": "Data angin: MET Norway (api.met.no, CC BY 4.0) — model prakiraan angin permukaan, bukan pengukuran PVMBG",
+        "rain": _with_source(summarize_rain(times, precip, datetime.now(WIB_TZ)), "MET Norway (api.met.no, CC BY 4.0)"),
+    }
+
+
+def _store(cache_key: str, result: dict[str, Any], now: datetime) -> None:
     try:
         with SessionLocal() as db:
             crow = db.query(MagmaCacheRow).filter(MagmaCacheRow.cache_key == cache_key).first()
@@ -139,5 +208,3 @@ async def get_summit_wind(lat: float, lon: float, elevation_m: float = 2900.0) -
             db.commit()
     except Exception:
         pass
-
-    return result

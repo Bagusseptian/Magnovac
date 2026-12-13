@@ -5,6 +5,8 @@ export interface RainOutlook {
   max_hour_time: string;
   first_rain_time: string;
   hours: number;
+  /** Penyedia prakiraan (Open-Meteo, atau MET Norway bila Open-Meteo menolak). */
+  source?: string;
 }
 
 export type RainRisk = "TINGGI" | "SEDANG" | "RENDAH";
