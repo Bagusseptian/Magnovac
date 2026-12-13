@@ -3441,6 +3441,14 @@ input:focus-visible,
   color: #334155;
   margin-bottom: 6px;
 }
+.proximity-track-head > * { white-space: nowrap; }
+.proximity-zone-caption {
+  display: block;
+  margin-top: 6px;
+  font-size: 0.7rem;
+  line-height: 1.3;
+  color: #475569;
+}
 .proximity-badge-danger { color: #B31D1D; font-weight: 800; }
 .proximity-badge-safe { color: #0F7A41; font-weight: 800; }
 .proximity-bar-rail {

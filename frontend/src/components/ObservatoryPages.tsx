@@ -28,6 +28,7 @@ import { LevelShapeIcon } from "./LevelShapeIcon";
 import { LowPolyVolcanoCanvas } from "./LowPolyVolcanoCanvas";
 import { SeismographPanel } from "./SeismographPanel";
 import { DangerZoneCard, describeDanger } from "./DangerZoneCard";
+import { inArcs } from "../utils/dangerZone";
 import { LaharRainCard, describeRain } from "./LaharRainCard";
 import { SpeakButton } from "./SpeakButton";
 import { FamilyPlanCard } from "./FamilyPlanCard";
@@ -142,33 +143,42 @@ function cleanAuthorLabel(raw: string): string {
   return cut || "Petugas Pos PVMBG";
 }
 
-function getKrbDangerKm(level: number, safeRadiusKm?: number, catalogKrbKm?: number): number {
-  const levelMin = level >= 4 ? 10 : level === 3 ? 8 : level === 2 ? 5 : 3.5;
-  return Math.max(levelMin, safeRadiusKm ?? 0, catalogKrbKm ?? 0);
+/** Batas bahaya ke arah rumah warga: dari rekomendasi PVMBG bila ada, selain itu radius KRB peta acuan. */
+function dangerBoundary(
+  zones: DangerZones | null | undefined,
+  bearingDeg: number,
+  catalogKrbKm: number
+): { km: number; label: string; craterOnly: boolean } {
+  if (zones?.crater_only) return { km: 0, label: "PVMBG: hanya area kawah dilarang", craterOnly: true };
+  const ks = zones
+    ? [...(zones.radius_km !== null ? [zones.radius_km] : []), ...zones.sectors.filter((s) => inArcs(s.arcs, bearingDeg)).map((s) => s.km)]
+    : [];
+  return ks.length
+    ? { km: Math.max(...ks), label: `Zona bahaya PVMBG ±${Math.max(...ks)} km`, craterOnly: false }
+    : { km: catalogKrbKm, label: `KRB peta acuan ±${catalogKrbKm} km`, craterOnly: false };
 }
 
 function ProximityTrack({
   distanceKm,
   krbKm,
-  zoneStatus,
+  zoneLabel,
 }: {
   distanceKm: number;
   krbKm: number;
-  zoneStatus: NearbyVolcanoEvaluation["zoneStatus"];
+  zoneLabel: string;
 }) {
   const maxScaleKm = Math.max(40, Math.ceil((distanceKm + 5) / 10) * 10);
-  const krbPct = Math.min(72, Math.max(12, (krbKm / maxScaleKm) * 100));
+  const krbPct = Math.min(72, Math.max(2, (krbKm / maxScaleKm) * 100));
   const userPct = Math.min(96, Math.max(6, (distanceKm / maxScaleKm) * 100));
-  const insideKrb = distanceKm <= krbKm || zoneStatus === "KAKI_KRB";
+  const insideKrb = krbKm > 0 && distanceKm <= krbKm;
 
   return (
     <div
       className={`proximity-track-box ${insideKrb ? "is-danger" : ""}`}
-      aria-label={`Jarak lokasi ${distanceKm.toFixed(1)} km dari puncak, batas zona KRB ${krbKm} km`}
+      aria-label={`Jarak lokasi ${distanceKm.toFixed(1)} km dari puncak. ${zoneLabel}`}
     >
       <div className="proximity-track-head">
-        <span>Puncak (0 km)</span>
-        <span>Zona rawan ±{krbKm} km</span>
+        <span>Puncak</span>
         <strong className={insideKrb ? "proximity-badge-danger" : "proximity-badge-safe"}>
           {insideKrb ? `Rumah di zona rawan (${distanceKm.toFixed(1)} km)` : `Rumah Anda ${distanceKm.toFixed(1)} km`}
         </strong>
@@ -186,6 +196,7 @@ function ProximityTrack({
           title={`Posisi Anda ±${distanceKm.toFixed(1)} km`}
         />
       </div>
+      <span className="proximity-zone-caption">{zoneLabel}</span>
     </div>
   );
 }
@@ -203,7 +214,7 @@ interface VolcanoUnifiedCardProps {
   quakeCount6h: number | null;
   /** false = level gunung ini belum termuat dari sumber resmi. */
   levelOfficial?: boolean;
-  krbKm: number;
+  dangerZones: DangerZones | null | undefined;
   spinPaused: boolean;
   onFocus: () => void;
   onOpenDetail: () => void;
@@ -226,11 +237,13 @@ function VolcanoUnifiedCard({
   windDeg,
   quakeCount6h,
   levelOfficial = true,
-  krbKm,
+  dangerZones,
   spinPaused,
   onFocus,
   onOpenDetail,
 }: VolcanoUnifiedCardProps) {
+  const zone = dangerBoundary(dangerZones, item.bearingDeg, item.volcano.krbRadiusKm);
+  const downwind = typeof windDeg === "number" && angularDiffDeg(item.bearingDeg, windDeg) <= 50 && item.distanceKm <= 45;
   return (
     <div
       className={`volcano-unified-wrap ${isActive ? "is-active" : ""}`}
@@ -272,11 +285,7 @@ function VolcanoUnifiedCard({
             {item.impactSummary}
           </p>
 
-          <ProximityTrack
-            distanceKm={item.distanceKm}
-            krbKm={krbKm}
-            zoneStatus={item.zoneStatus}
-          />
+          <ProximityTrack distanceKm={item.distanceKm} krbKm={zone.km} zoneLabel={zone.label} />
 
           {/* Bahasa sehari-hari untuk warga: tanpa kode VONA/KRB; jarak & batas zona sudah ada di garis di atas */}
           <div className={`hero-facts-strip hero-facts-strip--unified ${isActive ? "" : "is-muted"}`}>
@@ -285,26 +294,28 @@ function VolcanoUnifiedCard({
               <span className="hero-fact-val">Sisi {item.bearingFromVolcano} puncak</span>
             </div>
             <div className="hero-fact">
-              <span className="hero-fact-label">Abu terbawa angin ke</span>
+              <span className="hero-fact-label">Arah angin puncak</span>
               <span className="hero-fact-val">
                 {windLabel}
                 {typeof windKmh === "number" ? ` (${Math.round(windKmh)} km/j)` : ""}
               </span>
             </div>
             <div className="hero-fact">
-              <span className="hero-fact-label">Rumah searah abu?</span>
+              <span className="hero-fact-label">Rumah searah angin?</span>
               <span className="hero-fact-val">
                 {typeof windDeg !== "number"
                   ? "Data angin belum ada"
-                  : angularDiffDeg(item.bearingDeg, windDeg) <= 50 && item.distanceKm <= 45
-                    ? "Ya — siapkan masker"
-                    : "Tidak"}
+                  : !downwind
+                    ? "Tidak"
+                    : level >= 3
+                      ? "Ya — siapkan masker"
+                      : "Ya — pantau kabar PVMBG"}
               </span>
             </div>
             <div className="hero-fact">
-              <span className="hero-fact-label">{quakeCount6h !== null ? "Gempa laporan terakhir" : "Batas zona rawan"}</span>
+              <span className="hero-fact-label">{quakeCount6h !== null ? "Gempa laporan terakhir" : "Batas bahaya"}</span>
               <span className="hero-fact-val">
-                {quakeCount6h !== null ? `${quakeCount6h} kali` : `${krbKm} km dari puncak`}
+                {quakeCount6h !== null ? `${quakeCount6h} kali` : zone.craterOnly ? "Area kawah" : `${zone.km} km dari puncak`}
               </span>
             </div>
           </div>
@@ -2024,11 +2035,7 @@ export function ObservatoryPages({
                   windDeg={viewWindDeg}
                   quakeCount6h={viewSeis?.quake_count_6h ?? null}
                   levelOfficial={isLevelOfficial(selectedEval.volcano)}
-                  krbKm={getKrbDangerKm(
-                    confirmedLevel,
-                    isMerapiFocus ? activeZone?.radius_km : selectedEval.volcano.krbRadiusKm,
-                    selectedEval.volcano.krbRadiusKm
-                  )}
+                  dangerZones={viewDangerZones}
                   spinPaused={spinPaused}
                   onFocus={() => setSelectedVolcanoId(selectedEval.volcano.id)}
                   onOpenDetail={() => {
@@ -2090,13 +2097,6 @@ export function ObservatoryPages({
                                 : rel === 1
                                   ? "right"
                                   : "hidden";
-                          const itemKrbKm = getKrbDangerKm(
-                            itemLvl,
-                            isItemMerapi
-                              ? data.parameter_set.hazard_zones.find((z) => z.level === itemLvl)?.radius_km
-                              : item.volcano.krbRadiusKm,
-                            item.volcano.krbRadiusKm
-                          );
 
                           return (
                             <div
@@ -2121,7 +2121,7 @@ export function ObservatoryPages({
                                     : officialSeis(itemLive?.seismograph, isSim)?.quake_count_6h ?? null
                                 }
                                 levelOfficial={isLevelOfficial(item.volcano)}
-                                krbKm={itemKrbKm}
+                                dangerZones={isItemMerapi ? data.danger_zones : itemLive?.danger_zones}
                                 spinPaused={spinPaused}
                                 onFocus={() => setSelectedVolcanoId(item.volcano.id)}
                                 onOpenDetail={() => {
@@ -2614,7 +2614,7 @@ export function ObservatoryPages({
                       className: "magma-report-svg-fallback",
                     })}
                     <span className="magma-photo-stamp">
-                      PVMBG-BG-KESDM | {viewVolcanoName.toUpperCase()} ({viewElevationM} MDPL)
+                      Foto: MAGMA Indonesia, PVMBG · {viewVolcanoName} ({viewElevationM} mdpl)
                     </span>
                     <span className="magma-zoom-pill" aria-hidden="true">
                       🔍 Perbesar foto
